@@ -30,7 +30,7 @@ jobs:
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           Set-Content -Path utils/version.py -Value "VERSION = `"$version`""
       - name: Build application
-        run: uv run python build.py --clean --no-mpq
+        run: uv run python -X utf8 build.py --clean --no-mpq
       - name: Package ZIP
         run: Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
       - name: Upload build artifact
