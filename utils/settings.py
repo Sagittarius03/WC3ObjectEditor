@@ -1,0 +1,383 @@
+# settings.py
+"""Настройки программы (QSettings) + диалог настроек."""
+from utils.i18n import tr
+import shutil
+from pathlib import Path
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QFormLayout, QHBoxLayout, QLineEdit, QPushButton,
+    QFileDialog, QCheckBox, QComboBox, QLabel, QDialogButtonBox, QSpinBox,
+    QMessageBox,
+)
+
+from utils.spellcheck import get_default_checker
+
+
+class AppSettings:
+    def __init__(self):
+        self.qs = QSettings("wc3tools", "map_editor")
+
+    def get(self, key, default=None, type_=None):
+        return self.qs.value(key, default, type=type_)
+
+    def set(self, key, value):
+        self.qs.setValue(key, value)
+
+    def sync(self):
+        self.qs.sync()
+
+    def wc3_install_path(self) -> str:
+        return self.get("wc3_install_path", "", type_=str) or ""
+
+    def confirm_workdir_reuse(self) -> bool:
+        return self.get("confirm_workdir_reuse", True, type_=bool)
+
+    def autosave_enabled(self) -> bool:
+        return self.get("autosave_enabled", False, type_=bool)
+
+    def autosave_interval_minutes(self) -> int:
+        return max(1, self.get("autosave_interval_minutes", 5, type_=int))
+
+    @staticmethod
+    def _jasshelper_dir() -> Path | None:
+        tools = Path(r"F:\Warcraft 3 EditorTools")
+        for pack in ("Jass New Gen Pack Rebuild", "JNGP"):
+            candidate = tools / pack / "jasshelper"
+            if (candidate / "clijasshelper.exe").is_file():
+                return candidate
+        return None
+
+    def _uses_pjass_as_compiler(self) -> bool:
+        configured = self.get("trigger_compiler_jass", "", type_=str) or ""
+        return Path(configured).stem.lower().startswith("pjass")
+
+    def trigger_compiler_path(self, language: str) -> str:
+        configured = self.get(f"trigger_compiler_{language}", "", type_=str) or ""
+        if language != "jass":
+            return configured
+        if configured and not self._uses_pjass_as_compiler():
+            return configured
+        if configured:
+            sibling = Path(configured).with_name("clijasshelper.exe")
+            if sibling.is_file():
+                return str(sibling)
+        helper = self._jasshelper_dir()
+        return str(helper / "clijasshelper.exe") if helper else ""
+
+    def trigger_compiler_args(self, language: str) -> str:
+        default = ('--scriptonly "{common}" "{blizzard}" "{input}" "{output}"'
+                   if language == "jass" else '"{input}" "{output}"')
+        if language == "jass" and self._uses_pjass_as_compiler():
+            return default
+        return self.get(f"trigger_compiler_args_{language}", default, type_=str) or default
+
+    def trigger_script_path(self, name: str) -> str:
+        configured = self.get(f"trigger_script_{name}", "", type_=str) or ""
+        if configured and Path(configured).is_file():
+            return configured
+        root = Path(__file__).resolve().parent.parent
+        for archive in ("war3patch.mpq", "war3x.mpq", "war3.mpq"):
+            candidate = root / "Work" / archive / "Scripts" / f"{name}.j"
+            if candidate.is_file():
+                return str(candidate)
+        helper = self._jasshelper_dir()
+        if helper and (helper / f"{name}.j").is_file():
+            return str(helper / f"{name}.j")
+        return configured
+
+    def trigger_data(self, work_dir: Path) -> bytes:
+        from tempfile import TemporaryDirectory
+        from core.mpq import MPQ
+
+        root = Path(__file__).resolve().parent.parent
+        for archive in ("war3patch.mpq", "war3x.mpq", "war3.mpq"):
+            candidate = root / "Work" / archive / "UI" / "TriggerData.txt"
+            if candidate.is_file():
+                return candidate.read_bytes()
+        archives = {Path(path).name.lower(): path for path in self.discovered_game_mpqs()}
+        if not archives:
+            game = Path(r"D:\Games\Warcraft III")
+            archives = {name: game / name for name in ("war3patch.mpq", "war3x.mpq", "war3.mpq")
+                        if (game / name).is_file()}
+        with TemporaryDirectory(prefix="wc3_triggers_", dir=work_dir) as temp:
+            for name in ("war3patch.mpq", "war3x.mpq", "war3.mpq"):
+                if name not in archives:
+                    continue
+                try:
+                    with MPQ(archives[name]) as mpq:
+                        path = mpq._extract_file_robust(r"UI\TriggerData.txt", Path(temp), verbose=False)
+                    if path:
+                        return path.read_bytes()
+                except OSError:
+                    continue
+        return b""
+
+    def default_import_strategy(self) -> str:
+        return self.get("import_strategy_default", "rename", type_=str) or "rename"
+
+    def discovered_game_mpqs(self) -> list[str]:
+        base = (self.wc3_install_path() or "").strip()
+        if not base:
+            return []
+        root = Path(base)
+        names = {"war3.mpq", "war3x.mpq", "war3patch.mpq", "war3xlocal.mpq"}
+        found: list[str] = []
+        for name in sorted(names):
+            for candidate in (root / name, root / name.lower()):
+                if candidate.exists() and str(candidate) not in found:
+                    found.append(str(candidate))
+        if not found:
+            for candidate in sorted(root.rglob("*.mpq")):
+                lower = candidate.name.lower()
+                if lower in {"war3.mpq", "war3x.mpq", "war3patch.mpq", "war3xlocal.mpq"}:
+                    found.append(str(candidate.resolve()))
+        return found
+
+    def wc3_executable(self) -> str:
+        configured = self.get("wc3_executable", "", type_=str) or ""
+        install = self.wc3_install_path()
+        if configured and Path(configured).is_file():
+            path = Path(configured)
+            classic = path.with_name("war3.exe")
+            if path.name.lower() in {"warcraft iii.exe", "frozen throne.exe"} and classic.is_file():
+                return str(classic)
+            return configured
+        root = Path(install or r"D:\Games\Warcraft III")
+        for rel in ("war3.exe", "x86_64/Warcraft III.exe",
+                    "_retail_/x86_64/Warcraft III.exe", "Warcraft III.exe"):
+            candidate = root / rel
+            if candidate.is_file():
+                return str(candidate)
+        return ""
+
+    def mpq_status_text(self) -> str:
+        found = self.discovered_game_mpqs()
+        if not found:
+            return tr("MPQ игры: не найдено (war3.mpq / war3x.mpq / war3patch.mpq)")
+        names = ", ".join(Path(p).name for p in found)
+        return tr("MPQ игры: найдено ({names}) — применяется", names=names)
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, settings: AppSettings, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.setWindowTitle(tr("Настройки"))
+        self.resize(820, 780)
+
+        self.language_combo = QComboBox()
+        self.language_combo.addItem("Русский", "ru")
+        self.language_combo.addItem("English", "en")
+        saved_language = settings.get("ui_language", "ru", type_=str)
+        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(saved_language)))
+
+        self.wc3_path_edit = QLineEdit(settings.wc3_install_path())
+        self.wc3_path_edit.setPlaceholderText(
+            tr("Папка с Warcraft III.exe (для иконок/моделей игры)"))
+        self.wc3_btn = QPushButton(tr("Выбрать..."))
+        self.wc3_btn.clicked.connect(self._pick_wc3)
+        self.wc3_exe_edit = QLineEdit(settings.wc3_executable())
+        self.wc3_exe_edit.setPlaceholderText(tr("Автоопределение в папке WC3 или путь к exe"))
+        self.wc3_exe_btn = QPushButton(tr("Выбрать..."))
+        self.wc3_exe_btn.clicked.connect(lambda: self._pick_file(self.wc3_exe_edit, "Warcraft III.exe"))
+
+        self.confirm_check = QCheckBox(
+            tr("Спрашивать при открытии карты, если уже есть рабочая копия"))
+        self.confirm_check.setChecked(settings.confirm_workdir_reuse())
+
+        self.autosave_check = QCheckBox(tr("Автоматически сохранять изменённую карту"))
+        self.autosave_check.setChecked(settings.autosave_enabled())
+        self.autosave_interval = QSpinBox()
+        self.autosave_interval.setRange(1, 240)
+        self.autosave_interval.setSuffix(tr(" мин"))
+        self.autosave_interval.setValue(settings.autosave_interval_minutes())
+        self.compiler_edits = {}
+        self.script_edits = {}
+
+        self.strategy_combo = QComboBox()
+        self.strategy_combo.addItem(tr("Rename (сохранить оба)"), "rename")
+        self.strategy_combo.addItem(tr("Merge-new (только новые поля)"),
+                                    "overwrite_fields")
+        self.strategy_combo.addItem("Full replace", "full_replace")
+        self.strategy_combo.addItem(tr("Skip (пропустить)"), "skip")
+        default = settings.default_import_strategy()
+        idx = self.strategy_combo.findData(default)
+        if idx >= 0:
+            self.strategy_combo.setCurrentIndex(idx)
+
+        form = QFormLayout()
+        row = QHBoxLayout()
+        row.addWidget(self.wc3_path_edit, 1)
+        row.addWidget(self.wc3_btn)
+        form.addRow(tr("Язык интерфейса:"), self.language_combo)
+        form.addRow(QLabel(tr("Применится после перезапуска редактора.")))
+        form.addRow(tr("Папка WC3:"), row)
+        exe_row = QHBoxLayout(); exe_row.addWidget(self.wc3_exe_edit, 1); exe_row.addWidget(self.wc3_exe_btn)
+        form.addRow(tr("Исполняемый файл WC3:"), exe_row)
+        form.addRow("", self.confirm_check)
+        form.addRow("", self.autosave_check)
+        form.addRow(tr("Интервал автосохранения:"), self.autosave_interval)
+        for language, title in (("jass", "JassHelper"), ("cjass", "cJass compiler")):
+            edit = QLineEdit(settings.trigger_compiler_path(language))
+            button = QPushButton(tr("Выбрать..."))
+            button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
+            row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
+            form.addRow(f"{title}:", row)
+            self.compiler_edits[language] = edit
+            args = QLineEdit(settings.trigger_compiler_args(language))
+            form.addRow(f"Аргументы {title}:", args)
+            self.script_edits[f"args_{language}"] = args
+        for name, title in (("common", "common.j"), ("blizzard", "blizzard.j")):
+            edit = QLineEdit(settings.trigger_script_path(name))
+            button = QPushButton(tr("Выбрать..."))
+            button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
+            row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
+            form.addRow(f"{title}:", row)
+            self.script_edits[name] = edit
+        form.addRow(tr("Стратегия импорта по умолчанию:"), self.strategy_combo)
+
+        info = QLabel(
+            tr("<i>Путь к WC3 используется для загрузки стандартных иконок "
+            "и моделей из игровых MPQ.</i>"))
+        info.setWordWrap(True)
+        info.setStyleSheet("color:#777; font-size:11px;")
+
+        self.mpq_status = QLabel(settings.mpq_status_text())
+        self.mpq_status.setWordWrap(True)
+        self.mpq_status.setStyleSheet(
+            "color:#9ee29e;" if settings.discovered_game_mpqs() else "color:#ffb380;"
+        )
+
+        # ── кэш иконок ──
+        self.cache_info_label = QLabel("")
+        self.cache_info_label.setStyleSheet("color:#aaa; font-size:11px;")
+        self.cache_clear_btn = QPushButton(tr("Очистить кэш иконок"))
+        self.cache_clear_btn.clicked.connect(self._clear_icon_cache)
+        self._update_cache_info()
+
+        cache_row = QHBoxLayout()
+        cache_row.addWidget(self.cache_info_label, 1)
+        cache_row.addWidget(self.cache_clear_btn)
+
+        # ── орфография ──
+        self.spell_info_label = QLabel("")
+        self.spell_info_label.setStyleSheet("color:#aaa; font-size:11px;")
+        self.spell_info_label.setWordWrap(True)
+        self.spell_info_label.setMaximumHeight(60)
+        self.spell_check_btn = QPushButton(tr("Проверить орфографию..."))
+        self.spell_check_btn.clicked.connect(self._show_spellcheck_diag)
+        self._update_spell_info()
+
+        spell_row = QHBoxLayout()
+        spell_row.addWidget(self.spell_info_label, 1)
+        spell_row.addWidget(self.spell_check_btn)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._on_ok)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(info)
+        layout.addWidget(self.mpq_status)
+        layout.addLayout(cache_row)
+        layout.addLayout(spell_row)
+        layout.addStretch(1)
+        layout.addWidget(buttons)
+
+    # ── кэш иконок ──
+
+    @staticmethod
+    def _icon_cache_dir() -> Path:
+        return Path.home() / ".cache" / "wc3_game_icons"
+
+    def _update_cache_info(self) -> None:
+        d = self._icon_cache_dir()
+        if not d.is_dir():
+            self.cache_info_label.setText(tr("Кэш иконок: пуст"))
+            return
+        try:
+            files = [f for f in d.rglob("*") if f.is_file()]
+            total = sum(f.stat().st_size for f in files)
+        except OSError:
+            self.cache_info_label.setText(tr("Кэш иконок: ошибка чтения"))
+            return
+        self.cache_info_label.setText(
+            tr("Кэш иконок: {files} файлов, {size:.1f} МБ",
+               files=len(files), size=total / (1024 * 1024))
+        )
+
+    def _clear_icon_cache(self) -> None:
+        d = self._icon_cache_dir()
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+        self._update_cache_info()
+
+    # ── орфография ──
+
+    def _update_spell_info(self) -> None:
+        checker = get_default_checker()
+        if checker.is_available():
+            self.spell_info_label.setText(
+                tr("Проверка орфографии: активна — ") + checker.diagnostics().splitlines()[-1]
+            )
+            self.spell_info_label.setStyleSheet(
+                "color:#9ee29e; font-size:11px;")
+        else:
+            self.spell_info_label.setText(
+                tr("Проверка орфографии: НЕАКТИВНА. Нажмите «Проверить орфографию...» "
+                "для инструкций.")
+            )
+            self.spell_info_label.setStyleSheet(
+                "color:#ffb380; font-size:11px;")
+
+    def _show_spellcheck_diag(self) -> None:
+        checker = get_default_checker()
+        QMessageBox.information(
+            self, tr("Проверка орфографии"),
+            checker.diagnostics())
+
+    # ── WC3 / кнопки ──
+
+    def _pick_wc3(self):
+        p = QFileDialog.getExistingDirectory(
+            self, tr("Папка WC3"), self.wc3_path_edit.text() or "")
+        if p:
+            self.wc3_path_edit.setText(p)
+            self.mpq_status.setText(self.settings.mpq_status_text())
+            self.mpq_status.setStyleSheet(
+                "color:#9ee29e;" if self.settings.discovered_game_mpqs()
+                else "color:#ffb380;"
+            )
+
+    def _pick_file(self, edit: QLineEdit, title: str):
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Выберите {title}", title=title), edit.text() or "")
+        if path:
+            edit.setText(path)
+
+    def _on_ok(self):
+        self.settings.set("ui_language", self.language_combo.currentData())
+        self.settings.set("wc3_install_path", self.wc3_path_edit.text().strip())
+        self.settings.set("wc3_executable", self.wc3_exe_edit.text().strip())
+        self.settings.set("confirm_workdir_reuse", self.confirm_check.isChecked())
+        self.settings.set("autosave_enabled", self.autosave_check.isChecked())
+        self.settings.set("autosave_interval_minutes", self.autosave_interval.value())
+        for language, edit in self.compiler_edits.items():
+            self.settings.set(f"trigger_compiler_{language}", edit.text().strip())
+        for key, edit in self.script_edits.items():
+            if key.startswith("args_"):
+                self.settings.set(f"trigger_compiler_args_{key[5:]}", edit.text().strip())
+            else:
+                self.settings.set(f"trigger_script_{key}", edit.text().strip())
+        self.settings.set("import_strategy_default",
+                          self.strategy_combo.currentData())
+        self.settings.sync()
+        parent = self.parent()
+        if parent is not None and hasattr(parent, "_refresh_mpq_status"):
+            parent._refresh_mpq_status()
+        if parent is not None and hasattr(parent, "_configure_autosave"):
+            parent._configure_autosave()
+        self.accept()

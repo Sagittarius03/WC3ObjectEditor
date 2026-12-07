@@ -1,0 +1,327 @@
+"""Classic Warcraft III terrain, pathing and placement data."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+import re
+import struct
+
+from core.trigger_project import FUNCTION, TERRAIN_CALL, decode, read_wct
+
+TILE_SIZE = 128
+PATH_WALK, PATH_FLY, PATH_BUILD = 2, 4, 8
+FILES = ("war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapUnits.doo")
+RUNTIME_MARK = "EvialTerrainPlacements"
+RUNTIME_CALL = f"call {RUNTIME_MARK}()"
+RUNTIME_ID = re.compile(r"(?m)^// EvialPlacement (\d+) (unit|item)$")
+
+
+class _Reader:
+    def __init__(self, raw, pos=0):
+        self.raw = raw
+        self.pos = pos
+
+    def take(self, size):
+        end = self.pos + size
+        if size < 0 or end > len(self.raw):
+            raise ValueError("Данные карты обрываются внутри записи.")
+        piece = self.raw[self.pos:end]
+        self.pos = end
+        return piece
+
+    def u32(self):
+        return struct.unpack("<I", self.take(4))[0]
+
+    def count(self, min_size):
+        value = self.u32()
+        if value > (len(self.raw) - self.pos) // min_size:
+            raise ValueError("Некорректное число записей карты.")
+        return value
+
+    def finish(self):
+        if self.pos != len(self.raw):
+            raise ValueError("Формат содержит неподдерживаемые данные.")
+
+
+def _rawcode(value):
+    if not re.fullmatch(r"[A-Za-z0-9_]{4}", value):
+        raise ValueError("ID должен содержать четыре латинских символа или цифры.")
+    return value.encode("ascii")
+
+
+class Terrain:
+    def __init__(self, raw):
+        r = _Reader(raw)
+        if r.take(4) != b"W3E!" or r.u32() != 11:
+            raise ValueError("Поддерживается классический ландшафт W3E версии 11.")
+        self.main = r.take(1)
+        self.custom = r.u32()
+        self.tiles = [r.take(4).decode("ascii") for _ in range(r.count(4))]
+        self.cliffs = [r.take(4) for _ in range(r.count(4))]
+        self.width, self.height, self.x, self.y = struct.unpack("<IIff", r.take(16))
+        if not 1 <= len(self.tiles) <= 16 or self.width < 2 or self.height < 2:
+            raise ValueError("Некорректные размеры ландшафта или палитры.")
+        self.points = bytearray(r.take(self.width * self.height * 7))
+        r.finish()
+
+    def encode(self):
+        return b"".join((b"W3E!", struct.pack("<I", 11), self.main,
+                         struct.pack("<II", self.custom, len(self.tiles)),
+                         *[x.encode("ascii") for x in self.tiles],
+                         struct.pack("<I", len(self.cliffs)), *self.cliffs,
+                         struct.pack("<IIff", self.width, self.height, self.x, self.y),
+                         self.points))
+
+    def offset(self, x, y):
+        return (y * self.width + x) * 7
+
+    def tile(self, x, y):
+        return self.points[self.offset(x, y) + 4] & 15
+
+    def set_tile(self, x, y, texture):
+        p = self.offset(x, y) + 4
+        if self.points[p] & 15 != texture:
+            self.points[p] = self.points[p] & 240 | texture
+            self.points[p + 1] &= 224  # remove variations belonging to the old tile
+
+    def set_height(self, x, y, delta):
+        p = self.offset(x, y)
+        height = struct.unpack_from("<h", self.points, p)[0]
+        struct.pack_into("<h", self.points, p, max(0, min(16383, height + delta)))
+
+    def height_at(self, x, y):
+        cx = max(0, min(self.width - 1, round((x - self.x) / TILE_SIZE)))
+        cy = max(0, min(self.height - 1, round((y - self.y) / TILE_SIZE)))
+        p = self.offset(cx, cy)
+        height = struct.unpack_from("<h", self.points, p)[0]
+        return (height - 8192 + ((self.points[p+6] & 15) - 2) * 512) / 4
+
+    def set_water(self, x, y, enabled, *, surface_offset=-.7):
+        p = self.offset(x, y)
+        self.points[p + 4] = self.points[p + 4] & ~64
+        if enabled:
+            self.points[p + 4] |= 64
+            ground = struct.unpack_from("<h", self.points, p)[0]
+            old = struct.unpack_from("<H", self.points, p + 2)[0]
+            level = (self.points[p+6] & 15) - 2
+            struct.pack_into("<H", self.points, p + 2,
+                             (old & 0xC000) | min(0x3FFF, max(0, ground + level * 512 + round(122 - surface_offset * 512))))
+
+    def add_tile(self, rawcode):
+        _rawcode(rawcode)
+        if rawcode in self.tiles:
+            return self.tiles.index(rawcode)
+        if len(self.tiles) == 16:
+            raise ValueError("В карте уже используются все 16 мест для покрытий.")
+        self.custom = 1
+        self.tiles.append(rawcode)
+        return len(self.tiles) - 1
+
+    def replace_slot(self, index, rawcode):
+        _rawcode(rawcode)
+        if rawcode in self.tiles and self.tiles[index] != rawcode:
+            other = self.tiles.index(rawcode)
+            self.tiles[other], self.tiles[index] = self.tiles[index], self.tiles[other]
+        else:
+            self.tiles[index] = rawcode
+        self.custom = 1
+
+
+class Pathing:
+    def __init__(self, raw, terrain):
+        r = _Reader(raw)
+        if r.take(4) != b"MP3W" or r.u32() != 0:
+            raise ValueError("Поддерживается классическая карта проходимости WPM.")
+        self.width, self.height = struct.unpack("<II", r.take(8))
+        if (self.width, self.height) != ((terrain.width - 1) * 4, (terrain.height - 1) * 4):
+            raise ValueError("Размер сетки проходимости не соответствует ландшафту.")
+        self.cells = bytearray(r.take(self.width * self.height))
+        r.finish()
+
+    def encode(self):
+        return struct.pack("<4sIII", b"MP3W", 0, self.width, self.height) + self.cells
+
+    def set_tile(self, x, y, flags, blocked):
+        if not 0 <= x < self.width // 4 or not 0 <= y < self.height // 4:
+            return
+        for yy in range(y * 4, y * 4 + 4):
+            p = yy * self.width + x * 4
+            for idx in range(p, p + 4):
+                self.cells[idx] = (self.cells[idx] | flags if blocked else self.cells[idx] & ~flags)
+
+
+@dataclass
+class Placement:
+    raw: bytearray
+    unit_file: bool
+
+    @property
+    def rawcode(self):
+        return bytes(self.raw[:4]).decode("ascii", errors="replace")
+
+    @property
+    def xy(self):
+        return struct.unpack_from("<ff", self.raw, 8)
+
+    @property
+    def angle(self):
+        return math.degrees(struct.unpack_from("<f", self.raw, 20)[0])
+
+    @property
+    def scale(self):
+        return struct.unpack_from("<f", self.raw, 24)[0]
+
+    @property
+    def owner(self):
+        return struct.unpack_from("<i", self.raw, 37)[0] if self.unit_file else 15
+
+    @property
+    def id(self):
+        return struct.unpack_from("<I", self.raw, len(self.raw) - 4)[0]
+
+    def move(self, x, y, z, angle, scale, owner):
+        struct.pack_into("<7f", self.raw, 8, x, y, z, math.radians(angle), scale, scale, scale)
+        if self.unit_file:
+            struct.pack_into("<i", self.raw, 37, owner)
+
+
+class Placements:
+    def __init__(self, raw, unit_file):
+        r = _Reader(raw)
+        self.unit_file = unit_file
+        self.header = r.take(12)
+        if self.header != struct.pack("<4sII", b"W3do", 8, 11):
+            raise ValueError("Размещение поддерживается в классическом формате DOO 8/11.")
+        self.entries = []
+        for _ in range(r.count(40)):
+            start = r.pos
+            r.take(55 if unit_file else 42)
+            for _ in range(r.count(4)):  # dropped-item sets
+                r.take(8 * r.count(8))
+            if unit_file:
+                r.take(24)  # gold, acquisition range, hero level and attributes
+                r.take(8 * r.count(8))  # inventory
+                r.take(12 * r.count(12))  # ability modifications
+                random = r.u32()
+                if random == 0:
+                    r.take(4)
+                elif random == 1:
+                    r.take(8)
+                elif random == 2:
+                    r.take(8 * r.count(8))
+                else:
+                    raise ValueError("Неподдерживаемый режим случайного объекта.")
+                r.take(8)  # custom color and waygate region
+            r.take(4)
+            self.entries.append(Placement(bytearray(raw[start:r.pos]), unit_file))
+        self.tail = raw[r.pos:]
+        if unit_file:
+            r.finish()
+
+    def encode(self):
+        return b"".join((self.header, struct.pack("<I", len(self.entries)),
+                         *(entry.raw for entry in self.entries), self.tail))
+
+    def add(self, rawcode, x, y, z, angle, scale, owner):
+        index = max((entry.id for entry in self.entries), default=-1) + 1
+        start = struct.pack("<4si7f", _rawcode(rawcode), 0, x, y, z, math.radians(angle),
+                            scale, scale, scale)
+        if self.unit_file:
+            tail = struct.pack("<Bi2B4i", 2, owner, 0, 0, -1, -1, -1, 0)
+            tail += struct.pack("<if10i", 12500, -1., 1, 0, 0, 0, 0, 0, 0, 0, -1, -1)
+        else:
+            tail = struct.pack("<BBiI", 2, 100, -1, 0)
+        entry = Placement(bytearray(start + tail + struct.pack("<I", index)), self.unit_file)
+        self.entries.append(entry)
+        return entry
+
+
+def read_tile_catalog(raw):
+    """Read the needed columns of Warcraft III's Terrain.slk."""
+    rows = {}
+    x = y = 1
+    for line in decode(raw).splitlines():
+        if not line.startswith("C;"):
+            continue
+        value = None
+        for match in re.finditer(r';([XY])(\d+)|;K("(?:[^"]|"")*"|[^;]+)', line):
+            axis, index, content = match.groups()
+            if axis == "X":
+                x = int(index)
+            elif axis == "Y":
+                y = int(index)
+            elif content:
+                value = content.strip('"')
+        if value is not None:
+            rows.setdefault(y, {})[x] = value
+    result = {}
+    for row in rows.values():
+        rawcode, directory, filename = (row.get(i, "") for i in (1, 3, 4))
+        if re.fullmatch(r"[A-Za-z0-9_]{4}", rawcode) and directory and filename:
+            relative = (directory + "/" + filename).replace("\\", "/")
+            if any(piece in ("", ".", "..") or ":" in piece for piece in relative.split("/")):
+                continue
+            flags = sum(flag for column, flag in ((7, PATH_BUILD), (9, PATH_WALK), (10, PATH_FLY))
+                        if row.get(column) == "0")
+            result[rawcode] = (row.get(5, rawcode), relative + ("" if filename.lower().endswith(".blp") else ".blp"), flags)
+    return result
+
+
+def update_placement_scripts(script, wct, entries, managed):
+    """Maintain only this editor's simple placed units/items, preserving existing generated JASS."""
+    text = decode(script).replace("\r\n", "\n")
+    match = next((m for m in FUNCTION.finditer(text) if m[1] == "main"), None)
+    if not match:
+        raise ValueError("В игровом JASS отсутствует main. Размещение нельзя опубликовать.")
+    text, manually_generated = re.subn(
+        r"(?ms)^// BEGIN EvialTerrainPlacements\n.*?^// END EvialTerrainPlacements\n", "", text)
+    compiled_placement = None if manually_generated else next(
+        (function for function in FUNCTION.finditer(text) if function[1] == RUNTIME_MARK), None)
+    if manually_generated:
+        text = TERRAIN_CALL.sub("", text)
+    lines = []
+    by_id = {entry.id: entry for entry in entries}
+    for idx, kind in sorted(managed.items()):
+        entry = by_id.get(idx)
+        if not entry:
+            continue
+        x, y = entry.xy
+        lines.append(f"// EvialPlacement {idx} {kind}")
+        if kind == "item":
+            lines.append(f"call CreateItem('{entry.rawcode}', {x:.4f}, {y:.4f})")
+        else:
+            lines.append(f"set placed = CreateUnit(Player({entry.owner}), '{entry.rawcode}', {x:.4f}, {y:.4f}, {entry.angle % 360:.4f})")
+            if entry.scale != 1:
+                lines.append(f"call SetUnitScale(placed, {entry.scale:.4f}, {entry.scale:.4f}, {entry.scale:.4f})")
+    body = "local unit placed = null\n" + "\n".join(lines) + "\nset placed = null"
+    generated = f"function {RUNTIME_MARK} takes nothing returns nothing\n{body}\nendfunction"
+    if compiled_placement:
+        # Keep JassHelper's initializer and timer chain around the updated function.
+        text = text[:compiled_placement.start()] + "\n" + generated + text[compiled_placement.end():]
+    elif lines:
+        match = next(m for m in FUNCTION.finditer(text) if m[1] == "main")
+        end = re.search(r"(?m)^[ \t]*endfunction\b", match[0])
+        p = match.start() + end.start()
+        text = text[:p] + RUNTIME_CALL + "\n" + text[p:]
+        p = re.search(r"(?m)^[ \t]*function\s+main\b", text).start()
+        text = text[:p] + "// BEGIN EvialTerrainPlacements\n" + generated + "\n// END EvialTerrainPlacements\n" + text[p:]
+    if wct is None:
+        return text.encode("utf-8"), None
+    version, comment, header, bodies = read_wct(wct)
+    if version != 1:
+        raise ValueError("Исходники размещения требуют WCT версии 1.")
+    # Preserve original bytes, including legacy encoding, outside our own marked section.
+    header = re.sub(rb"(?ms)^// BEGIN EvialTerrainPlacements\r?\n.*?^// END EvialTerrainPlacements\r?\n?", b"", header.removesuffix(b"\0"))
+    if lines or compiled_placement:
+        fragment = ("// BEGIN EvialTerrainPlacements\n"
+                    "library EvialTerrainPlacementsSource initializer EvialScheduleTerrainPlacements\n"
+                    + generated + "\nfunction EvialRunTerrainPlacements takes nothing returns nothing\n"
+                    "call DestroyTimer(GetExpiredTimer())\ncall EvialTerrainPlacements()\nendfunction\n"
+                    "function EvialScheduleTerrainPlacements takes nothing returns nothing\n"
+                    "call TimerStart(CreateTimer(), 0., false, function EvialRunTerrainPlacements)\n"
+                    "endfunction\nendlibrary\n// END EvialTerrainPlacements\n")
+        header = header + (b"\n" if header and not header.endswith(b"\n") else b"") + fragment.encode()
+    header = header + b"\0" if header else b""
+    return text.encode("utf-8"), b"".join((struct.pack("<I", version), comment, b"\0",
+        struct.pack("<I", len(header)), header, struct.pack("<I", len(bodies)),
+        *(struct.pack("<I", len(raw)) + raw for raw in bodies)))

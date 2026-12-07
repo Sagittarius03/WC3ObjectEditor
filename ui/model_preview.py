@@ -1,0 +1,510 @@
+"""Embedded Warcraft III model preview and its local asset bridge."""
+from __future__ import annotations
+
+import base64
+import io
+import logging
+import re
+import sys
+import tempfile
+from pathlib import Path, PurePosixPath
+from threading import Event, Lock
+
+from PIL import Image
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from core.mpq import HAS_MPYQ, MPQ, _mpyq_module
+from utils.blp import decode_blp
+from utils.i18n import tr
+
+
+MODEL_EXTS = (".mdx", ".mdl")
+TEXTURE_EXTS = (".blp", ".dds", ".tga", ".png", ".jpg", ".jpeg", ".bmp")
+ARCHIVE_PRIORITY = {"war3xlocal.mpq": 0, "war3patch.mpq": 1, "war3x.mpq": 2, "war3.mpq": 3}
+MAX_ASSET_BYTES = 32 * 1024 * 1024
+_LOG = logging.getLogger(__name__)
+
+
+def animation_tags(value: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[^\W_]+", value.casefold()))
+
+
+def initial_sequence(names: list[str], required: frozenset[str]) -> int:
+    """Prefer Stand with the requested Warcraft III animation tags."""
+    sequences = [animation_tags(name) for name in names]
+    if required:
+        matching = [i for i, tags in enumerate(sequences) if required <= tags]
+        if matching:
+            return min(matching, key=lambda i: (
+                "stand" not in sequences[i], len(sequences[i] - required - {"stand"}), i))
+    stands = [i for i, tags in enumerate(sequences) if "stand" in tags]
+    return min(stands, key=lambda i: (len(sequences[i]), i), default=0)
+
+
+def _internal_path(value: str) -> PurePosixPath | None:
+    path = PurePosixPath(value.replace("\\", "/"))
+    if (not path.parts or path.is_absolute() or ".." in path.parts
+            or any(c in value for c in ':*?"<>|\0')):
+        return None
+    return path
+
+
+def _under(root: Path, name: PurePosixPath) -> Path | None:
+    try:
+        path = root.joinpath(*name.parts).resolve()
+        if path.is_relative_to(root.resolve()) and path.is_file():
+            return path
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _read(path: Path) -> bytes:
+    with path.open("rb") as file:
+        data = file.read(MAX_ASSET_BYTES + 1)
+    if len(data) > MAX_ASSET_BYTES:
+        raise ValueError("Asset exceeds the preview size limit")
+    return data
+
+
+class _Assets:
+    def __init__(self, map_root: Path | None, game_archives):
+        self.map_root = map_root
+        self.archive_readers = {}
+        self.archive_lock = Lock()
+        app_root = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+                    else Path(__file__).resolve().parent.parent)
+        search_roots = [app_root, Path.cwd()]
+        if getattr(sys, "frozen", False):
+            search_roots.extend(app_root.parents[:3])
+        work = dict.fromkeys(folder / "Work" for folder in search_roots)
+        self.loose = [
+            folder / archive
+            for archive in ARCHIVE_PRIORITY for folder in work
+            if (folder / archive).is_dir()
+        ]
+        self.archives = sorted(map(Path, game_archives),
+                               key=lambda p: ARCHIVE_PRIORITY.get(p.name.lower(), 4))
+
+    def _extract(self, name: PurePosixPath, archives, stop: Event):
+        internal = str(name).replace("/", "\\")
+        for archive in archives:
+            if stop.is_set():
+                break
+            if HAS_MPYQ:
+                try:
+                    with self.archive_lock:
+                        reader = self.archive_readers.get(archive)
+                        if reader is None:
+                            reader = _mpyq_module.MPQArchive(str(archive), listfile=False)
+                            self.archive_readers[archive] = reader
+                        entry = reader.get_hash_table_entry(internal)
+                        if entry is None:
+                            continue
+                        expected = reader.block_table[entry.block_table_index].size
+                        if not 0 < expected <= MAX_ASSET_BYTES:
+                            continue
+                        data = reader.read_file(internal)
+                    if data is not None and len(data) == expected:
+                        return data, archive
+                    # Sector padding and unsupported compression can yield a partial stream.
+                except Exception:
+                    # Some MPQ compression or encryption still requires the installed extractor.
+                    pass
+            with tempfile.TemporaryDirectory(prefix="wc3_preview_") as tmp:
+                try:
+                    with MPQ(archive) as mpq:
+                        path = mpq.extract(internal, Path(tmp), verbose=False)
+                    if path:
+                        return _read(path), archive
+                except (OSError, RuntimeError):
+                    continue
+        return None
+
+    def model(self, value: str, stop: Event):
+        disk = Path(value)
+        if disk.is_absolute() and disk.suffix.lower() in MODEL_EXTS:
+            return _read(disk), disk.parent, None, None
+        name = _internal_path(value)
+        if name is None:
+            raise FileNotFoundError
+        suffix = name.suffix.lower()
+        if suffix and suffix not in MODEL_EXTS:
+            raise FileNotFoundError
+        # Object data sometimes points to MDL even when the archive stores MDX.
+        names = ([name] if suffix else []) + [
+            name.with_suffix(ext) for ext in MODEL_EXTS if ext != suffix]
+        roots = ([self.map_root] if self.map_root else []) + self.loose
+        for root in roots:
+            for candidate in names:
+                path = _under(root, candidate)
+                if path:
+                    return _read(path), path.parent, root, None
+        for candidate in names:
+            result = self._extract(candidate, self.archives, stop)
+            if result:
+                data, archive = result
+                return data, None, candidate.parent, archive
+        raise FileNotFoundError
+
+    def texture(self, value: str, source, stop: Event) -> bytes | None:
+        name = _internal_path(value)
+        if name is None or (name.suffix and name.suffix.lower() not in TEXTURE_EXTS):
+            return None
+        folder, root, archive = source
+        archives = ([archive] if archive else []) + self.archives
+        formats = [name]
+        if name.suffix.lower() in ("", ".blp", ".dds", ".tga"):
+            formats.extend(name.with_suffix(ext) for ext in (".blp", ".dds", ".tga")
+                           if ext != name.suffix.lower())
+
+        for texture in formats:
+            candidates = []
+            if folder:
+                candidates.extend((folder, path) for path in (texture, PurePosixPath(texture.name)))
+            if isinstance(root, Path):
+                candidates.append((root, texture))
+            if self.map_root:
+                candidates.append((self.map_root, texture))
+            candidates.extend((loose, texture) for loose in self.loose)
+            for directory, relative in dict.fromkeys(candidates):
+                path = _under(directory, relative)
+                if path:
+                    return _read(path)
+            names = [texture]
+            if archive and isinstance(root, PurePosixPath):
+                names.append(root / texture)
+                names.append(root / texture.name)
+            for relative in dict.fromkeys(names):
+                result = self._extract(relative, dict.fromkeys(archives), stop)
+                if result:
+                    return result[0]
+        return None
+
+
+def _texture_png(data: bytes, *, terrain=False) -> str:
+    if data[:4] in (b"BLP1", b"BLP2"):
+        image = decode_blp(data, model_texture=not terrain)
+        rgba = Image.frombytes("RGBA", (image.width, image.height), image.rgba)
+    else:
+        with Image.open(io.BytesIO(data)) as image:
+            rgba = image.convert("RGBA")
+    if terrain:
+        tile = min(rgba.width, rgba.height) // 4
+        if tile > 0:
+            rgba = rgba.crop((3 * tile, 3 * tile, 4 * tile, 4 * tile)).convert("RGB")
+    rgba.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    rgba.save(out, "PNG", compress_level=1)
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+class _Result(QObject):
+    model = Signal(int, str, object, str)
+    texture = Signal(int, str, str)
+
+
+class _ModelLoad(QRunnable):
+    def __init__(self, assets, value, generation, stop):
+        super().__init__()
+        self.assets, self.value = assets, value
+        self.generation, self.stop = generation, stop
+        self.result = _Result()
+
+    def run(self):
+        try:
+            data, *source = self.assets.model(self.value, self.stop)
+            encoded = base64.b64encode(data).decode("ascii")
+            payload = encoded, source, ""
+        except FileNotFoundError:
+            payload = "", None, tr("Модель не найдена.")
+        except Exception as exc:
+            payload = "", None, str(exc)
+        if not self.stop.is_set():
+            self.result.model.emit(self.generation, *payload)
+
+
+class _TextureLoad(QRunnable):
+    def __init__(self, assets, paths, source, generation, stop, *, terrain=False):
+        super().__init__()
+        self.assets, self.paths, self.source = assets, paths, source
+        self.terrain = terrain
+        self.generation, self.stop = generation, stop
+        self.result = _Result()
+
+    def run(self):
+        for path in self.paths:
+            if self.stop.is_set():
+                return
+            try:
+                data = self.assets.texture(path, self.source, self.stop)
+                encoded = _texture_png(data, terrain=self.terrain) if data else ""
+            except Exception:
+                encoded = ""
+            if not self.stop.is_set():
+                self.result.texture.emit(self.generation, path, encoded)
+
+
+class _Bridge(QObject):
+    model = Signal(int, str)
+    texture = Signal(int, str, str)
+    animation = Signal(int)
+    playing = Signal(bool)
+    reset = Signal()
+    ready = Signal()
+    parsed = Signal(int, list, list)
+    failed = Signal(int)
+    capture = Signal(int)
+    captured = Signal(int, str)
+
+    @Slot()
+    def pageReady(self):
+        self.ready.emit()
+
+    @Slot(int, "QVariantList", "QVariantList")
+    def modelReady(self, generation, animations, textures):
+        self.parsed.emit(generation, animations, textures)
+
+    @Slot(int)
+    def modelError(self, generation):
+        self.failed.emit(generation)
+
+    @Slot(int, str)
+    def snapshotReady(self, generation, data):
+        self.captured.emit(generation, data)
+
+
+def local_model_view(owner, bridge, files):
+    from PySide6.QtWebChannel import QWebChannel
+    from PySide6.QtWebEngineCore import (
+        QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
+    )
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+
+    root = Path(__file__).resolve().parent / "model_preview_assets"
+    allowed = {root / file for file in (*files, "war3-model-4.0.1.js", "model_geometry.js")}
+
+    class LocalAssetsOnly(QWebEngineUrlRequestInterceptor):
+        def interceptRequest(self, request):
+            url = request.requestUrl()
+            if (url.scheme() == "data"
+                    or (url.scheme() == "qrc" and url.path() == "/qtwebchannel/qwebchannel.js")
+                    or (url.isLocalFile() and Path(url.toLocalFile()) in allowed)):
+                return
+            request.block(True)
+
+    class PreviewPage(QWebEnginePage):
+        def javaScriptConsoleMessage(self, level, message, line, source):
+            _LOG.debug("Model preview %s:%s (%s): %s", source, line, level, message)
+
+    view = QWebEngineView(owner)
+    view.profile = QWebEngineProfile(owner)
+    view.interceptor = LocalAssetsOnly(view.profile)
+    view.profile.setUrlRequestInterceptor(view.interceptor)
+    page = PreviewPage(view.profile, view)
+    page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+    channel = QWebChannel(page)
+    channel.registerObject("preview", bridge)
+    page.setWebChannel(channel)
+    view.setPage(page)
+    return view, QUrl.fromLocalFile(str(root / files[0]))
+
+
+class ModelPreview(QWidget):
+    snapshot_ready = Signal(str)
+
+    def __init__(self, root, archives, parent=None):
+        super().__init__(parent)
+        self._assets = _Assets(root, archives)
+        self._generation = 0
+        self._stop = Event()
+        self._source = None
+        self._page_ready = False
+        self._pending = ""
+        self._view = None
+        self._snapshot = False
+        self._animation = frozenset()
+        self._bridge = _Bridge(self)
+        self._bridge.ready.connect(self._page_initialized)
+        self._bridge.parsed.connect(self._parsed)
+        self._bridge.failed.connect(self._failed)
+        self._bridge.captured.connect(self._captured)
+
+        self.status = QLabel(tr("Выберите модель для предпросмотра."))
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.animations = QComboBox()
+        self.animations.setAccessibleName(tr("Анимация"))
+        self.animations.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.animations.setMinimumContentsLength(12)
+        self.animations.currentIndexChanged.connect(self._select_animation)
+        self.play = QPushButton(tr("Пауза"))
+        self.play.setCheckable(True)
+        self.play.toggled.connect(self._toggle_pause)
+        self.reset = QPushButton(tr("Сбросить камеру"))
+        self.reset.clicked.connect(self._bridge.reset)
+        self.animations.setEnabled(False)
+        self.play.setEnabled(False)
+        self.reset.setEnabled(False)
+
+        tools = QHBoxLayout()
+        tools.addWidget(self.animations, 1)
+        tools.addWidget(self.play)
+        tools.addWidget(self.reset)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.addStretch(1)
+        self._layout.addLayout(tools)
+        self._layout.addWidget(self.status)
+        self.setMinimumWidth(350)
+
+    def _start_view(self):
+        self._view, url = local_model_view(self, self._bridge, ("preview.html", "preview.js"))
+        self._view.page().loadFinished.connect(self._page_loaded)
+        self._layout.removeItem(self._layout.itemAt(0))
+        self._layout.insertWidget(0, self._view, 1)
+        self._view.load(url)
+
+    def load(self, value: str, *, animation="", snapshot=False):
+        self.clear()
+        self._snapshot = snapshot
+        self._animation = animation_tags(animation)
+        if not value.strip():
+            return
+        if self._view is None:
+            try:
+                self._start_view()
+            except ImportError:
+                self.status.setText(tr("Для предпросмотра нужен Qt WebEngine."))
+                self._finish_snapshot()
+                return
+        self.status.setText(tr("Загрузка модели…"))
+        job = _ModelLoad(self._assets, value.strip(), self._generation, self._stop)
+        job.result.model.connect(self._loaded)
+        QThreadPool.globalInstance().start(job)
+
+    def clear(self):
+        self._snapshot = False
+        self._stop.set()
+        self._stop = Event()
+        self._generation += 1
+        self._source = None
+        self._pending = ""
+        self.animations.clear()
+        self.animations.setEnabled(False)
+        self.play.setChecked(False)
+        self.play.setEnabled(False)
+        self.reset.setEnabled(False)
+        self.status.setText(tr("Выберите модель для предпросмотра."))
+        if self._page_ready:
+            self._bridge.model.emit(self._generation, "")
+
+    @Slot(bool)
+    def _page_loaded(self, ok):
+        if not ok:
+            self.status.setText(tr("Не удалось запустить 3D-просмотр."))
+            self._finish_snapshot()
+
+    @Slot()
+    def _page_initialized(self):
+        self._page_ready = True
+        if self._pending:
+            self._bridge.model.emit(self._generation, self._pending)
+            self._pending = ""
+
+    @Slot(int, str, object, str)
+    def _loaded(self, generation, encoded, source, error):
+        if generation != self._generation:
+            return
+        if error:
+            self.status.setText(error)
+            self._finish_snapshot()
+            return
+        self._source = source
+        if self._page_ready:
+            self._bridge.model.emit(generation, encoded)
+        else:
+            self._pending = encoded
+
+    @Slot(int, list, list)
+    def _parsed(self, generation, animations, textures):
+        if generation != self._generation or self._source is None:
+            return
+        self.animations.blockSignals(True)
+        for name in animations:
+            self.animations.addItem(name)
+        initial = initial_sequence(animations, self._animation)
+        if animations:
+            self.animations.setCurrentIndex(initial)
+        else:
+            self.animations.addItem(tr("Без анимации"))
+        self.animations.blockSignals(False)
+        self.animations.setEnabled(bool(animations))
+        self.play.setEnabled(bool(animations))
+        self.reset.setEnabled(True)
+        if animations:
+            self._bridge.animation.emit(initial)
+        if self._snapshot or not animations:
+            self._bridge.playing.emit(False)
+        paths = list(dict.fromkeys(path for path in textures if isinstance(path, str)))
+        self._textures_pending = len(paths)
+        self._textures_missing = 0
+        self.status.setText(tr("Загрузка текстур…") if paths else self._help())
+        if paths:
+            job = _TextureLoad(self._assets, paths, self._source, generation, self._stop)
+            job.result.texture.connect(self._texture)
+            QThreadPool.globalInstance().start(job)
+        elif self._snapshot:
+            self._bridge.capture.emit(generation)
+
+    @Slot(int, str, str)
+    def _texture(self, generation, path, encoded):
+        if generation != self._generation or self._source is None:
+            return
+        self._bridge.texture.emit(generation, path, encoded)
+        self._textures_pending -= 1
+        self._textures_missing += not bool(encoded)
+        if not self._textures_pending:
+            message = self._help()
+            if self._textures_missing:
+                message += "\n" + tr("Текстуры не найдены или не прочитаны: {count}.",
+                                     count=self._textures_missing)
+            self.status.setText(message)
+            if self._snapshot:
+                self._bridge.capture.emit(generation)
+
+    @staticmethod
+    def _help():
+        return tr("Перетащите для вращения. Колесо меняет масштаб.")
+
+    @Slot(int)
+    def _failed(self, generation):
+        if generation == self._generation:
+            self._stop.set()
+            self._source = None
+            self.status.setText(tr("Не удалось отобразить модель. Проверьте файл и поддержку WebGL."))
+            self.animations.setEnabled(False)
+            self.play.setEnabled(False)
+            self.reset.setEnabled(False)
+            self._finish_snapshot()
+
+    @Slot(int, str)
+    def _captured(self, generation, encoded):
+        if generation == self._generation:
+            self._finish_snapshot(encoded)
+
+    def _finish_snapshot(self, encoded=""):
+        if self._snapshot:
+            self._snapshot = False
+            self.snapshot_ready.emit(encoded)
+
+    @Slot(int)
+    def _select_animation(self, index):
+        if index >= 0 and self.animations.isEnabled():
+            self._bridge.animation.emit(index)
+
+    @Slot(bool)
+    def _toggle_pause(self, paused):
+        self.play.setText(tr("Воспроизвести") if paused else tr("Пауза"))
+        self._bridge.playing.emit(not paused)

@@ -1,0 +1,27 @@
+# WC3 Object Editor
+
+## Разработка
+
+Нужен Python 3.12 и [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync --extra build
+uv run python map_editor.py
+```
+
+uv создаёт локальное окружение `.venv` и фиксирует разрешённые зависимости в `uv.lock`.
+
+## Сборка Windows
+
+```powershell
+uv sync --extra build
+uv run python build.py --clean --no-mpq
+```
+
+Готовая папка появится в `dist/WC3ObjectEditor`. При необходимости положите `MPQEditor.exe` рядом с приложением.
+
+## Выпуск обновления
+
+Каждый push в `master`/`main`, pull request и ручной запуск workflow собирают Windows x64 zip как Actions artifact. Чтобы опубликовать версию для пользователей, отправьте тег формата `vX.Y.Z`, например `v26.0.1`: GitHub Actions соберёт приложение и прикрепит zip к GitHub Release. В приложении пункт **Справка → Проверить обновления GitHub** проверяет последний стабильный релиз и предлагает открыть страницу загрузки.
+
+Репозиторий релизов задан в `utils/github_updates.py`. Для tagged release сборка берёт номер версии из Git tag; локальная версия для разработки хранится в `utils/version.py`.

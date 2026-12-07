@@ -1,0 +1,687 @@
+# map_db.py
+"""
+map_db.py — сессия карты.
+
+Принципы:
+  • war3map.db ВСЕГДА пишется в архив при save() и содержит актуальное
+    состояние всех объектов.
+  • При открытии карта — источник истины. Но чтобы:
+      – не терять правки, сделанные только в нашей БД (notes,
+        folder_path и т.п.), которые не отражаются в w3x;
+      – не перечитывать w3x при каждом открытии без нужды, —
+    в map_config хранятся sha256-хэши всех w3x-файлов на момент
+    последнего save().
+      – хэши совпали  → war3map.db из архива актуальна, НЕ перечитываем
+        w3x (быстро, правки сохраняются);
+      – хэши не совпали / их нет → w3x менялись извне (World Editor)
+        или это первое открытие → перечитываем объектные данные
+        из w3x и восстанавливаем наши folder_path/даты.
+  • extracted/ используется только как scratch: при force_reimport=True
+    он полностью пересоздаётся из архива. Никакого состояния,
+    критичного для работы, в work/ нет — всё восстанавливается из
+    архива карты (w3x + war3map.db).
+"""
+from __future__ import annotations
+import contextlib
+import hashlib
+import io
+import logging
+import os
+import shutil
+import sqlite3
+from datetime import datetime
+from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryDirectory
+
+from .mpq import MPQ, repack, _write_imp
+from importers.init_db import init_db, SCHEMA_VERSION
+from .object_db import EDITABLE_KINDS
+import core.map_to_db as map_to_db
+import core.db_to_map as db_to_map
+
+
+DB_IN_MAP = "war3map.db"
+REQUIRED_SCHEMA_VERSION = SCHEMA_VERSION
+
+#: Файлы, чьё изменение (в World Editor или иначе) требует перечитать
+#: объектные данные из карты. war3map.wts важен для TRIGSTR-резолва,
+#: поэтому тоже включён.
+W3X_NAMES = [
+    "war3map.w3i",
+    "war3map.wts",
+] + [f"war3map.{k}" for k in
+     ("w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q")]
+
+TEMPLATE_TABLES = [
+    "category", "type", "metadata",
+    "field_choice", "editor_spec", "effect_field_metadata",
+] + list(EDITABLE_KINDS) + ["misc"]
+
+MIN_METADATA_ROWS = 100
+
+HASH_KEY_PREFIX = "_hash_"
+# Bump the key when template synchronization behavior changes. Old map DBs
+# with a matching file hash may still have incomplete object-table schemas.
+TEMPLATE_HASH_KEY = "_template_db_sha256_v2"
+
+
+def work_dir_for(map_path: Path) -> Path:
+    return map_path.with_name(map_path.stem + ".work")
+
+
+def find_template_db() -> Path | None:
+    here = Path(__file__).resolve().parent
+    candidates = [
+        here.parent / "wc3_metadata.db",
+        here / "wc3_metadata.db",
+        Path.cwd() / "wc3_metadata.db",
+    ]
+    for c in candidates:
+        if c.is_file():
+            return c
+    return None
+
+
+class MapSession:
+    def __init__(self, map_path, *, work_dir=None):
+        self.map_path = Path(map_path).resolve()
+        if not self.map_path.is_file():
+            raise FileNotFoundError(f"Карта не найдена: {self.map_path}")
+        self.work_dir = (Path(work_dir).resolve() if work_dir
+                         else work_dir_for(self.map_path))
+        self.extracted_dir = self.work_dir / "extracted"
+        self.db_path = self.extracted_dir / DB_IN_MAP
+        self.log_path: Path | None = None
+        self.created_db = False
+        self._terrain_changes: set[str] = set()
+        self._logger: logging.Logger | None = None
+
+    def __enter__(self):
+        self.open()
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    # ══════════════════════════════════════════════════════
+    #  ХЭШИ W3X (детектор «карта менялась извне»)
+    # ══════════════════════════════════════════════════════
+
+    def _file_hashes(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for name in W3X_NAMES:
+            p = self.extracted_dir / name
+            if p.is_file():
+                try:
+                    out[name] = hashlib.sha256(
+                        p.read_bytes()).hexdigest()
+                except OSError:
+                    out[name] = ""
+            else:
+                out[name] = ""
+        return out
+
+    def _store_hashes(self) -> None:
+        """Сохранить sha256 текущих w3x в map_config."""
+        if not self.db_path.is_file():
+            return
+        hashes = self._file_hashes()
+        try:
+            db = sqlite3.connect(str(self.db_path))
+            try:
+                for name, val in hashes.items():
+                    db.execute(
+                        "INSERT OR REPLACE INTO map_config "
+                        "(key, value) VALUES (?, ?)",
+                        (f"{HASH_KEY_PREFIX}{name}", val))
+                db.commit()
+            finally:
+                db.close()
+        except sqlite3.Error as e:
+            self.log(f"  ! store hashes: {e}")
+
+    def _hashes_match(self) -> bool:
+        """Совпадают ли сохранённые в DB хэши с текущими w3x."""
+        if not self.db_path.is_file():
+            return False
+        try:
+            db = sqlite3.connect(str(self.db_path))
+            try:
+                stored = dict(db.execute(
+                    "SELECT key, value FROM map_config "
+                    "WHERE key LIKE ?", (f"{HASH_KEY_PREFIX}%",)
+                ).fetchall())
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return False
+        if not stored:
+            return False
+        current = self._file_hashes()
+        for name in W3X_NAMES:
+            key = f"{HASH_KEY_PREFIX}{name}"
+            if stored.get(key, "<missing>") != current[name]:
+                return False
+        return True
+
+    # ══════════════════════════════════════════════════════
+    #  ОТКРЫТИЕ
+    # ══════════════════════════════════════════════════════
+
+    def open(self, *, force_reimport: bool = False) -> None:
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        self.extracted_dir.mkdir(parents=True, exist_ok=True)
+        self._setup_logging()
+        self.log(f"=== Открытие карты: {self.map_path}")
+        self.log(f"Лог: {self.log_path}")
+
+        if force_reimport:
+            self.log("force_reimport=True — extracted/ будет полностью "
+                     "пересоздан (карта — источник истины)")
+            self._clean_dir(self.extracted_dir)
+
+        if not any(self.extracted_dir.iterdir()):
+            self.log("Распаковка карты...")
+            with MPQ(self.map_path) as mpq:
+                mpq.extract_all(self.extracted_dir, structure=True)
+                for name in ("war3map.wtg", "war3map.wct", "war3map.j"):
+                    if not (self.extracted_dir / name).is_file():
+                        mpq._extract_file_robust(name, self.extracted_dir, verbose=False)
+            self.log("  распаковка завершена")
+        else:
+            self.log("extracted/ уже существует — переиспользую")
+
+        if not self.db_path.exists():
+            self.log("war3map.db нет в extracted/ — пробую извлечь "
+                     "из архива по имени")
+            with MPQ(self.map_path) as mpq:
+                p = mpq.extract("war3map.db", self.extracted_dir,
+                                verbose=True)
+                if p and Path(p).is_file():
+                    self.log(f"  war3map.db извлечён: {p}")
+                else:
+                    self.log("  war3map.db в архиве не найден")
+
+        if self.db_path.exists():
+            self.log(f"war3map.db найден: {self.db_path}")
+            init_db(str(self.db_path), reset=False,
+                    allow_auto_migrate=True)
+            self._check_schema()
+            if self._template_needs_refresh():
+                self.log("игровая база изменилась или metadata неполна — "
+                         "обновляю справочные данные из шаблона")
+                self._populate_from_template()
+            else:
+                self.log("справочные данные соответствуют шаблону — "
+                         "копирование пропускаю")
+
+            # Решаем: перечитывать объектные данные из карты или нет.
+            if self._hashes_match():
+                self.log("  w3x не менялись с последнего сохранения — "
+                         "использую war3map.db как источник истины")
+            else:
+                self.log("  w3x изменились (или хэшей нет) — "
+                         "перечитываю объектные данные из карты")
+                self._reimport_object_data()
+                # _reimport_object_data clears map_config while replacing
+                # object records. Restore the template stamp so the new
+                # reference database is not copied again on every open.
+                self._store_template_signature()
+        else:
+            self.log("war3map.db отсутствует в архиве — создаю + импорт")
+            init_db(str(self.db_path), reset=True)
+            self._populate_from_template()
+            map_to_db.import_map(self.map_path, self.db_path,
+                                 self.work_dir, verbose=False)
+            self.created_db = True
+            self._store_template_signature()
+            # Сразу запоминаем хэши, чтобы следующее открытие
+            # без внешних правок прошло без reimport.
+            self._store_hashes()
+            self.log("  импорт завершён, хэши сохранены")
+
+    def _clean_dir(self, path: Path) -> None:
+        """Полностью очистить каталог (все файлы и подкаталоги)."""
+        for p in list(path.iterdir()):
+            try:
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink()
+            except OSError:
+                pass
+
+    def _reimport_object_data(self) -> None:
+        """Перечитать map_object/map_object_field/map_info из карты.
+
+        map_to_db.import_map() полностью очищает map_object,
+        map_object_field, map_info, map_player, map_force, map_upgrade,
+        map_tech, map_random_* и map_config — и заново заполняет их
+        из war3map.w3i/w3u/w3t/… в архиве карты.
+
+        НЕ трогает: map_notes, cleanup_whitelist, field_choice,
+        editor_spec, map_folder.
+
+        Наши метаданные (folder_path, created_at, updated_at)
+        сохраняются через бэкап и восстанавливаются поверх свежих строк.
+
+        После reimport хэши w3x в map_config сброшены — они заново
+        запишутся при следующем save().
+        """
+        backup: dict[tuple[str, str, int], tuple] = {}
+        try:
+            db = sqlite3.connect(str(self.db_path))
+            try:
+                for row in db.execute(
+                        "SELECT kind, object_id, is_custom, "
+                        "folder_path, created_at, updated_at "
+                        "FROM map_object").fetchall():
+                    backup[(row[0], row[1], int(row[2]))] = (
+                        row[3], row[4], row[5])
+            finally:
+                db.close()
+        except sqlite3.Error as e:
+            self.log(f"  ! backup folder info: {e}")
+            backup = {}
+
+        self.log(f"  перечитываю объектные данные из карты "
+                 f"(backup: {len(backup)} строк)")
+
+        reimport_dir = self.work_dir / "_reimport"
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                map_to_db.import_map(
+                    self.map_path, self.db_path, reimport_dir,
+                    verbose=False)
+        except Exception as e:
+            if self._logger is not None and buf.getvalue():
+                self._logger.info("--- import_map stdout ---")
+                self._logger.info(buf.getvalue())
+                self._logger.info("--- end import_map stdout ---")
+            raise RuntimeError(
+                f"Не удалось перечитать объекты из карты: {e}") from e
+        finally:
+            shutil.rmtree(reimport_dir, ignore_errors=True)
+
+        if self._logger is not None and buf.getvalue():
+            self._logger.info("--- import_map stdout ---")
+            self._logger.info(buf.getvalue())
+            self._logger.info("--- end import_map stdout ---")
+
+        if backup:
+            try:
+                db = sqlite3.connect(str(self.db_path))
+                try:
+                    restored = 0
+                    for (kind, oid, is_custom), (fp, ca, ua) in backup.items():
+                        cur = db.execute(
+                            "UPDATE map_object "
+                            "SET folder_path=?, created_at=?, "
+                            "updated_at=? "
+                            "WHERE kind=? AND object_id=? AND is_custom=?",
+                            (fp, ca, ua, kind, oid, is_custom))
+                        restored += cur.rowcount
+                    db.commit()
+                finally:
+                    db.close()
+                self.log(f"  folder_path/даты восстановлены: {restored}")
+            except sqlite3.Error as e:
+                self.log(f"  ! restore folder info: {e}")
+
+        self.log("  объектные данные перечитаны из карты")
+
+    # ══════════════════════════════════════════════════════
+    #  СОХРАНЕНИЕ
+    # ══════════════════════════════════════════════════════
+
+    def write_terrain_files(self, changes: dict[str, bytes]) -> None:
+        if not changes:
+            return
+        root = self.extracted_dir.resolve()
+        targets = {}
+        for name in changes:
+            relative = PureWindowsPath(name)
+            target = (root / Path(*relative.parts)).resolve()
+            if relative.anchor or not target.is_relative_to(root) or target == root:
+                raise ValueError(f"Некорректный путь файла карты: {name}")
+            targets[name] = target
+
+        with TemporaryDirectory(dir=self.work_dir) as temp:
+            stage = Path(temp)
+            originals = {}
+            for index, (name, target) in enumerate(targets.items()):
+                if target.exists():
+                    backup = stage / f"{index}.original"
+                    shutil.copyfile(target, backup)
+                    originals[name] = backup
+                (stage / str(index)).write_bytes(changes[name])
+            installed = []
+            try:
+                for index, (name, target) in enumerate(targets.items()):
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(stage / str(index), target)
+                    installed.append(name)
+            except OSError:
+                for name in reversed(installed):
+                    if name in originals:
+                        os.replace(originals[name], targets[name])
+                    else:
+                        targets[name].unlink()
+                raise
+        self._terrain_changes.update("/".join(PureWindowsPath(name).parts) for name in changes)
+
+    def save(self, *, in_place=True, out_path=None, only=None) -> Path:
+        """
+        Сохранить карту.
+
+        В архив записываются только выбранные форматы. Не выбранные файлы
+        остаются в исходном распакованном архиве без изменений.
+
+        В map_config сохраняются sha256-хэши записанных w3x — на
+        следующем open по ним поймём, менялась ли карта извне.
+        """
+        if in_place:
+            target = self.map_path
+        else:
+            target = (Path(out_path).resolve() if out_path
+                      else self.map_path.with_name(
+                          f"{self.map_path.stem}_patched"
+                          f"{self.map_path.suffix}"))
+        note = f" (форматы: {', '.join(sorted(only))})" if only else ""
+        self.log(f"Сохранение → {target}{note}")
+
+        try:
+            db = sqlite3.connect(str(self.db_path))
+            db.execute("UPDATE map_info SET exported_at=datetime('now') "
+                       "WHERE pk=1")
+            db.commit()
+            db.close()
+        except sqlite3.Error as e:
+            self.log(f"  ! exported_at: {e}")
+
+        # Обновляем только выбранные форматы, остальные оставляем как есть.
+        written = db_to_map.build_files(self.db_path, self.extracted_dir,
+                                        only=only)
+        self.log(f"  записано файлов: {len(written)}")
+        for p in written:
+            try:
+                self.log(f"    + {p.name}  ({p.stat().st_size} байт)")
+            except OSError:
+                pass
+
+        # Хэши — по записанным w3x в extracted/. Кладём их в DB
+        # ДО repack, чтобы они попали в архив.
+        self._store_hashes()
+        self.log("  хэши w3x сохранены в map_config")
+
+        imp = self.extracted_dir / "war3map.imp"
+        if imp.exists():
+            imp.unlink()
+        _write_imp(self.extracted_dir)
+        self.log("  war3map.imp пересобран")
+
+        # ⚠ war3map.db ВСЕГДА добавляем в архив.
+        also_add = {"war3map.db", "war3map.imp"}
+        also_add |= {p.name for p in written}
+        scripts = [name for name in ("war3map.wtg", "war3map.wct", "war3map.j")
+                   if (self.extracted_dir / name).is_file()]
+        edited = set(scripts) | self._terrain_changes
+        also_add.update(edited)
+        self.log(f"  repack (also_add: {sorted(also_add)})")
+        repack(self.map_path, self.extracted_dir, target,
+               also_add=also_add, verbose=True)
+        self.log(f"  repack завершён → {target}")
+
+        try:
+            verify_dir = self.work_dir / "_verify_extract"
+            try:
+                shutil.rmtree(verify_dir, ignore_errors=True)
+            except OSError:
+                pass
+            verify_dir.mkdir(parents=True, exist_ok=True)
+
+            extract_ok: dict[str, bool] = {}
+            with MPQ(target) as mpq:
+                required = {"war3map.w3i", "war3map.w3e", "war3map.db"}
+                for name in sorted(required | edited):
+                    p = mpq.extract(name.replace("/", chr(92)), verify_dir, verbose=False)
+                    extract_ok[name] = bool(p and p.is_file())
+                    if extract_ok[name] and name in edited:
+                        extract_ok[name] = p.read_bytes() == (self.extracted_dir / name).read_bytes()
+
+            try:
+                shutil.rmtree(verify_dir, ignore_errors=True)
+            except OSError:
+                pass
+
+            missing_extract = [n for n, ok in extract_ok.items() if not ok]
+            if missing_extract:
+                msg = (f"После repack не удалось извлечь из архива: "
+                       f"{missing_extract}. Файл: {target}. "
+                       f"Возможно, MPQEditor.exe заблокирован.")
+                self.log(f"  ! ВНИМАНИЕ: {msg}")
+                raise RuntimeError(msg)
+            self.log(f"  проверка архива: {list(extract_ok)}")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            self.log(f"  ! проверка extract не удалась: {e}")
+            if self._terrain_changes:
+                raise
+
+        return target
+
+    def cleanup(self) -> None:
+        # Close the per-session log handle before deleting the work tree.
+        # On Windows an open FileHandler keeps logs/ (and thus the whole
+        # directory) locked even after the database connection is closed.
+        if self._logger is not None:
+            for handler in list(self._logger.handlers):
+                self._logger.removeHandler(handler)
+                try:
+                    handler.flush()
+                finally:
+                    handler.close()
+            self._logger = None
+        if not self.work_dir.exists():
+            return
+
+        def remove_readonly(func, path, _exc_info):
+            os.chmod(path, 0o700)
+            func(path)
+
+        shutil.rmtree(self.work_dir, onerror=remove_readonly)
+        if self.work_dir.exists():
+            raise OSError(f"Не удалось полностью удалить рабочую папку: {self.work_dir}")
+
+    def log(self, msg: str) -> None:
+        if self._logger is not None:
+            self._logger.info(msg)
+        print(msg)
+
+    def _setup_logging(self) -> None:
+        log_dir = self.work_dir / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.log_path = log_dir / f"{self.map_path.stem}_{ts}.log"
+        logger = logging.getLogger(f"mapsession_{id(self)}")
+        logger.setLevel(logging.DEBUG)
+        for h in list(logger.handlers):
+            logger.removeHandler(h)
+            try:
+                h.close()
+            except Exception:
+                pass
+        fh = logging.FileHandler(self.log_path, encoding="utf-8")
+        fh.setFormatter(logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(message)s"))
+        logger.addHandler(fh)
+        self._logger = logger
+
+    def _check_schema(self) -> None:
+        db = sqlite3.connect(str(self.db_path))
+        v = db.execute("PRAGMA user_version").fetchone()[0]
+        db.close()
+        if v < REQUIRED_SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Схема v{v} < v{REQUIRED_SCHEMA_VERSION}. "
+                f"Пересоздайте БД (force_reimport=True).")
+
+    def _metadata_is_empty(self) -> bool:
+        try:
+            db = sqlite3.connect(str(self.db_path))
+            try:
+                n = db.execute(
+                    "SELECT COUNT(*) FROM metadata").fetchone()[0]
+                if n < MIN_METADATA_ROWS:
+                    return True
+                try:
+                    null_n = db.execute(
+                        "SELECT COUNT(*) FROM metadata "
+                        "WHERE type_id IS NULL"
+                    ).fetchone()[0]
+                except sqlite3.Error:
+                    null_n = 0
+                if null_n > n * 0.5:
+                    self.log(
+                        f"  metadata: {null_n}/{n} строк с NULL type_id "
+                        f"— перезаливаю из шаблона")
+                    return True
+                return False
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return True
+
+    def _template_signature(self) -> str | None:
+        template = find_template_db()
+        if template is None or not template.is_file():
+            return None
+        digest = hashlib.sha256()
+        try:
+            with template.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            self.log(f"  ! не удалось проверить шаблон {template}: {exc}")
+            return None
+        return digest.hexdigest()
+
+    def _template_needs_refresh(self) -> bool:
+        if self._metadata_is_empty():
+            return True
+        signature = self._template_signature()
+        if signature is None:
+            return False
+        try:
+            with sqlite3.connect(str(self.db_path)) as db:
+                row = db.execute(
+                    "SELECT value FROM map_config WHERE key=?",
+                    (TEMPLATE_HASH_KEY,)).fetchone()
+            return not row or row[0] != signature
+        except sqlite3.Error:
+            # Старые встроенные БД могут ещё не содержать map_config.
+            return True
+
+    def _store_template_signature(self) -> None:
+        signature = self._template_signature()
+        if signature is None:
+            return
+        try:
+            with sqlite3.connect(str(self.db_path)) as db:
+                db.execute(
+                    "INSERT OR REPLACE INTO map_config (key, value) "
+                    "VALUES (?, ?)", (TEMPLATE_HASH_KEY, signature))
+        except sqlite3.Error as exc:
+            self.log(f"  ! не удалось сохранить версию шаблона: {exc}")
+
+    def _populate_from_template(self) -> bool:
+        template = find_template_db()
+        if template is None or not template.is_file():
+            self.log("  ⚠ шаблон wc3_metadata.db не найден.")
+            self.log("     Запустите: python launcher.py full "
+                     "--map <map> --db wc3_metadata.db")
+            self.log("     без этого редактор не покажет имена/иконки/поля.")
+            return False
+        self.log(f"  шаблон: {template}")
+        try:
+            with sqlite3.connect(str(self.db_path)) as dst:
+                dst.execute("ATTACH DATABASE ? AS src", (str(template),))
+                try:
+                    for table in TEMPLATE_TABLES:
+                        has_src = dst.execute(
+                            "SELECT 1 FROM src.sqlite_master "
+                            "WHERE type='table' AND name=?",
+                            (table,)).fetchone()
+                        if not has_src:
+                            continue
+                        has_dst = dst.execute(
+                            "SELECT 1 FROM main.sqlite_master "
+                            "WHERE type='table' AND name=?",
+                            (table,)).fetchone()
+                        if not has_dst:
+                            sql_row = dst.execute(
+                                "SELECT sql FROM src.sqlite_master "
+                                "WHERE type='table' AND name=?",
+                                (table,)).fetchone()
+                            if sql_row and sql_row[0]:
+                                self.log(f"    создаю таблицу {table}...")
+                                dst.execute(sql_row[0])
+                        src_info = dst.execute(
+                            f'PRAGMA src.table_info("{table}")').fetchall()
+                        dst_info = dst.execute(
+                            f'PRAGMA main.table_info("{table}")').fetchall()
+                        dst_cols = {r[1].lower(): r[1] for r in dst_info}
+                        src_cols = [r[1] for r in src_info]
+
+                        # Older embedded map DBs can carry outdated SLK table
+                        # schemas even after their metadata rows were copied.
+                        # Add missing reference columns before replacing rows.
+                        added = 0
+                        for info in src_info:
+                            src_col = info[1]
+                            if src_col.lower() in dst_cols:
+                                continue
+                            col_type = info[2] or "TEXT"
+                            dst.execute(
+                                f'ALTER TABLE main."{table}" '
+                                f'ADD COLUMN "{src_col}" {col_type}')
+                            dst_cols[src_col.lower()] = src_col
+                            added += 1
+                        if added:
+                            self.log(f"    {table}: добавлено колонок {added}")
+
+                        target_cols = [dst_cols[c.lower()] for c in src_cols]
+                        if not target_cols:
+                            continue
+                        target_csv = ",".join(
+                            f'"{c}"' for c in target_cols)
+                        source_csv = ",".join(
+                            f'"{c}"' for c in src_cols)
+                        src_n = dst.execute(
+                            f"SELECT COUNT(*) FROM src.{table}"
+                        ).fetchone()[0]
+                        dst.execute(f"DELETE FROM main.{table}")
+                        dst.execute(
+                            f'INSERT INTO main."{table}" ({target_csv}) '
+                            f'SELECT {source_csv} FROM src."{table}"')
+                        dst_n = dst.execute(
+                            f"SELECT COUNT(*) FROM main.{table}"
+                        ).fetchone()[0]
+                        self.log(f"    {table}: {dst_n} (src={src_n})")
+                finally:
+                    try:
+                        dst.execute("DETACH DATABASE src")
+                    except sqlite3.Error:
+                        pass
+                dst.commit()
+            self._store_template_signature()
+            return True
+        except sqlite3.Error as e:
+            self.log(f"  ! ошибка копирования из шаблона: {e}")
+            return False
+
+    def reload_from_template(self) -> bool:
+        self.log("Принудительная перезаливка из шаблона")
+        return self._populate_from_template()

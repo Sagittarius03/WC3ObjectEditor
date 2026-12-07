@@ -1,0 +1,12 @@
+war3-model 4.0.1
+https://www.npmjs.com/package/war3-model/v/4.0.1
+The file war3-model-4.0.1.js is the package's dist/war3-model.browser.js.
+See war3-model-LICENSE.txt.
+
+The browser build includes gl-matrix 3.3.0.
+Copyright (c) 2015-2020 Brandon Jones and Colin MacKenzie IV.
+See gl-matrix-LICENSE.txt.
+
+The browser build includes war3-model's third_party/decoder.js.
+Copyright 2011 notmasteryet.
+Licensed under the Apache License, Version 2.0. See jpeg-decoder-LICENSE.txt.

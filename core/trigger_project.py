@@ -1,0 +1,489 @@
+"""Classic World Editor trigger sources and the generated JASS map script."""
+from __future__ import annotations
+
+import hashlib
+import re
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class Reader:
+    def __init__(self, data):
+        self.data = data
+        self.pos = 0
+
+    def take(self, size):
+        end = self.pos + size
+        if size < 0 or end > len(self.data):
+            raise ValueError("Unexpected end of trigger data")
+        value = self.data[self.pos:end]
+        self.pos = end
+        return value
+
+    def integer(self):
+        return struct.unpack("<i", self.take(4))[0]
+
+    def count(self):
+        value = self.integer()
+        if not 0 <= value <= len(self.data) - self.pos:
+            raise ValueError(f"Invalid trigger count: {value}")
+        return value
+
+    def string(self):
+        end = self.data.index(0, self.pos)
+        return self.take(end - self.pos + 1)[:-1]
+
+    def finish(self):
+        if self.pos != len(self.data):
+            raise ValueError("Unexpected trailing trigger data")
+
+
+def decode(data):
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1251", errors="replace")
+
+
+def argument_counts(data):
+    """Read the World Editor function signatures needed to skip binary GUI nodes."""
+    sections = {"TriggerEvents": (0, 1), "TriggerConditions": (1, 1),
+                "TriggerActions": (2, 1), "TriggerCalls": (3, 3)}
+    counts = {}
+    section = None
+    for line in decode(data).splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = sections.get(line.strip("[]"))
+        elif section and "=" in line and not line.startswith(("_", "//")):
+            name, args = line.split("=", 1)
+            kind, skip = section
+            counts[kind, name.strip()] = sum(
+                arg.strip() not in ("", "nothing") for arg in args.split(",")[skip:])
+    return counts
+
+
+@dataclass(frozen=True)
+class Trigger:
+    name: str
+    description: str
+    category: int
+    custom: bool
+    comment: bool
+    enabled: bool
+    run_on_init: bool
+
+    @property
+    def symbol(self):
+        return re.sub(r"[^a-zA-Z0-9_]", "_", self.name)
+
+
+def read_wtg(data, signatures):
+    reader = Reader(data)
+    if reader.take(4) != b"WTG!" or reader.integer() != 7:
+        raise ValueError("Unsupported WTG version")
+
+    def argument():
+        reader.integer()
+        reader.string()
+        if reader.integer():
+            eca(False)
+        if reader.integer():
+            argument()
+
+    def eca(child):
+        kind = reader.integer()
+        if child:
+            reader.integer()
+        name = decode(reader.string())
+        reader.integer()
+        if (kind, name) not in signatures:
+            raise ValueError(f"TriggerData.txt: {name}")
+        for _ in range(signatures[kind, name]):
+            argument()
+        for _ in range(reader.count()):
+            eca(True)
+
+    folders = {}
+    folder_records = {}
+    for _ in range(reader.count()):
+        start = reader.pos
+        key = reader.integer()
+        folders[key] = decode(reader.string())
+        reader.integer()
+        folder_records[key] = data[start:reader.pos]
+    end_folders = reader.pos
+    reader.integer()
+    for _ in range(reader.count()):
+        reader.string()
+        reader.string()
+        reader.take(16)
+        reader.string()
+
+    triggers = []
+    trigger_records = []
+    trigger_count_offset = reader.pos
+    for _ in range(reader.count()):
+        start = reader.pos
+        name, description = decode(reader.string()), decode(reader.string())
+        comment, enabled, custom, _, run, category = struct.unpack("<6i", reader.take(24))
+        triggers.append(Trigger(name, description, category, bool(custom),
+                                bool(comment), bool(enabled), bool(run)))
+        for _ in range(reader.count()):
+            eca(False)
+        trigger_records.append(data[start:reader.pos])
+    reader.finish()
+    return folders, triggers, folder_records, trigger_records, data[end_folders:trigger_count_offset]
+
+
+def read_wct(data):
+    reader = Reader(data)
+    version = reader.integer()
+    if version not in (0, 1):
+        raise ValueError(f"Unsupported WCT version: {version}")
+
+    def script():
+        raw = reader.take(reader.integer())
+        if raw and (raw[-1] != 0 or 0 in raw[:-1]):
+            raise ValueError("Invalid WCT script string")
+        return raw
+
+    comment, header = (reader.string(), script()) if version else (b"", b"")
+    bodies = [script() for _ in range(reader.count())]
+    reader.finish()
+    return version, comment, header, bodies
+
+
+FUNCTION = re.compile(r"(?m)^\s*function[ \t]+(\w+)\s+takes[^\n]*\n"
+                      r".*?^[ \t]*endfunction\b[^\n]*", re.DOTALL)
+INIT_HELPER = re.compile(
+    r'(?m)^[ \t]*call\s+(?:ExecuteFunc\(\s*"jasshelper__\w+"\s*\)|'
+    r'jasshelper__\w+\(\s*\))[ \t]*(?://[^\n]*)?\n?')
+TERRAIN_FUNCTIONS = {"EvialTerrainPlacements", "EvialRunTerrainPlacements", "EvialScheduleTerrainPlacements"}
+TERRAIN_CALL = re.compile(r"(?m)^[ \t]*call[ \t]+EvialTerrainPlacements\(\)[ \t]*\n")
+GLOBALS = re.compile(r"(?ms)^[ \t]*globals[^\n]*\n(.*?)^[ \t]*endglobals\b")
+
+
+class TriggerProject:
+    HEADER = -1
+    GENERATED = -2
+
+    def __init__(self, root: Path, script: Path, trigger_data=b""):
+        self.wct_path = root / "war3map.wct"
+        self.wtg_path = root / "war3map.wtg"
+        self.script_path = script
+        self.script_bytes = script.read_bytes() if script.is_file() else b""
+        self.script = decode(self.script_bytes)
+        self.source = {}
+        self.folders = {}
+        self.triggers = []
+        self.error = ""
+        self.pending_folders = {}
+        self.deleted_folders = set()
+        self.deleted_triggers = set()
+        self.original_trigger_count = 0
+        self.structured = self.wtg_path.is_file() or self.wct_path.is_file()
+        if not self.structured:
+            return
+        try:
+            self.wct_bytes = self.wct_path.read_bytes()
+            self.version, self.comment, self.header, self.bodies = read_wct(self.wct_bytes)
+            self.wtg_bytes = self.wtg_path.read_bytes()
+            (self.folders, self.triggers, self.folder_records, self.trigger_records,
+             self.variable_records) = read_wtg(
+                self.wtg_bytes, argument_counts(trigger_data))
+            self.original_trigger_count = len(self.triggers)
+            if len(self.triggers) != len(self.bodies):
+                raise ValueError(f"WTG: {len(self.triggers)}, WCT: {len(self.bodies)}")
+            for index, trigger in enumerate(self.triggers):
+                if trigger.category not in self.folders:
+                    raise ValueError(f"{trigger.name}: unknown category {trigger.category}")
+                if trigger.custom and not trigger.comment:
+                    self.source[index] = decode(self.bodies[index].removesuffix(b"\0"))
+            if self.version:
+                self.source[self.HEADER] = decode(self.header.removesuffix(b"\0"))
+                imports = re.compile(r"(?mi)^[ \t]*//!\s*import[ \t]+[^\r\n]+")
+                known = {line.strip() for text in self.source.values()
+                         for line in imports.findall(text)}
+                legacy = [line for line in imports.findall(self.script) if line.strip() not in known]
+                if legacy:
+                    self.source[self.HEADER] = "\n".join([*legacy, self.source[self.HEADER]])
+        except (ValueError, OSError, RecursionError) as exc:
+            self.error = str(exc)
+
+    def filename(self, index):
+        if index == self.GENERATED:
+            return "war3map.j"
+        if index == self.HEADER:
+            return "MapHeader.j"
+        trigger = self.triggers[index]
+        return f"{self.folders[trigger.category]}/{trigger.name}.j"
+
+    def draft_base(self):
+        parts = (self.script_bytes, self.wtg_bytes, self.wct_bytes) if self.structured else (self.script_bytes,)
+        return [hashlib.sha256(part).hexdigest() for part in parts]
+
+    def draft(self, edits):
+        return {
+            "base": self.draft_base(),
+            "folders": list(self.pending_folders.values()),
+            "files": [[trigger.name, trigger.category]
+                      for trigger in self.triggers[self.original_trigger_count:]],
+            "sources": {str(index): text for index, text in edits.items()},
+            "deleted_folders": sorted(self.deleted_folders),
+            "deleted_triggers": sorted(self.deleted_triggers),
+        }
+
+    def restore_draft(self, draft):
+        if draft["base"] != self.draft_base():
+            raise ValueError("Карта изменилась после сохранения черновика.")
+        for name in draft["folders"]:
+            self.add_folder(name)
+        for name, category in draft["files"]:
+            self.add_source(name, category, "jass")
+        for index in draft.get("deleted_triggers", []):
+            self.remove_source(index)
+        for key in draft.get("deleted_folders", []):
+            self.remove_folder(key)
+        editable = ({index: code for index, code in self.source.items()
+                     if index not in self.deleted_triggers}
+                    if self.structured else {self.GENERATED: self.script})
+        sources = draft["sources"]
+        if set(sources) != {str(index) for index in editable}:
+            raise ValueError("Список исходников в черновике повреждён.")
+        for index in editable:
+            code = sources[str(index)]
+            if not isinstance(code, str):
+                raise ValueError("Текст исходника в черновике повреждён.")
+            editable[index] = code
+        if self.structured:
+            self.source.update(editable)
+        return editable
+
+    @property
+    def structure_changed(self):
+        return bool(self.pending_folders or self.deleted_folders or self.deleted_triggers
+                    or len(self.triggers) != self.original_trigger_count)
+
+    def add_folder(self, name):
+        name = name.strip()
+        if not name or any(char in name for char in "\0/\\"):
+            raise ValueError("Введите имя папки без косых черт.")
+        if any(name.casefold() == folder.casefold() for folder in self.folders.values()):
+            raise ValueError("Папка с таким именем уже существует.")
+        key = max(self.folders, default=-1) + 1
+        self.pending_folders[key] = self.folders[key] = name
+        return key
+
+    def add_source(self, name, category, language):
+        name = name.strip().removesuffix(".j")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+            raise ValueError("Имя файла должно начинаться с латинской буквы и содержать лишь буквы, цифры или подчёркивания.")
+        if any(name.casefold() == trigger.symbol.casefold() for trigger in self.triggers):
+            raise ValueError("Триггер с таким именем уже существует.")
+        if category not in self.folders or category in self.deleted_folders:
+            raise ValueError("Выберите папку для триггера.")
+        index = len(self.triggers)
+        self.triggers.append(Trigger(name, "", category, True, False, True, False))
+        self.bodies.append(b"")
+        self.source[index] = (f"library {name}\n\nendlibrary\n" if language != "jass"
+                              else f"// {name}\n")
+        return index
+
+    def remove_source(self, index):
+        if not isinstance(index, int) or not 0 <= index < len(self.triggers):
+            raise ValueError("Триггер не найден.")
+        self.deleted_triggers.add(index)
+
+    def remove_folder(self, key):
+        if key not in self.folders:
+            raise ValueError("Папка не найдена.")
+        self.deleted_folders.add(key)
+        self.deleted_triggers.update(index for index, trigger in enumerate(self.triggers)
+                                     if trigger.category == key)
+
+    def serialize_wtg(self):
+        if not self.structure_changed:
+            return self.wtg_bytes
+        folders = dict(self.folder_records)
+        folders.update((key, struct.pack("<i", key) + name.encode("utf-8") + b"\0" + bytes(4))
+                       for key, name in self.pending_folders.items())
+        triggers = list(self.trigger_records)
+        triggers.extend(trigger.name.encode("utf-8") + b"\0\0"
+                        + struct.pack("<7i", 0, 1, 1, 0, 0, trigger.category, 0)
+                        for trigger in self.triggers[self.original_trigger_count:])
+        return b"".join((self.wtg_bytes[:8], struct.pack("<i", len(folders) - len(self.deleted_folders)),
+                         *(record for key, record in folders.items() if key not in self.deleted_folders),
+                         self.variable_records,
+                         struct.pack("<i", len(triggers) - len(self.deleted_triggers)),
+                         *(record for index, record in enumerate(triggers)
+                           if index not in self.deleted_triggers)))
+
+    def serialize(self, edits):
+        def blob(index, raw):
+            code = edits.get(index)
+            original = decode(raw.removesuffix(b"\0"))
+            if code is not None and code != original.replace("\r\n", "\n").replace("\r", "\n"):
+                if "\0" in code:
+                    raise ValueError("NUL is not permitted in trigger text")
+                newline = "\r\n" if "\r\n" in original else "\n"
+                raw = code.replace("\n", newline).encode("utf-8") + b"\0" if code else b""
+            return struct.pack("<i", len(raw)) + raw
+
+        result = [struct.pack("<i", self.version)]
+        if self.version:
+            result.extend((self.comment + b"\0", blob(self.HEADER, self.header)))
+        result.append(struct.pack("<i", len(self.bodies) - len(self.deleted_triggers)))
+        result.extend(blob(index, raw) for index, raw in enumerate(self.bodies)
+                      if index not in self.deleted_triggers)
+        return b"".join(result)
+
+    def assemble(self, edits):
+        """Rebuild the compiler input from WCT and the World Editor portions of JASS."""
+        if not self.structured:
+            return edits[self.GENERATED], []
+        if self.error:
+            raise ValueError(self.error)
+        baseline = self.script.replace("\r\n", "\n")
+        functions = list(FUNCTION.finditer(baseline))
+        names = [match[1] for match in functions]
+        global_block = GLOBALS.search(baseline)
+        if not global_block or not {"InitGlobals", "main", "config"}.issubset(names):
+            raise ValueError("Cannot identify the World Editor generated script")
+        start, stop = names.index("InitGlobals"), names.index("config")
+        if not start < names.index("main") < stop:
+            raise ValueError("Unexpected order of World Editor functions")
+        deleted = {self.triggers[index].symbol for index in self.deleted_triggers}
+        custom = {trigger.symbol for trigger in self.triggers if trigger.custom}
+        deleted_globals = {f"gg_trg_{symbol}" for symbol in deleted}
+        deleted_inits = {f"InitTrig_{symbol}" for symbol in deleted}
+        skipped = deleted | custom
+        symbols = sorted({trigger.symbol for trigger in self.triggers}, key=len, reverse=True)
+        trigger_function = (re.compile(r"^Trig_(" + "|".join(map(re.escape, symbols)) + r")_")
+                            if symbols else None)
+        declarations = re.compile(r"^[ \t]*\w+\s+(?:array\s+)?((?:udg_|gg_)\w+)\b")
+        generated_globals = [line for line in global_block[1].splitlines()
+                             if (decl := declarations.match(line)) and decl[1] not in deleted_globals]
+        parts = ["globals\n" + "\n".join(generated_globals) + "\nendglobals\n"]
+        spans = []
+        line = parts[0].count("\n") + 1
+        for index in (self.HEADER, *range(len(self.triggers))):
+            if index in self.deleted_triggers or index not in self.source or (index >= 0 and not self.triggers[index].enabled):
+                continue
+            code = edits[index].replace("\r\n", "\n")
+            part = code.rstrip("\n") + "\n"
+            count = part.count("\n")
+            spans.append((line, line + count, index))
+            line += count
+            parts.append(part)
+
+        terrain_source = "library EvialTerrainPlacementsSource " in self.source.get(self.HEADER, "")
+        for match in functions[start:stop + 1]:
+            name = match[1]
+            if terrain_source and name in TERRAIN_FUNCTIONS:
+                continue
+            owner = trigger_function.match(name) if trigger_function else None
+            if (name.startswith("InitTrig_") and name.removeprefix("InitTrig_") in skipped
+                    or owner and owner[1] in skipped):
+                continue
+            code = INIT_HELPER.sub("", match[0]).strip()
+            if terrain_source and name == "main":
+                code = TERRAIN_CALL.sub("", code)
+            if deleted and name in {"InitCustomTriggers", "RunInitializationTriggers"}:
+                calls = re.compile(r"^\s*call\s+(\w+)\s*\(\s*(\w*)\s*\)")
+                code = "\n".join(line for line in code.splitlines()
+                                 if not ((call := calls.match(line)) and
+                                         (call[1] in deleted_inits or
+                                          call[1] in {"ConditionalTriggerExecute", "TriggerExecute"}
+                                          and call[2] in deleted_globals)))
+            parts.append(code + "\n")
+        return "".join(parts), spans
+
+    def write(self, edits, compiled):
+        """Stage trigger metadata, sources and the game script before replacing them."""
+        if self.error:
+            raise ValueError(self.error)
+        updates = [(self.script_path, self.script_bytes, compiled)]
+        if self.structured:
+            updates.extend(((self.wct_path, self.wct_bytes, self.serialize(edits)),
+                            (self.wtg_path, self.wtg_bytes, self.serialize_wtg())))
+        for target, before, _ in updates:
+            if (target.read_bytes() if target.is_file() else b"") != before:
+                raise ValueError(f"{target.name} изменился после открытия редактора.")
+        updates = [(target, before, after) for target, before, after in updates if before != after]
+        if not updates:
+            return False
+        with TemporaryDirectory(prefix="wc3_save_", dir=self.script_path.parent) as temp:
+            staging = Path(temp)
+            applied = []
+            for target, before, after in updates:
+                (staging / target.name).write_bytes(after)
+                if target.exists():
+                    (staging / (target.name + ".previous")).write_bytes(before)
+            try:
+                for target, _, _ in updates:
+                    (staging / target.name).replace(target)
+                    applied.append(target)
+            except OSError:
+                for target in reversed(applied):
+                    backup = staging / (target.name + ".previous")
+                    if backup.is_file():
+                        backup.replace(target)
+                    else:
+                        target.unlink()
+                raise
+        return True
+
+
+def requires_ujapi(root):
+    script = root / "war3map.j"
+    if not script.is_file():
+        return False
+    code = re.sub(r'"(?:[^"\\]|\\.)*"|//[^\n]*', " ", decode(script.read_bytes()))
+    return bool(re.search(r"\b(?:ConvertUnitStringField|SetUnitStringField)\s*\(", code))
+
+
+def verify_game_script(root, helper, scripts, *, ujapi_archive=None):
+    """Validate the exact JASS payload used by Warcraft before the test launch."""
+    path = root / "war3map.j"
+    if not path.is_file():
+        return
+    text = decode(path.read_bytes())
+    if not {"main", "config"}.issubset(match[1] for match in FUNCTION.finditer(text)):
+        raise ValueError("В war3map.j отсутствует main или config.")
+    if re.search(r"(?mi)^\s*//!\s*import\b", text):
+        raise ValueError("В war3map.j есть необработанный импорт. Скомпилируйте скрипт карты.")
+    if not helper:
+        return
+    checker = Path(helper).with_name("pjass.exe")
+    if not checker.is_file() or not Path(scripts.get("blizzard", "")).is_file():
+        return
+    if ujapi_archive is None and not Path(scripts.get("common", "")).is_file():
+        return
+    with TemporaryDirectory(prefix="wc3_map_check_") as temp:
+        # Older pJass builds accept only system-encoded command line paths.
+        folder = Path(temp)
+        script_files = dict(scripts)
+        if ujapi_archive is not None:
+            from core.mpq import MPQ
+
+            with MPQ(ujapi_archive) as archive:
+                api = archive.extract(r"Scripts\common.j", folder, verbose=False)
+            if api is None:
+                raise ValueError("В установленном UjAPI.mpq отсутствует Scripts/common.j.")
+            script_files["common"] = api
+        script_files["war3map"] = path
+        paths = []
+        for name, source in ((name, script_files[name]) for name in ("common", "blizzard", "war3map")):
+            copy = folder / f"{name}.j"
+            if Path(source) != copy:
+                copy.write_bytes(Path(source).read_bytes())
+            paths.append(str(copy))
+        proc = subprocess.run([str(checker), *paths], capture_output=True, cwd=folder,
+                              timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if proc.returncode:
+            raise ValueError(decode(proc.stdout + b"\n" + proc.stderr).strip()
+                             or f"pJass: {proc.returncode}")

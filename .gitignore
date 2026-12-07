@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.py[cod]
+/build/
+/dist/
+/.ruff_cache/
+*.exe
+/migration_stage/
+/wc3_metadata.db.pre-*
