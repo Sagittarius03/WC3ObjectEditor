@@ -11,19 +11,66 @@ import re
 import shlex
 import subprocess
 import tempfile
+from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QRect
+from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QRect, QTimer, QEvent
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QSyntaxHighlighter, QTextCursor, QPainter, QKeySequence, QShortcut, QTextFormat, QTextDocument
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
-    QDialogButtonBox, QTextEdit, QMenu,
+    QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
 )
+
+WORKSPACE_STYLE = """
+QDialog#triggerWorkspace, #triggerWorkspace QWidget {
+    background-color: #141619; color: #e1e4e9;
+}
+#triggerWorkspace QTreeWidget, #triggerWorkspace QTableWidget,
+#triggerWorkspace QHeaderView::section, #triggerWorkspace QMenu {
+    background: #101216; color: #c6ccd5; border: 0;
+}
+#triggerWorkspace QHeaderView::section { padding: 6px 8px; border-bottom: 1px solid #2b3038; }
+#triggerWorkspace QTreeWidget::item { min-height: 23px; }
+#triggerWorkspace QTreeWidget::item:selected, #triggerWorkspace QTableWidget::item:selected,
+#triggerWorkspace QMenu::item:selected { background: #393024; color: #fff2dc; }
+#triggerWorkspace QSplitter::handle { background: #2b3038; }
+#triggerWorkspace QPushButton, #triggerWorkspace QToolButton,
+#triggerWorkspace QComboBox, #triggerWorkspace QLineEdit {
+    background: #20242b; border: 1px solid #343a44; border-radius: 4px; padding: 5px 9px;
+}
+#triggerWorkspace QPushButton:hover, #triggerWorkspace QToolButton:hover,
+#triggerWorkspace QComboBox:hover, #triggerWorkspace QLineEdit:focus { border-color: #dca94d; }
+#triggerWorkspace QPushButton:disabled, #triggerWorkspace QComboBox:disabled { color: #777d88; }
+#triggerWorkspace QPushButton#compileSave { background: #dbab54; color: #18130c; font-weight: bold; }
+#triggerWorkspace QPushButton#compileSave:disabled { background: #403a31; color: #aba398; }
+#triggerWorkspace QTabBar::tab {
+    background: #101216; color: #adb5c1; border: 1px solid #2b3038;
+    padding: 7px 12px; min-width: 72px;
+}
+#triggerWorkspace QTabBar::tab:selected {
+    background: #1b1e24; color: #fff0d6; border-top: 2px solid #dca94d;
+}
+#triggerWorkspace QLabel#sourcePath, #triggerWorkspace QLabel#sourcePosition {
+    color: #acb7c8; padding: 4px 8px;
+}
+#triggerWorkspace QPlainTextEdit {
+    background: #17191e; border: 0; selection-background-color: #4b3b28; color: #e8ebf0;
+}
+#triggerWorkspace QScrollBar:vertical { background: #15171b; width: 12px; }
+#triggerWorkspace QScrollBar::handle:vertical { background: #424852; min-height: 24px; }
+#triggerWorkspace QScrollBar::add-line:vertical, #triggerWorkspace QScrollBar::sub-line:vertical { height: 0; }
+#triggerWorkspace QScrollBar:horizontal { background: #15171b; height: 10px; }
+#triggerWorkspace QScrollBar::handle:horizontal { background: #424852; min-width: 24px; }
+#triggerWorkspace QScrollBar::add-line:horizontal, #triggerWorkspace QScrollBar::sub-line:horizontal { width: 0; }
+#triggerWorkspace QToolButton:checked { color: #f1bf66; border-color: #b08342; }
+"""
 
 
 class _Highlighter(QSyntaxHighlighter):
+    LEXICAL = re.compile(r'"(?:[^"\\]|\\.)*(?:"|$)|' r"'[^'\n]{4}'|//.*|/\*")
+
     def __init__(self, document):
         super().__init__(document)
         self.rules = []
@@ -36,15 +83,60 @@ class _Highlighter(QSyntaxHighlighter):
         rule(r"\b(true|false|null)\b", "#d68cff")
         rule(r"\b(PLAYER_NEUTRAL_PASSIVE|PLAYER_NEUTRAL_AGGRESSIVE|bj_[A-Za-z0-9_]+|EVENT_[A-Za-z0-9_]+|UNIT_TYPE_[A-Za-z0-9_]+)\b", "#c792ea")
         rule(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b", "#f0b66b")
-        rule(r"'[^'\n]{4}'", "#f0b66b", True)
-        rule(r'"(?:[^"\\]|\\.)*"', "#dda0a0")
+        rule(r"\$[0-9a-f]+\b|\b0x[0-9a-f]+\b", "#f0b66b")
         rule(r"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()", "#82cfff")
-        rule(r"//.*$", "#819681")
+        self.literal_formats = {}
+        for kind, color in (("string", "#dda0a0"), ("rawcode", "#f0b66b"),
+                            ("comment", "#819681"), ("directive", "#c792ea")):
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(color))
+            self.literal_formats[kind] = fmt
 
     def highlightBlock(self, text):
-        for pattern, fmt in self.rules:
-            for match in pattern.finditer(text):
-                self.setFormat(match.start(), match.end() - match.start(), fmt)
+        ascii_only = text.isascii()
+
+        def paint(start, end, fmt):
+            if ascii_only:
+                self.setFormat(start, end - start, fmt)
+            else:
+                self.setFormat(len(text[:start].encode("utf-16-le", "surrogatepass")) // 2,
+                               len(text[start:end].encode("utf-16-le", "surrogatepass")) // 2, fmt)
+
+        def code(start, end):
+            for pattern, fmt in self.rules:
+                for match in pattern.finditer(text, start, end):
+                    paint(match.start(), match.end(), fmt)
+
+        self.setCurrentBlockState(0)
+        start = 0
+        in_comment = self.previousBlockState() == 1
+        while start < len(text) or in_comment:
+            if in_comment:
+                end = text.find("*/", start)
+                if end < 0:
+                    paint(start, len(text), self.literal_formats["comment"])
+                    self.setCurrentBlockState(1)
+                    return
+                paint(start, end + 2, self.literal_formats["comment"])
+                start = end + 2
+                in_comment = False
+                continue
+            match = self.LEXICAL.search(text, start)
+            if not match:
+                code(start, len(text))
+                return
+            code(start, match.start())
+            token = match[0]
+            if token == "/*":
+                start = match.end()
+                paint(match.start(), start, self.literal_formats["comment"])
+                in_comment = True
+                continue
+            kind = {"'": "rawcode", '"': "string"}.get(token[0], "comment")
+            if token.startswith("//!"):
+                kind = "directive"
+            paint(match.start(), match.end(), self.literal_formats[kind])
+            start = match.end()
 
 
 JASS_KEYWORDS = """
@@ -75,7 +167,7 @@ class _LineNumbers(QWidget):
     def paintEvent(self, event):
         editor = self.editor
         painter = QPainter(self)
-        painter.fillRect(event.rect(), editor.palette().alternateBase())
+        painter.fillRect(event.rect(), QColor("#17191e"))
         block = editor.firstVisibleBlock()
         offset = editor.contentOffset()
         while block.isValid():
@@ -83,11 +175,67 @@ class _LineNumbers(QWidget):
             if top > event.rect().bottom():
                 break
             if block.isVisible():
-                painter.setPen(editor.palette().text().color() if block == editor.textCursor().block()
-                               else editor.palette().placeholderText().color())
+                painter.setPen(QColor("#f4e5ca" if block == editor.textCursor().block() else "#8791a1"))
                 painter.drawText(0, top, self.width() - 5, editor.fontMetrics().height(),
                                  Qt.AlignmentFlag.AlignRight, str(block.blockNumber() + 1))
             block = block.next()
+
+
+class _SourceOverview(QWidget):
+    def __init__(self, editor):
+        super().__init__()
+        self.editor = editor
+        self.setFixedWidth(76)
+        self.setToolTip("Обзор кода · нажмите для перехода")
+        editor.updateRequest.connect(lambda *_: self.update())
+        self.cache_key = None
+        self.lines = []
+
+    def paintEvent(self, event):
+        editor = self.editor
+        document = editor.document()
+        count = document.blockCount()
+        height = self.height()
+        scale = min(2.0, height / max(1, count))
+        key = document.revision(), height
+        if self.cache_key != key:
+            self.lines.clear()
+            block = document.firstBlock()
+            while block.isValid():
+                y = int(block.blockNumber() * scale)
+                line = block.text()
+                if line.strip():
+                    start = min(28, (len(line) - len(line.lstrip())) * 2)
+                    declaration = SYMBOL.match(line) is not None
+                    if self.lines and self.lines[-1][0] == y:
+                        if not declaration:
+                            block = block.next()
+                            continue
+                        self.lines.pop()
+                    self.lines.append((y, start, min(62 - start, len(line.strip())), declaration))
+                block = block.next()
+            self.cache_key = key
+        painter = QPainter(self)
+        painter.fillRect(event.rect(), QColor("#121418"))
+        first = editor.firstVisibleBlock().blockNumber()
+        visible = editor.viewport().height() // editor.fontMetrics().lineSpacing()
+        painter.fillRect(0, int(first * scale), self.width(), max(5, int(visible * scale)), QColor("#303641"))
+        for y, start, length, declaration in self.lines:
+            painter.setPen(QColor("#ba9558" if declaration else "#586777"))
+            painter.drawLine(start + 6, y, start + 6 + length, y)
+        painter.setPen(QColor("#ef777d"))
+        for number in editor.problems:
+            y = int(number * scale)
+            painter.drawLine(self.width() - 5, y, self.width() - 1, y)
+
+    def mousePressEvent(self, event):
+        count = self.editor.blockCount()
+        scale = min(2.0, self.height() / max(1, count))
+        if event.button() == Qt.MouseButton.LeftButton and scale:
+            number = min(count - 1, int(event.position().y() / scale))
+            self.editor.setTextCursor(QTextCursor(self.editor.document().findBlockByNumber(number)))
+            self.editor.centerCursor()
+            self.editor.setFocus()
 
 
 class _SourceEdit(QPlainTextEdit):
@@ -112,6 +260,16 @@ class _SourceEdit(QPlainTextEdit):
         self.completer.activated[str].connect(self._complete)
         self.completer.highlighted[str].connect(self._hint)
         self.signatures = {}
+        self.problems = {}
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.Type.ToolTip:
+            line = self.cursorForPosition(event.pos()).blockNumber()
+            if messages := self.problems.get(line):
+                QToolTip.showText(event.globalPos(), "\n".join(messages), self.viewport())
+                return True
+            QToolTip.hideText()
+        return super().viewportEvent(event)
 
     def configure(self, width, spaces, automatic):
         self.tab_width, self.use_spaces, self.auto_complete = width, spaces, automatic
@@ -133,12 +291,31 @@ class _SourceEdit(QPlainTextEdit):
         line = QTextEdit.ExtraSelection()
         line.cursor = self.textCursor()
         line.cursor.clearSelection()
-        line.format.setBackground(self.palette().alternateBase())
+        line.format.setBackground(QColor("#22262e"))
         line.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
-        self.setExtraSelections([line])
+        self._paint_markers(line)
         self.gutter.update()
         if not self.completer.popup().isVisible():
             self._call_hint()
+
+    def _paint_markers(self, current_line=None):
+        if current_line is None:
+            selections = self.extraSelections()
+            current_line = next((item for item in selections
+                                 if item.format.boolProperty(QTextFormat.Property.FullWidthSelection)), None)
+        markers = [current_line] if current_line else []
+        for number in self.problems:
+            block = self.document().findBlockByNumber(number)
+            if not block.isValid():
+                continue
+            marker = QTextEdit.ExtraSelection()
+            marker.cursor = QTextCursor(block)
+            marker.cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            marker.format.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
+            marker.format.setUnderlineColor(QColor("#ef777d"))
+            markers.append(marker)
+        self.setExtraSelections(markers)
+        self.viewport().update()
 
     def _call_hint(self):
         code = self.NON_CODE.sub(lambda match: " " * len(match[0]), self._before_cursor())
@@ -452,9 +629,13 @@ class TriggerEditorDialog(QDialog):
         self.use_spaces = self.preferences.value("trigger/use_spaces", True, type=bool)
         self.auto_complete = self.preferences.value("trigger/auto_complete", True, type=bool)
         self.setWindowTitle("Редактор триггеров")
-        self.resize(1120, 760)
+        self.setObjectName("triggerWorkspace")
+        self.setStyleSheet(WORKSPACE_STYLE)
+        self.resize(1350, 820)
 
         root = QVBoxLayout(self)
+        root.setContentsMargins(8, 6, 8, 3)
+        root.setSpacing(5)
         toolbar = QHBoxLayout()
         self.language = QComboBox()
         for name in ("vJASS", "JASS", "cJASS"):
@@ -464,6 +645,7 @@ class TriggerEditorDialog(QDialog):
         self.check_button = QPushButton("Проверить исходники")
         self.runtime_button = QPushButton("Проверить игровой JASS")
         self.save_button = QPushButton("Скомпилировать и сохранить")
+        self.save_button.setObjectName("compileSave")
         self.close_button = QPushButton(tr("Закрыть"))
         toolbar.addWidget(self.language)
         toolbar.addWidget(self.check_button)
@@ -484,29 +666,79 @@ class TriggerEditorDialog(QDialog):
         self.object_button = QPushButton("Вставить ID объекта…")
         self.draft_button = QPushButton("Сохранить черновик")
         self.goto_object_button = QPushButton("Перейти к объекту")
-        for button in (self.folder_button, self.file_button, self.vscode_button,
-                       self.read_button, self.object_button, self.goto_object_button, self.draft_button):
+        for button in (self.folder_button, self.file_button, self.object_button, self.draft_button):
             actions.addWidget(button)
+        more = QToolButton()
+        more.setText("Действия")
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(more)
+        for button in (self.vscode_button, self.read_button, self.goto_object_button):
+            button.setParent(self)
+            button.hide()
+            action = menu.addAction(button.text(), button.click)
+            menu.aboutToShow.connect(lambda a=action, b=button: a.setEnabled(b.isEnabled()))
+        more.setMenu(menu)
+        actions.addWidget(more)
         actions.addStretch()
         root.addLayout(actions)
 
         vertical = QSplitter(Qt.Orientation.Vertical)
         horizontal = QSplitter(Qt.Orientation.Horizontal)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabel("Триггеры и исходники")
+        self.tree.setHeaderLabel("ПРОВОДНИК · ТРИГГЕРЫ")
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         remove = QShortcut(QKeySequence("Delete"), self.tree)
         remove.setContext(Qt.ShortcutContext.WidgetShortcut)
         remove.activated.connect(self._delete_selected)
         self.stack = QStackedWidget()
-        horizontal.addWidget(self.tree)
+        sidebar = QSplitter(Qt.Orientation.Vertical)
+        sidebar.addWidget(self.tree)
+        self.outline = QTreeWidget()
+        self.outline.setHeaderLabels(["СИМВОЛЫ", "Строка"])
+        self.outline.setRootIsDecorated(False)
+        self.outline.setUniformRowHeights(True)
+        self.outline.setColumnWidth(0, 216)
+        self.outline.itemActivated.connect(self._go_to_symbol)
+        self.outline.itemClicked.connect(self._go_to_symbol)
+        symbols_panel = QWidget()
+        symbols_layout = QVBoxLayout(symbols_panel)
+        symbols_layout.setContentsMargins(0, 0, 0, 0)
+        symbols_layout.setSpacing(3)
+        self.symbol_filter = QLineEdit()
+        self.symbol_filter.setPlaceholderText("Фильтр символов")
+        self.symbol_filter.textChanged.connect(self._filter_outline)
+        self.symbol_filter.returnPressed.connect(self._activate_filtered_symbol)
+        symbols_layout.addWidget(self.symbol_filter)
+        symbols_layout.addWidget(self.outline, 1)
+        sidebar.addWidget(symbols_panel)
+        sidebar.setSizes([400, 230])
+        horizontal.addWidget(sidebar)
+        self.outline_timer = QTimer(self, interval=180, singleShot=True)
+        self.outline_timer.timeout.connect(self._update_outline)
+        self.symbol_lines = []
         code_panel = QWidget()
         code_layout = QVBoxLayout(code_panel)
         code_layout.setContentsMargins(0, 0, 0, 0)
+        code_layout.setSpacing(2)
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
+        self.tabs.currentChanged.connect(self._select_tab)
+        code_layout.addWidget(self.tabs)
+        self.source_path = QLabel()
+        self.source_path.setObjectName("sourcePath")
+        self.source_path.setTextFormat(Qt.TextFormat.PlainText)
+        code_layout.addWidget(self.source_path)
         self.search_panel = QWidget()
-        search = QHBoxLayout(self.search_panel)
+        search = QVBoxLayout(self.search_panel)
         search.setContentsMargins(0, 0, 0, 0)
+        find_row = QHBoxLayout()
+        search.addLayout(find_row)
+        self.replace_row = QWidget()
+        replace_row = QHBoxLayout(self.replace_row)
+        replace_row.setContentsMargins(0, 0, 0, 0)
+        search.addWidget(self.replace_row)
         self.find_text = QLineEdit()
         self.find_text.setPlaceholderText("Найти")
         self.replace_text = QLineEdit()
@@ -517,15 +749,16 @@ class TriggerEditorDialog(QDialog):
         self.replace_button = QPushButton("Заменить")
         self.replace_all_button = QPushButton("Заменить все")
         close_search = QPushButton("Закрыть поиск")
-        for widget in (self.find_text, previous, following, self.match_case, self.replace_text,
-                       self.replace_button, self.replace_all_button, close_search):
-            search.addWidget(widget)
+        for widget in (self.find_text, previous, following, self.match_case, close_search):
+            find_row.addWidget(widget)
+        for widget in (self.replace_text, self.replace_button, self.replace_all_button):
+            replace_row.addWidget(widget)
         previous.clicked.connect(lambda: self._find(backward=True))
         following.clicked.connect(self._find)
         self.find_text.returnPressed.connect(self._find)
         self.replace_button.clicked.connect(self._replace_one)
         self.replace_all_button.clicked.connect(self._replace_all)
-        close_search.clicked.connect(self.search_panel.hide)
+        close_search.clicked.connect(self._hide_search)
         self.search_panel.hide()
         code_layout.addWidget(self.search_panel)
         code_layout.addWidget(self.stack, 1)
@@ -534,25 +767,53 @@ class TriggerEditorDialog(QDialog):
         self.signature.setFont(QFont("Consolas", 9))
         self.signature.setWordWrap(True)
         self.signature.setMinimumHeight(self.signature.fontMetrics().height() + 4)
-        code_layout.addWidget(self.signature)
-        horizontal.addWidget(code_panel)
+        footer = QHBoxLayout()
+        footer.addWidget(self.signature, 1)
+        self.position = QLabel()
+        self.position.setObjectName("sourcePosition")
+        self.language.currentIndexChanged.connect(self._update_position)
+        code_layout.addLayout(footer)
+        vertical.addWidget(code_panel)
+        horizontal.addWidget(vertical)
+        horizontal.setStretchFactor(1, 1)
         for keys, action in (("Ctrl+F", self._show_search), ("Ctrl+H", lambda: self._show_search(True)),
                              ("F3", self._find), ("Shift+F3", lambda: self._find(backward=True)),
-                             ("Ctrl+G", self._go_to_line), ("Ctrl+/", self._toggle_comment)):
+                             ("Ctrl+G", self._go_to_line), ("Ctrl+/", self._toggle_comment),
+                             ("Ctrl+Shift+O", self._focus_outline)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
-        horizontal.setSizes([270, 850])
-        vertical.addWidget(horizontal)
+        horizontal.setSizes([285, 1065])
         self.diagnostics = QTableWidget(0, 3)
         self.diagnostics.setHorizontalHeaderLabels(["Файл", "Строка", "Сообщение"])
         self.diagnostics.horizontalHeader().setStretchLastSection(True)
-        self.diagnostics.setMaximumHeight(180)
+        self.diagnostics.setMaximumHeight(300)
         self.diagnostics.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        vertical.addWidget(self.diagnostics)
-        root.addWidget(vertical, 1)
+        self.diagnostics.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.diagnostics.verticalHeader().hide()
+        problems_panel = QWidget()
+        problems_layout = QVBoxLayout(problems_panel)
+        problems_layout.setContentsMargins(0, 0, 0, 0)
+        problems_layout.setSpacing(2)
+        self.problems_button = QToolButton()
+        self.problems_button.setCheckable(True)
+        self.problems_button.setText("ПРОБЛЕМЫ  0")
+        self.problems_button.toggled.connect(self.diagnostics.setVisible)
+        problems_layout.addWidget(self.problems_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        problems_layout.addWidget(self.diagnostics)
+        vertical.addWidget(problems_panel)
+        vertical.setStretchFactor(0, 1)
+        vertical.setCollapsible(1, False)
+        self.diagnostics.hide()
+        model = self.diagnostics.model()
+        model.rowsInserted.connect(self._update_diagnostics_visibility)
+        model.rowsRemoved.connect(self._update_diagnostics_visibility)
+        root.addWidget(horizontal, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
-        root.addWidget(self.status)
+        status_bar = QHBoxLayout()
+        status_bar.addWidget(self.status, 1)
+        status_bar.addWidget(self.position)
+        root.addLayout(status_bar)
 
         if self.project.structured and not self.project.error:
             if self.project.HEADER in self.project.source:
@@ -608,6 +869,92 @@ class TriggerEditorDialog(QDialog):
         return next((editor for page, editor in self.editors.values()
                      if page == self.stack.currentWidget()), None)
 
+    def _update_diagnostics_visibility(self, *_args):
+        count = self.diagnostics.rowCount()
+        self.problems_button.setText(f"ПРОБЛЕМЫ  {count}")
+        self.problems_button.setChecked(bool(count))
+        if not count:
+            for _, editor in self.editors.values():
+                if editor.problems:
+                    editor.problems.clear()
+                    editor._paint_markers()
+                    editor.overview.update()
+
+    def _tab_for(self, index):
+        return next((tab for tab in range(self.tabs.count()) if self.tabs.tabData(tab) == index), -1)
+
+    def _select_tab(self, tab):
+        if tab >= 0 and (item := self.items.get(self.tabs.tabData(tab))) is not None:
+            self.tree.setCurrentItem(item)
+            self.editors[self.tabs.tabData(tab)][1].setFocus()
+
+    def _update_position(self):
+        editor = self._active_editor()
+        if editor is None:
+            self.position.clear()
+            return
+        cursor = editor.textCursor()
+        column = len(editor._before_cursor().expandtabs(editor.tab_width)) + 1
+        mode = "   ·   Только чтение" if editor.isReadOnly() else ""
+        self.position.setText(f"Строка {cursor.blockNumber() + 1}, столбец {column}   ·   {self.language.currentText()}{mode}")
+        index = self.tabs.tabData(self.tabs.currentIndex())
+        item = self.items.get(index)
+        if item is not None:
+            symbol = bisect_right(self.symbol_lines, cursor.blockNumber()) - 1
+            title = self.outline.topLevelItem(symbol).text(0) if symbol >= 0 else ""
+            path = [item.text(0), title] if title else [item.text(0)]
+            while (item := item.parent()) is not None:
+                path.insert(0, item.text(0))
+            self.source_path.setText("  ›  ".join(path))
+
+    def _update_outline(self):
+        self.outline.clear()
+        self.symbol_lines.clear()
+        editor = self._active_editor()
+        if editor is None:
+            return
+        block = editor.document().firstBlock()
+        while block.isValid():
+            if block.previous().userState() != 1 and (match := SYMBOL.match(block.text())):
+                item = QTreeWidgetItem([f"{match[1]} {match[2]}", str(block.blockNumber() + 1)])
+                item.setToolTip(0, match[0].strip())
+                item.setData(0, Qt.ItemDataRole.UserRole, QTextCursor(block))
+                self.outline.addTopLevelItem(item)
+                self.symbol_lines.append(block.blockNumber())
+            block = block.next()
+        self._filter_outline(self.symbol_filter.text())
+        self._update_position()
+
+    def _filter_outline(self, query):
+        query = query.strip().casefold()
+        for row in range(self.outline.topLevelItemCount()):
+            item = self.outline.topLevelItem(row)
+            item.setHidden(query not in item.text(0).casefold())
+
+    def _activate_filtered_symbol(self):
+        for row in range(self.outline.topLevelItemCount()):
+            item = self.outline.topLevelItem(row)
+            if not item.isHidden():
+                self.outline.setCurrentItem(item)
+                self._go_to_symbol(item, 0)
+                break
+
+    def _focus_outline(self):
+        if self._task or not self.outline.topLevelItemCount():
+            return
+        self.symbol_filter.setFocus()
+        self.symbol_filter.selectAll()
+
+    def _go_to_symbol(self, item, _column):
+        editor = self._active_editor()
+        if editor is None or self._task:
+            return
+        cursor = item.data(0, Qt.ItemDataRole.UserRole)
+        if cursor.document() == editor.document():
+            editor.setTextCursor(cursor)
+            editor.centerCursor()
+            editor.setFocus()
+
     def _editor_settings(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("Настройки редактора")
@@ -651,11 +998,18 @@ class TriggerEditorDialog(QDialog):
             text = editor.textCursor().selectedText()
             if "\u2029" not in text:
                 self.find_text.setText(text)
+        self.replace_row.setVisible(replace)
         self.search_panel.show()
         self._update_search_actions()
         field = self.replace_text if replace and self.replace_text.isEnabled() and self.find_text.text() else self.find_text
         field.setFocus()
         field.selectAll()
+
+    def _hide_search(self):
+        self.search_panel.hide()
+        editor = self._active_editor()
+        if editor:
+            editor.setFocus()
 
     def _find_flags(self, backward=False):
         flags = QTextDocument.FindFlag(0)
@@ -768,6 +1122,9 @@ class TriggerEditorDialog(QDialog):
             self.original.pop(index, None)
             self.external.pop(index, None)
             self.items.pop(index)
+            tab = self._tab_for(index)
+            if tab >= 0:
+                self.tabs.removeTab(tab)
             page, _ = self.editors.pop(index)
             self.stack.removeWidget(page)
             page.deleteLater()
@@ -996,20 +1353,30 @@ class TriggerEditorDialog(QDialog):
         item.setData(0, Qt.ItemDataRole.UserRole, index)
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
         if description:
             label = QLabel(description)
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
         editor = _SourceEdit(self._completion_symbols)
-        editor.setFont(QFont("Consolas", 10))
+        editor.setFont(QFont("Consolas", 11))
         editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         editor.setReadOnly(read_only)
         editor.configure(self.tab_width, self.use_spaces, self.auto_complete)
         editor.signatureChanged.connect(self.signature.setText)
         editor.setPlainText(text)
         editor.highlighter = _Highlighter(editor.document())
-        layout.addWidget(editor)
+        editor.highlighter.rehighlight()
+        editor.cursorPositionChanged.connect(self._update_position)
+        editor.blockCountChanged.connect(self._update_position)
+        editor.textChanged.connect(self.outline_timer.start)
+        source = QHBoxLayout()
+        source.setSpacing(0)
+        source.addWidget(editor, 1)
+        editor.overview = _SourceOverview(editor)
+        source.addWidget(editor.overview)
+        layout.addLayout(source, 1)
         self.stack.addWidget(page)
         self.editors[index] = (page, editor)
         self.items[index] = item
@@ -1022,6 +1389,16 @@ class TriggerEditorDialog(QDialog):
         index = current.data(0, Qt.ItemDataRole.UserRole) if current else None
         if index in self.editors:
             self.stack.setCurrentWidget(self.editors[index][0])
+            self.tabs.blockSignals(True)
+            tab = self._tab_for(index)
+            if tab < 0:
+                tab = self.tabs.addTab(current.text(0))
+                self.tabs.setTabData(tab, index)
+            self.tabs.setCurrentIndex(tab)
+            self.tabs.blockSignals(False)
+        self.outline_timer.stop()
+        self._update_outline()
+        self._update_position()
         self._update_search_actions()
         self.object_button.setEnabled(self.object_db is not None and index in self.original
                                       and self._task is None)
@@ -1034,6 +1411,10 @@ class TriggerEditorDialog(QDialog):
     def _changed(self, index, name):
         dirty = self.editors[index][1].toPlainText() != self.original[index]
         self.items[index].setText(0, name + (" *" if dirty else ""))
+        tab = self._tab_for(index)
+        if tab >= 0:
+            self.tabs.setTabText(tab, name + ("  ●" if dirty else ""))
+        self._update_position()
         self.diagnostics.setRowCount(0)
         self.status.setText("Есть несохранённые изменения" if self._snapshot() != self.original else "")
 
@@ -1044,7 +1425,9 @@ class TriggerEditorDialog(QDialog):
         self.language.setEnabled(not busy)
         self.close_button.setEnabled(not busy)
         self.stack.setEnabled(not busy)
+        self.tabs.setEnabled(not busy)
         self.tree.setEnabled(not busy)
+        self.outline.setEnabled(not busy)
         self.search_panel.setEnabled(not busy)
         structured = self.project.structured and not self.project.error
         self.folder_button.setEnabled(not busy and structured)
@@ -1091,6 +1474,12 @@ class TriggerEditorDialog(QDialog):
         self.diagnostics.setItem(row, 0, file_item)
         self.diagnostics.setItem(row, 1, QTableWidgetItem(str(line) if line else ""))
         self.diagnostics.setItem(row, 2, QTableWidgetItem(message))
+        if index in self.editors and line and line > 0:
+            editor = self.editors[index][1]
+            if line <= editor.blockCount():
+                editor.problems.setdefault(line - 1, []).append(message)
+                editor._paint_markers()
+                editor.overview.update()
 
     def _location(self, error, line):
         if not getattr(error, "translated", False):
@@ -1172,6 +1561,10 @@ class TriggerEditorDialog(QDialog):
             if choice != QMessageBox.StandardButton.Discard:
                 return
         super().reject()
+
+    @property
+    def is_compiling(self):
+        return self._task is not None
 
     def closeEvent(self, event):
         event.ignore()

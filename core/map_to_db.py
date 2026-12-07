@@ -514,7 +514,8 @@ def _check_schema(db, db_path):
 
 def import_map(map_path: str | Path, db_path: str | Path,
                work_dir: str | Path | None = None,
-               verbose: bool = False) -> None:
+               verbose: bool = False, *,
+               extracted_files: dict[str, Path | None] | None = None) -> None:
     map_path = Path(map_path).resolve()
     db_path = Path(db_path).resolve()
     if not map_path.is_file():
@@ -525,61 +526,65 @@ def import_map(map_path: str | Path, db_path: str | Path,
     work = Path(work_dir) if work_dir else Path(tempfile.mkdtemp(prefix="map_import_"))
     work.mkdir(parents=True, exist_ok=True)
 
-    db = sqlite3.connect(str(db_path))
-    db.execute("PRAGMA foreign_keys = ON")
-    _check_schema(db, db_path)
-    clear_map_tables(db)
-
-    with MPQ(map_path) as mpq:
-        print(f"[MPQ] {map_path.name}")
-        extracted = mpq.extract_many(MAP_FILES, work, verbose=verbose)
+    if extracted_files is None:
+        with MPQ(map_path) as mpq:
+            print(f"[MPQ] {map_path.name}")
+            extracted = mpq.extract_many(MAP_FILES, work, verbose=verbose)
+    else:
+        extracted = extracted_files
 
     for fname, path in extracted.items():
-        print(f"  {fname:20s} → {'OK' if path else 'нет'}")
+        print(f"  {fname:20s} -> {'OK' if path else 'нет'}")
 
-    # 1) WTS — только для резолва TRIGSTR, в БД не сохраняется
-    wts: dict[int, str] = {}
-    p = extracted.get("war3map.wts")
-    if p and Path(p).is_file():
-        wts = parse_wts(Path(p).read_bytes())
-        print(f"[WTS] строк для резолва: {len(wts)}")
-    else:
-        print("[WTS] файла нет — TRIGSTR останется как есть")
+    db = sqlite3.connect(str(db_path))
+    try:
+        db.execute("PRAGMA foreign_keys = ON")
+        _check_schema(db, db_path)
+        clear_map_tables(db)
 
-    resolver = WtsResolver(wts)
+        # 1) WTS — только для резолва TRIGSTR, в БД не сохраняется
+        wts: dict[int, str] = {}
+        p = extracted.get("war3map.wts")
+        if p and Path(p).is_file():
+            wts = parse_wts(Path(p).read_bytes())
+            print(f"[WTS] строк для резолва: {len(wts)}")
+        else:
+            print("[WTS] файла нет — TRIGSTR останется как есть")
 
-    # 2) w3i (с резолвом внутри)
-    p = extracted.get("war3map.w3i")
-    if p and Path(p).is_file():
-        parsed = parse_w3i(Path(p).read_bytes(), resolver)
-        write_w3i(db, parsed)
-        print(f"[W3I] fmt={parsed['info']['format_version']}, "
-              f"players={len(parsed['players'])}, forces={len(parsed['forces'])}")
+        resolver = WtsResolver(wts)
 
-    # 3) w3u / w3t / … (с резолвом внутри)
-    for ext, kind in OBJECT_KINDS.items():
-        p = extracted.get(f"war3map.{ext}")
-        if not (p and Path(p).is_file()):
-            continue
-        parsed = parse_object_file(Path(p).read_bytes(), ext, resolver)
-        write_object_file(db, kind, parsed)
-        n_orig = len(parsed["original"])
-        n_custom = len(parsed["custom"])
-        n_fields = sum(len(o["fields"]) for o in parsed["original"] + parsed["custom"])
-        dup_o = parsed["duplicates"]["original"]
-        dup_c = parsed["duplicates"]["custom"]
-        line = (f"[{ext.upper()}] {kind}: original={n_orig}, custom={n_custom}, "
-                f"fields={n_fields}")
-        if dup_o or dup_c:
-            line += f"  (дубликатов схлопнуто: original={dup_o}, custom={dup_c})"
-        print(line)
+        # 2) w3i (с резолвом внутри)
+        p = extracted.get("war3map.w3i")
+        if p and Path(p).is_file():
+            parsed = parse_w3i(Path(p).read_bytes(), resolver)
+            write_w3i(db, parsed)
+            print(f"[W3I] fmt={parsed['info']['format_version']}, "
+                  f"players={len(parsed['players'])}, forces={len(parsed['forces'])}")
 
-    db.commit()
-    db.close()
+        # 3) w3u / w3t / … (с резолвом внутри)
+        for ext, kind in OBJECT_KINDS.items():
+            p = extracted.get(f"war3map.{ext}")
+            if not (p and Path(p).is_file()):
+                continue
+            parsed = parse_object_file(Path(p).read_bytes(), ext, resolver)
+            write_object_file(db, kind, parsed)
+            n_orig = len(parsed["original"])
+            n_custom = len(parsed["custom"])
+            n_fields = sum(len(o["fields"]) for o in parsed["original"] + parsed["custom"])
+            dup_o = parsed["duplicates"]["original"]
+            dup_c = parsed["duplicates"]["custom"]
+            line = (f"[{ext.upper()}] {kind}: original={n_orig}, custom={n_custom}, "
+                    f"fields={n_fields}")
+            if dup_o or dup_c:
+                line += f"  (дубликатов схлопнуто: original={dup_o}, custom={dup_c})"
+            print(line)
+        db.commit()
+    finally:
+        db.close()
 
     print(f"\n[TRIGSTR] резолвлено: {resolver.resolved}")
     if resolver.unresolved:
-        print(f"[TRIGSTR] ⚠️ не найдено в WTS (оставлено как есть): {resolver.unresolved}")
+        print(f"[TRIGSTR] не найдено в WTS (оставлено как есть): {resolver.unresolved}")
     print(f"\nDB обновлена: {db_path}")
 
 

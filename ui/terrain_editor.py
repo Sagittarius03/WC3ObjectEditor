@@ -11,7 +11,7 @@ import zlib
 
 import numpy as np
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QImage, QIcon, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QInputDialog,
@@ -125,6 +125,9 @@ class TerrainSurface(QGraphicsPixmapItem):
 
 
 class TerrainEditorDialog(QDialog):
+    changesApplied = Signal()
+    CAMERA_HINT = "ЛКМ — кисть · ПКМ или стрелки — сдвиг · Ctrl+ПКМ — поворот · колесо — масштаб · Ctrl+колесо — дальность · СКМ — сброс угла"
+
     def __init__(self, session, db, game_archives, parent=None):
         super().__init__(parent)
         self.session, self.db = session, db
@@ -136,10 +139,7 @@ class TerrainEditorDialog(QDialog):
         self.units = Placements(self.original[FILES[3]], True)
         self.script = self.read_optional("war3map.j")
         self.wct = self.read_optional("war3map.wct")
-        markers = RUNTIME_ID.findall(decode(self.script or b""))
-        if self.wct and self.wct.startswith(b"\x01\x00\x00\x00"):
-            markers.extend(RUNTIME_ID.findall(decode(read_wct(self.wct)[2])))
-        self.managed = {int(index): kind for index, kind in markers}
+        self.refresh_managed()
         self.archives = [Path(path) for path in game_archives]
         if not self.archives:
             game = Path(r"D:\Games\Warcraft III")
@@ -156,6 +156,8 @@ class TerrainEditorDialog(QDialog):
         self.selected = None
         self._stroke_height = None
         self.modified = False
+        self.ground_2d_dirty = True
+        self.placements_2d_dirty = True
         self.setWindowTitle("Ландшафт карты")
         self.resize(1210, 800)
         self.make_ui()
@@ -166,6 +168,12 @@ class TerrainEditorDialog(QDialog):
     def read_optional(self, name):
         path = self.root / name
         return path.read_bytes() if path.is_file() else None
+
+    def refresh_managed(self):
+        markers = RUNTIME_ID.findall(decode(self.script or b""))
+        if self.wct and self.wct.startswith(b"\x01\x00\x00\x00"):
+            markers.extend(RUNTIME_ID.findall(decode(read_wct(self.wct)[2])))
+        self.managed = {int(index): kind for index, kind in markers}
 
     def load_catalog(self):
         catalog = {}
@@ -392,20 +400,36 @@ class TerrainEditorDialog(QDialog):
         root.addWidget(self.active_tool)
         self.status = QLabel()
         root.addWidget(self.status)
-        self.hint = QLabel("ЛКМ — кисть или выбор · ПКМ — сдвиг · СКМ / Shift+ЛКМ — поворот · колесо — масштаб")
+        self.hint = QLabel(self.CAMERA_HINT)
         self.hint.setWordWrap(True)
         root.addWidget(self.hint)
         self.finished.connect(self.viewport3d.close_work)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Применить к карте")
         buttons.accepted.connect(self.save)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
-        for keys, callback in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Delete", self.remove_selection)):
+        fullscreen = QAction("Полноэкранный режим", self)
+        fullscreen.setShortcut("F11")
+        fullscreen.triggered.connect(self.toggle_full_screen)
+        self.addAction(fullscreen)
+        for keys, callback in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo),
+                               ("Delete", self.remove_selection)):
             action = QAction(self.views)
             action.setShortcut(keys)
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             self.views.addAction(action)
             action.triggered.connect(callback)
+
+    def toggle_full_screen(self):
+        if self.isFullScreen():
+            if self._was_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+        else:
+            self._was_maximized = self.isMaximized()
+            self.showFullScreen()
 
     def set_tool(self, key, button=None):
         self.mode.setCurrentIndex(self.mode.findData(key))
@@ -489,11 +513,16 @@ class TerrainEditorDialog(QDialog):
     def change_view(self, index):
         self.viewport3d.activate(index == 0)
         self.hint.setText(
-            "ЛКМ — кисть или выбор · ПКМ — сдвиг · СКМ / Shift+ЛКМ — поворот · колесо — масштаб"
+            self.CAMERA_HINT
             if index == 0 else
             "В режиме «Навигация» двойной щелчок переносит камеру 3D-сцены к выбранной точке.")
-        if index == 1 and self.canvas.transform().isIdentity():
-            self.fit()
+        if index == 1:
+            if self.ground_2d_dirty:
+                self.refresh_ground()
+            if self.placements_2d_dirty:
+                self.refresh_placements()
+            if self.canvas.transform().isIdentity():
+                self.fit()
 
     def status_3d_error(self, reason):
         self.status.setText(reason)
@@ -679,6 +708,10 @@ class TerrainEditorDialog(QDialog):
         self.refresh_placements()
 
     def refresh_ground(self):
+        self.viewport3d.invalidate()
+        self.ground_2d_dirty = self.views.currentIndex() != 1
+        if self.ground_2d_dirty:
+            return
         width,height = self.terrain.width,self.terrain.height
         points = np.frombuffer(self.terrain.points,dtype=np.uint8).reshape(height,width,7)
         ids = points[:-1,:-1,4] & 15
@@ -710,10 +743,12 @@ class TerrainEditorDialog(QDialog):
         pixel = np.ascontiguousarray(np.clip(picture[::-1],0,255).astype(np.uint8))
         image = QImage(pixel.data,width-1,height-1,pixel.strides[0], QImage.Format.Format_RGB888).copy()
         self.ground.setPixmap(QPixmap.fromImage(image))
-        self.viewport3d.invalidate()
 
     def refresh_placements(self):
         self.viewport3d.invalidate(objects=True)
+        self.placements_2d_dirty = self.views.currentIndex() != 1
+        if self.placements_2d_dirty:
+            return
         scene = self.canvas.scene()
         for item in scene.items():
             if item != self.ground:
@@ -804,17 +839,21 @@ class TerrainEditorDialog(QDialog):
         x,y = math.floor(point.x()), t.height - 2 - math.floor(point.y())
         r = self.radius.value()-1
         square = self.brush_shape.currentData() == "square"
+        left, right = max(0, x-r), min(t.width, x+r+1)
+        bottom, top = max(0, y-r), min(t.height, y+r+1)
         if mode == "flatten" and self._stroke_height is None:
             self._stroke_height = t.height_at(t.x+x*TILE_SIZE, t.y+y*TILE_SIZE)
         heights = None
         if mode == "smooth":
-            heights = tile_heights(np.frombuffer(t.points,dtype=np.uint8).reshape(t.height,t.width,7))
+            sample_x, sample_y = max(0, left-1), max(0, bottom-1)
+            points = np.frombuffer(t.points, dtype=np.uint8).reshape(t.height, t.width, 7)
+            heights = tile_heights(points[sample_y:top+1, sample_x:right+1])
         flags = self.flags()
         raw = self.palette.currentData()
         block, clear = self.tile_rules().get(raw, (0, 0)) if mode == "tile" else (0, 0)
         block |= self.catalog.get(raw, ("", "", 0))[2] & ~clear
-        for cy in range(max(0,y-r),min(t.height,y+r+1)):
-            for cx in range(max(0,x-r),min(t.width,x+r+1)):
+        for cy in range(bottom, top):
+            for cx in range(left, right):
                 if not square and (cx-x)**2+(cy-y)**2>r*r:
                     continue
                 if mode == "tile":
@@ -829,7 +868,8 @@ class TerrainEditorDialog(QDialog):
                     current = t.height_at(t.x+cx*TILE_SIZE, t.y+cy*TILE_SIZE)
                     goal = self._stroke_height
                     if heights is not None:
-                        neighbors = heights[max(0,cy-1):cy+2, max(0,cx-1):cx+2]
+                        row, column = cy-sample_y, cx-sample_x
+                        neighbors = heights[max(0, row-1):row+2, max(0, column-1):column+2]
                         goal = (current + float(neighbors.mean()) * TILE_SIZE) / 2
                     t.set_height(cx,cy,round((goal-current)*4))
                 elif mode in ("water","dry"):
@@ -956,5 +996,14 @@ class TerrainEditorDialog(QDialog):
         except (OSError,ValueError) as exc:
             QMessageBox.critical(self,"Сохранение ландшафта",str(exc))
             return
-        self.modified = bool(changes)
-        self.accept()
+        self.original = {name: payloads[name] for name in FILES}
+        self.script = payloads.get("war3map.j", self.script)
+        self.wct = payloads.get("war3map.wct", self.wct)
+        self.refresh_managed()
+        self.pending_assets.clear()
+        self.past.clear()
+        self.future.clear()
+        self.status.setText("Изменения применены к открытой карте" if changes else "Изменений нет")
+        if changes:
+            self.modified = True
+            self.changesApplied.emit()

@@ -23,7 +23,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QIcon, QAction, QPixmap, QImage, QColor, QKeySequence, QPalette,
-    QSyntaxHighlighter, QTextCharFormat, QFont, QTextCursor, QTextDocument,
+    QSyntaxHighlighter, QTextCharFormat, QFont, QTextCursor, QTextDocument, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QMenu, QDialog, QDialogButtonBox, QCheckBox, QTableWidget,
     QTableWidgetItem, QStyledItemDelegate, QSpinBox, QDoubleSpinBox,
     QAbstractItemView, QDockWidget, QToolButton, QAbstractItemDelegate,
-    QHeaderView, QTextEdit, QHeaderView, QTextEdit, QPlainTextEdit,
+    QHeaderView, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem, QStyle,
 )
 
 from core.map_db import MapSession
@@ -2408,6 +2408,7 @@ class MainWindow(QMainWindow):
         self._save_task = None
         self._save_callback = None
         self._graph_dialog = None
+        self._tool_windows = {}
         self._ref_check_task = None
         self._tree_tasks = {}
         self._tree_contexts = {}
@@ -2447,7 +2448,7 @@ class MainWindow(QMainWindow):
     def _add_update_action(self):
         action = QAction(tr("Проверить обновления GitHub…"), self)
         action.triggered.connect(self._check_github_updates)
-        self.menuBar().addMenu(tr("Справка")).addAction(action)
+        self._add_workbench_menu(tr("Справка"), [action])
 
     def _check_github_updates(self):
         from utils.github_updates import check_update, open_release
@@ -2471,31 +2472,18 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self, tr("Доступно обновление"), message) == QMessageBox.Yes:
             open_release(release)
 
-    def _make_toolbar_menu(self, title: str, actions: list) -> QToolButton:
-        """QToolButton с выпадающим меню для тулбара (категория действий)."""
-        btn = QToolButton(self)
-        btn.setText(title)
-        btn.setPopupMode(QToolButton.InstantPopup)
-        btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        menu = QMenu(btn)
-        for a in actions:
-            if a is None:
-                menu.addSeparator()
-            else:
-                menu.addAction(a)
-        btn.setMenu(menu)
-        return btn
-
     def _build_ui(self):
         tb = QToolBar(tr("Главная панель"))
         tb.setMovable(False)
         tb.setIconSize(QSize(20, 20))
+        tb.setObjectName("workbenchToolbar")
         self.addToolBar(tb)
 
         # ══════════════════════════════════════════════════
         #  Категория: Карта
         # ══════════════════════════════════════════════════
         self.act_open = QAction(tr("Открыть карту..."), self)
+        self.act_open.setShortcut(QKeySequence.Open)
         self.act_open.triggered.connect(self.open_map)
 
         self.act_save = QAction(tr("Сохранить"), self)
@@ -2507,6 +2495,7 @@ class MainWindow(QMainWindow):
         self.act_save_as.triggered.connect(lambda: self.save_map(True))
 
         self.act_test_map = QAction(tr("Протестировать карту"), self)
+        self.act_test_map.setShortcut(QKeySequence("F9"))
         self.act_test_map.triggered.connect(self._test_map)
 
         self.act_map_info = QAction(tr("Свойства карты..."), self)
@@ -2610,7 +2599,8 @@ class MainWindow(QMainWindow):
         #  Сборка тулбара
         #     [Карта] [Файлы карты]  |  ↶ ↷  |  [Объекты] [Инструменты]  |  [Вид]
         # ══════════════════════════════════════════════════
-        tb.addWidget(self._make_toolbar_menu(tr("Карта"), [
+        self._workbench_commands = []
+        self._add_workbench_menu(tr("Карта"), [
             self.act_open,
             self.act_save,
             self.act_save_as,
@@ -2619,24 +2609,19 @@ class MainWindow(QMainWindow):
             self.act_folders,
             None,
             self.act_settings,
-        ]))
-        tb.addAction(self.act_test_map)
+        ])
 
-        tb.addWidget(self._make_toolbar_menu(tr("Файлы карты"), [
+        self._add_workbench_menu(tr("Файлы карты"), [
             self.act_mdx_extract,
             self.act_cleanup,
             self.act_files,
             self.act_jass,
             self.act_jass_sources,
             self.act_trigger_editor,
-        ]))
+        ])
+        self._add_workbench_menu(tr("Правка"), [self.act_undo, self.act_redo])
 
-        tb.addSeparator()
-        tb.addAction(self.act_undo)
-        tb.addAction(self.act_redo)
-        tb.addSeparator()
-
-        tb.addWidget(self._make_toolbar_menu(tr("Объекты"), [
+        self._add_workbench_menu(tr("Объекты"), [
             self.act_new,
             self.act_import,
             None,
@@ -2649,22 +2634,36 @@ class MainWindow(QMainWindow):
             self.act_export_overrides,
             self.act_validation_rules,
             self.act_effect_meta,
-        ]))
+        ])
 
-        tb.addWidget(self._make_toolbar_menu(tr("Инструменты"), [
+        self._add_workbench_menu(tr("Инструменты"), [
+            self.act_test_map,
+            None,
             self.act_check_refs,
             self.act_reload_template,
             None,
             self.act_spellcheck,
-        ]))
+        ])
 
-        tb.addSeparator()
-
-        tb.addWidget(self._make_toolbar_menu(tr("Вид"), [
+        self._add_workbench_menu(tr("Вид"), [
             self.act_relationship_graph,
             self.act_filter,
             self.act_notes,
-        ]))
+        ])
+
+        self.workspace_map = QLabel()
+        self.workspace_map.setObjectName("workspaceMap")
+        self.workspace_map.setTextFormat(Qt.PlainText)
+        tb.addWidget(self.workspace_map)
+        command_action = QAction(tr("Поиск команд…"), self)
+        command_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        command_action.triggered.connect(self._show_command_palette)
+        tb.addAction(command_action)
+        tb.widgetForAction(command_action).setObjectName("commandSearch")
+        tb.addSeparator()
+        tb.addAction(self.act_test_map)
+        tb.widgetForAction(self.act_test_map).setObjectName("primaryAction")
+        self._update_title()
 
         # ── object tree ──
         self.tree_model = ObjectTreeModel(self)
@@ -2783,32 +2782,62 @@ class MainWindow(QMainWindow):
             lambda: self._search_timer.start())
 
         filter_bar = QHBoxLayout()
-        filter_bar.addWidget(QLabel(tr("Поиск:")))
         filter_bar.addWidget(self.search_edit, 1)
         filter_bar.addWidget(self.kind_combo)
-        filter_bar.addWidget(self.chk_only_modified)
-        filter_bar.addWidget(self.chk_only_custom)
+        filter_options = QHBoxLayout()
+        filter_options.addWidget(self.chk_only_modified)
+        filter_options.addWidget(self.chk_only_custom)
+        filter_options.addStretch()
 
         left = QWidget()
+        left.setObjectName("explorerPane")
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
-        ll.addWidget(self.tree)
+        ll.addWidget(self._panel_heading(tr("Проводник объектов")))
+        explorer_filters = QVBoxLayout()
+        explorer_filters.setContentsMargins(8, 0, 8, 4)
+        explorer_filters.addLayout(filter_bar)
+        explorer_filters.addLayout(filter_options)
+        ll.addLayout(explorer_filters)
+        ll.addWidget(self.tree, 1)
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self._panel_heading(tr("Свойства объекта")))
         rl.addWidget(self.field_filter_edit)
         rl.addWidget(self.field_table, 1)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 5)
+        splitter.setSizes([360, 840])
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
 
         central = QWidget()
-        cl = QVBoxLayout(central)
-        cl.setContentsMargins(6, 6, 6, 6)
-        cl.addLayout(filter_bar)
+        cl = QHBoxLayout(central)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        rail = QWidget()
+        rail.setObjectName("activityRail")
+        rail_layout = QVBoxLayout(rail)
+        rail_layout.setContentsMargins(4, 5, 4, 5)
+        for target, icon in (
+            (self.act_open, QStyle.SP_DirOpenIcon),
+            (self.act_files, QStyle.SP_DirIcon),
+            (self.act_trigger_editor, QStyle.SP_FileIcon),
+            (self.act_filter, QStyle.SP_FileDialogDetailedView),
+            (self.act_notes, QStyle.SP_FileDialogContentsView),
+            (self.act_settings, QStyle.SP_ComputerIcon),
+        ):
+            button = QToolButton()
+            button.setDefaultAction(target)
+            button.setIcon(self.style().standardIcon(icon))
+            button.setAccessibleName(target.text())
+            button.setFixedSize(34, 34)
+            rail_layout.addWidget(button)
+        rail_layout.addStretch()
+        cl.addWidget(rail)
         cl.addWidget(splitter, 1)
         self.setCentralWidget(central)
 
@@ -2826,9 +2855,7 @@ class MainWindow(QMainWindow):
         self.notes_edit = QPlainTextEdit()
         self.notes_edit.setPlaceholderText(
             tr("Заметки к карте (автосохранение через 0.5 с)..."))
-        self.notes_edit.setStyleSheet(
-            "QPlainTextEdit { background-color:#1e1e1e; color:#ddd; "
-            "font-family:monospace; font-size:12px; }")
+        self.notes_edit.setFont(QFont("Consolas", 10))
         attach_spellchecker(self.notes_edit)
 
         self.notes_dock = QDockWidget(tr("Заметки"), self)
@@ -2859,14 +2886,100 @@ class MainWindow(QMainWindow):
         self._refresh_undo_actions()
         self._update_clipboard_actions()    
 
+    def _add_workbench_menu(self, title, actions):
+        menu = self.menuBar().addMenu(title)
+        for action in actions:
+            if action is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(action)
+                self._workbench_commands.append((title, action))
+
+    @staticmethod
+    def _panel_heading(text):
+        heading = QLabel(text)
+        heading.setObjectName("panelHeading")
+        return heading
+
+    def _show_command_palette(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Поиск команд"))
+        dialog.resize(560, 340)
+        layout = QVBoxLayout(dialog)
+        query = QLineEdit()
+        query.setPlaceholderText(tr("Введите название команды…"))
+        commands = QListWidget()
+        layout.addWidget(query)
+        layout.addWidget(commands, 1)
+        for group, action in self._workbench_commands:
+            if not action.isEnabled():
+                continue
+            item = QListWidgetItem(f"{group}  ›  {action.text()}", commands)
+            item.setData(Qt.UserRole, action)
+
+        def filter_commands(value):
+            words = value.casefold().split()
+            commands.setCurrentRow(-1)
+            for row in range(commands.count()):
+                item = commands.item(row)
+                item.setHidden(not all(word in item.text().casefold() for word in words))
+                if not item.isHidden() and commands.currentRow() < 0:
+                    commands.setCurrentItem(item)
+
+        commands.itemActivated.connect(dialog.accept)
+        query.returnPressed.connect(lambda: dialog.accept() if commands.currentItem() else None)
+        query.textChanged.connect(filter_commands)
+        focus_results = QShortcut(QKeySequence("Down"), query)
+        focus_results.setContext(Qt.WidgetShortcut)
+        focus_results.activated.connect(lambda: commands.setFocus() if commands.currentItem() else None)
+        filter_commands("")
+        query.setFocus()
+        if commands.count() and dialog.exec() and (item := commands.currentItem()) is not None:
+            action = item.data(Qt.UserRole)
+            if action.isEnabled():
+                action.trigger()
+
     # ═══ open / save ══════════════════════════════════════
 
+    def _raise_tool(self, key):
+        dialog = self._tool_windows.get(key)
+        if dialog is None:
+            return False
+        if dialog.isMinimized():
+            dialog.setWindowState(dialog.windowState() & ~Qt.WindowMinimized)
+        dialog.raise_()
+        dialog.activateWindow()
+        return True
+
+    def _show_tool(self, key, dialog, finished=None):
+        dialog.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
+        dialog.setWindowModality(Qt.NonModal)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        self._tool_windows[key] = dialog
+
+        def on_finished(result):
+            self._tool_windows.pop(key, None)
+            if finished is not None:
+                finished(result)
+
+        dialog.finished.connect(on_finished)
+        dialog.show()
+
+    def _close_tool_windows(self):
+        for dialog in tuple(self._tool_windows.values()):
+            dialog.close()
+            if dialog.isVisible():
+                return False
+        return True
+
     def open_map(self):
+        if self._save_task is not None or self._open_task is not None:
+            return
         start = self.settings.value("last_path", "", type=str) or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(
             self, tr("Открыть карту WC3"), start,
             tr("Warcraft III Map (*.w3x *.w3m *.mpq);;Все файлы (*)"))
-        if path and self._maybe_save(lambda: self._open_path(path)):
+        if path and self._close_tool_windows() and self._maybe_save(lambda: self._open_path(path)):
             self._open_path(path)
 
     def _open_path(self, path: str):
@@ -2943,6 +3056,10 @@ class MainWindow(QMainWindow):
         if self.session is None:
             return False
         if self._save_task is not None:
+            return False
+        trigger = self._tool_windows.get("triggers")
+        if trigger is not None and trigger.is_compiling:
+            self.status.showMessage(tr("Дождитесь завершения компиляции триггеров."), 5000)
             return False
 
         # Гарантируем, что последние заметки уже в БД до commit/close.
@@ -3087,7 +3204,8 @@ class MainWindow(QMainWindow):
     def _autosave_if_needed(self):
         if (not self.app_settings.autosave_enabled() or not self._dirty
                 or self.session is None or self.db is None
-                or self._save_task is not None or self._open_task is not None):
+                or self._save_task is not None or self._open_task is not None
+                or "triggers" in self._tool_windows):
             return
         try:
             self._flush_notes()
@@ -3115,6 +3233,8 @@ class MainWindow(QMainWindow):
             toolbar.setEnabled(not busy)
         for dock in self.findChildren(QDockWidget):
             dock.setEnabled(not busy)
+        for dialog in self._tool_windows.values():
+            dialog.setEnabled(not busy)
 
     def _reopen_object_db(self):
         if self.session is None:
@@ -3146,6 +3266,8 @@ class MainWindow(QMainWindow):
             callback()
     
     def _open_mdx_extractor(self):
+        if self._raise_tool("mdx"):
+            return
         class MdxDialog(QDialog):
             def __init__(self, parent=None):
                 super().__init__(parent)
@@ -3222,16 +3344,18 @@ class MainWindow(QMainWindow):
                 self.pool.start(self.job)
                 
         dlg = MdxDialog(self)
-        dlg.exec()
+        self._show_tool("mdx", dlg)
 
     # ═══ меню / действия ═════════════════════════════════
 
     def _open_files(self):
-        if self.session is None:
+        if self.session is None or self._raise_tool("files"):
             return
         dlg = FileBrowserDialog(self.session.extracted_dir, self)
-        dlg.exec()
-        if dlg.modified:
+
+        def finished(_result):
+            if not dlg.modified:
+                return
             self._dirty = True
             self._update_title()
             self.icons = IconCache(
@@ -3242,7 +3366,11 @@ class MainWindow(QMainWindow):
             self._reload_tree()
             self._reload_field_table()
 
+        self._show_tool("files", dlg, finished)
+
     def _open_jass_viewer(self):
+        if self._raise_tool("jass-viewer"):
+            return
         if self.session is None or self.db is None:
             QMessageBox.information(self, tr("Просмотр JASS"), tr("Сначала откройте карту."))
             return
@@ -3251,7 +3379,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("Просмотр JASS"),
                                     "В карте не найден файл war3map.j.")
             return
-        JassViewerDialog(path, self.db, self._navigate_to_object, self).exec()
+        self._show_tool("jass-viewer", JassViewerDialog(path, self.db, self._navigate_to_object, self))
 
     def _open_relationship_graph(self):
         if self.db is None:
@@ -3265,11 +3393,12 @@ class MainWindow(QMainWindow):
         start = self._selection
         self._graph_dialog = RelationshipGraphDialog(
             self.db, self.icons, start, self._navigate_to_object, self)
-        self._graph_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-        self._graph_dialog.finished.connect(lambda _result: setattr(self, "_graph_dialog", None))
-        self._graph_dialog.show()
+        self._show_tool("graph", self._graph_dialog,
+                        lambda _result: setattr(self, "_graph_dialog", None))
 
     def _open_trigger_editor(self):
+        if self._raise_tool("triggers"):
+            return
         if self.session is None or self.db is None:
             QMessageBox.information(self, tr("Редактор скриптов"), tr("Сначала откройте карту."))
             return
@@ -3285,66 +3414,75 @@ class MainWindow(QMainWindow):
             self.session.extracted_dir,
             self, trigger_data=self.app_settings.trigger_data(self.session.work_dir),
             object_db=self.db, work_dir=self.session.work_dir)
-        self._autosave_timer.stop()
-        try:
-            result = dialog.exec()
-        finally:
-            self._configure_autosave()
-        if result == QDialog.Accepted and dialog.modified:
-            self._dirty = True
-            self._update_title()
-            self.status.showMessage(tr("Триггеры и игровой скрипт сохранены"), 5000)
-        if dialog.object_target:
-            self._navigate_to_object(*dialog.object_target)
+        def finished(result):
+            if result == QDialog.Accepted and dialog.modified:
+                self._dirty = True
+                self._update_title()
+                self.status.showMessage(tr("Триггеры и игровой скрипт сохранены"), 5000)
+            if dialog.object_target:
+                self._navigate_to_object(*dialog.object_target)
+
+        self._show_tool("triggers", dialog, finished)
 
     def _open_jass_sources(self):
+        if self._raise_tool("jass-sources"):
+            return
         if self.session is None or self.db is None:
             QMessageBox.information(self, tr("JASS-исходники"), tr("Сначала откройте карту."))
             return
         dialog = JassSourcesDialog(self.session.extracted_dir, self)
-        if dialog.exec() == QDialog.Accepted and dialog.modified:
+        def finished(result):
+            if result != QDialog.Accepted or not dialog.modified:
+                return
             self._dirty = True
             self._update_title()
             self.status.showMessage(
                 "JASS-импорты обновлены. Для vJASS потребуется компиляция JassHelper.", 6000)
 
+        self._show_tool("jass-sources", dialog, finished)
+
     def _open_folders(self):
+        if self._raise_tool("folders"):
+            return
         if self.db is None or not self._selection:
             QMessageBox.information(
                 self, tr("Папки"), tr("Сначала выберите объект любого типа."))
             return
-        FolderManagerDialog(self.db, self._selection[0], self).exec()
-        self._dirty = True
-        self._update_title()
-        self._reload_tree()
+        dialog = FolderManagerDialog(self.db, self._selection[0], self)
+
+        def finished(_result):
+            self._dirty = True
+            self._update_title()
+            self._reload_tree()
+
+        self._show_tool("folders", dialog, finished)
 
     def _open_terrain(self):
+        if self._raise_tool("terrain"):
+            return
         if self.session is None or self.db is None:
             QMessageBox.information(self, tr("Ландшафт"), tr("Сначала откройте карту."))
             return
         if self._save_task is not None or self._open_task is not None:
             QMessageBox.information(self, tr("Ландшафт"), tr("Дождитесь завершения текущей операции."))
             return
-        self._autosave_timer.stop()
         try:
-            try:
-                from ui.terrain_editor import TerrainEditorDialog
-                dialog = TerrainEditorDialog(
-                    self.session, self.db, self.app_settings.discovered_game_mpqs(), self)
-            except (ImportError, OSError, ValueError) as exc:
-                QMessageBox.critical(self, tr("Ландшафт"), str(exc))
-                return
-            try:
-                if dialog.exec() == QDialog.Accepted and dialog.modified:
-                    self._dirty = True
-                    self._update_title()
-            finally:
-                dialog.deleteLater()
-        finally:
-            self._configure_autosave()
+            from ui.terrain_editor import TerrainEditorDialog
+            dialog = TerrainEditorDialog(
+                self.session, self.db, self.app_settings.discovered_game_mpqs(), self)
+        except (ImportError, OSError, ValueError) as exc:
+            QMessageBox.critical(self, tr("Ландшафт"), str(exc))
+            return
+
+        def applied():
+            self._dirty = True
+            self._update_title()
+
+        dialog.changesApplied.connect(applied)
+        self._show_tool("terrain", dialog)
 
     def _open_map_info(self):
-        if self.db is None:
+        if self.db is None or self._raise_tool("map-info"):
             return
         try:
             dlg = MapInfoEditor(self.db, self)
@@ -3356,18 +3494,22 @@ class MainWindow(QMainWindow):
                 f"Не удалось открыть свойства карты:\n"
                 f"{type(e).__name__}: {e}")
             return
-        if dlg.exec() == QDialog.Accepted:
-            self._dirty = True
-            self._update_title()
+        def finished(result):
+            if result == QDialog.Accepted:
+                self._dirty = True
+                self._update_title()
+
+        self._show_tool("map-info", dlg, finished)
 
     def _open_import(self):
-        if self.db is None:
+        if self.db is None or not self._close_tool_windows():
             return
         dlg = ImportDialog(
             self.db,
             target_session=self.session,
             default_strategy=self.app_settings.default_import_strategy(),
             parent=self)
+        dlg.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         if dlg.exec() == QDialog.Accepted:
             self._dirty = True
             self._update_title()
@@ -3375,7 +3517,8 @@ class MainWindow(QMainWindow):
             self._reload_field_table()
           
     def _open_settings(self):
-        SettingsDialog(self.app_settings, self).exec()
+        if not self._raise_tool("settings"):
+            self._show_tool("settings", SettingsDialog(self.app_settings, self))
 
     def _reload_from_template(self):
         if self.session is None:
@@ -5547,8 +5690,13 @@ class MainWindow(QMainWindow):
     def _update_title(self):
         if self.session is None:
             self.setWindowTitle("WC3 Map Editor")
+            self.workspace_map.setText(tr("Карта не открыта"))
+            self.workspace_map.setToolTip("")
             return
         mark = "*" if self._dirty else ""
+        name = f"{mark}{self.session.map_path.name}"
+        self.workspace_map.setText(self.workspace_map.fontMetrics().elidedText(name, Qt.ElideMiddle, 250))
+        self.workspace_map.setToolTip(name)
         self.setWindowTitle(
             f"{mark}{self.session.map_path.name} — WC3 Map Editor")
 
@@ -5620,6 +5768,9 @@ class MainWindow(QMainWindow):
         if self._save_task is not None:
             event.ignore()
             return
+        if not self._close_tool_windows():
+            event.ignore()
+            return
         # Сохраняем последние заметки в БД до диалога о несохранённых
         # изменениях — иначе при «Cancel» они потеряются.
         self._flush_notes()
@@ -5675,82 +5826,111 @@ class MainWindow(QMainWindow):
         self.notes_edit.blockSignals(False)
 
     def _open_cleanup(self):
-        if self.session is None or self.db is None:
+        if self.session is None or self.db is None or self._raise_tool("cleanup"):
             return
         from ui.cleanup import CleanupDialog
         dlg = CleanupDialog(self.db, self.session, self)
-        dlg.exec()
-        self._dirty = True
-        self._update_title()
-        self._reload_tree()
+        def finished(_result):
+            self._dirty = True
+            self._update_title()
+            self._reload_tree()
+
+        self._show_tool("cleanup", dlg, finished)
 
 def apply_dark_theme(app):
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
     palette = QPalette()
     for role, color in (
-        (QPalette.Window, "#1c2230"),
-        (QPalette.WindowText, "#e8edf6"),
-        (QPalette.Base, "#141a25"),
-        (QPalette.AlternateBase, "#192130"),
-        (QPalette.ToolTipBase, "#263349"),
-        (QPalette.ToolTipText, "#f1f5fd"),
-        (QPalette.Text, "#e8edf6"),
-        (QPalette.Button, "#252f41"),
-        (QPalette.ButtonText, "#e8edf6"),
+        (QPalette.Window, "#141619"),
+        (QPalette.WindowText, "#e1e4e9"),
+        (QPalette.Base, "#17191e"),
+        (QPalette.AlternateBase, "#1b1e24"),
+        (QPalette.ToolTipBase, "#22262e"),
+        (QPalette.ToolTipText, "#f1eee8"),
+        (QPalette.Text, "#e1e4e9"),
+        (QPalette.Button, "#20242b"),
+        (QPalette.ButtonText, "#e1e4e9"),
         (QPalette.BrightText, "#ff9898"),
-        (QPalette.Link, "#91baff"),
-        (QPalette.Highlight, "#2b57a0"),
-        (QPalette.HighlightedText, "#ffffff"),
-        (QPalette.PlaceholderText, "#99a6bd"),
+        (QPalette.Link, "#edbd6e"),
+        (QPalette.Highlight, "#393024"),
+        (QPalette.HighlightedText, "#fff2dc"),
+        (QPalette.PlaceholderText, "#9ca6b5"),
     ):
         palette.setColor(role, QColor(color))
     for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
         palette.setColor(QPalette.Disabled, role, QColor("#7b879b"))
     app.setPalette(palette)
     app.setStyleSheet("""
-        QToolBar { background: #202839; border: 0; spacing: 5px; padding: 6px; }
-        QToolBar::separator { background: #364259; width: 1px; margin: 4px 5px; }
-        QStatusBar { background: #202839; border-top: 1px solid #364259; }
+        QMenuBar, QToolBar, QStatusBar { background: #101216; }
+        QMenuBar::item { padding: 5px 9px; }
+        QMenuBar::item:selected { background: #393024; }
+        QToolBar { border: 0; border-bottom: 1px solid #2b3038; spacing: 5px; padding: 5px 8px; }
+        QToolBar::separator { background: #343a44; width: 1px; margin: 4px 6px; }
+        QStatusBar { border-top: 1px solid #343a44; }
         QStatusBar::item { border: 0; }
-        QMenu { background: #202839; border: 1px solid #40506a; padding: 4px; }
+        QMenu { background: #191c21; border: 1px solid #343a44; padding: 4px; }
         QMenu::item { padding: 6px 24px 6px 12px; border-radius: 4px; }
-        QMenu::item:selected { background: #2b57a0; }
-        QTableWidget { gridline-color: #303b50; }
+        QMenu::item:selected { background: #393024; }
+        QTableWidget { gridline-color: #30343c; }
         QHeaderView::section {
-            background: #202839; border: 0; border-bottom: 1px solid #364259;
-            padding: 7px 6px;
+            background: #1b1e24; border: 0; border-bottom: 1px solid #343a44;
+            padding: 6px 8px;
         }
         QTreeView#objectTree::item { padding: 2px 4px; }
         QTreeView#fieldTree::item { padding: 5px 6px; min-height: 24px; }
         QTreeView#objectTree::branch, QTreeView#fieldTree::branch { background: transparent; }
         QTreeView, QTableWidget, QListWidget, QGraphicsView {
-            border: 1px solid #334159; border-radius: 5px;
+            border: 1px solid #2b3038;
         }
-        QSplitter::handle { background: #252f41; }
+        QTreeView#objectTree { background: #101216; alternate-background-color: #141619; border: 0; }
+        QTreeView#fieldTree { border: 0; }
+        QSplitter::handle, QMainWindow::separator { background: #2b3038; }
+        QWidget#activityRail, QWidget#explorerPane { background: #101216; }
+        QWidget#activityRail { border-right: 1px solid #2b3038; }
+        #activityRail QToolButton { background: transparent; border: 1px solid transparent; padding: 0; }
+        #activityRail QToolButton:hover, #activityRail QToolButton:checked {
+            background: #393024; border-color: #6a5030;
+        }
+        QLabel#panelHeading, QLabel#workspaceMap {
+            color: #c7cfda; padding: 7px 9px; font-weight: 600;
+        }
+        QToolButton#commandSearch { min-width: 166px; }
+        QToolButton#primaryAction, QPushButton#compileSave {
+            background: #dbab54; border-color: #dbab54; color: #18130c; font-weight: bold;
+        }
+        QToolButton#primaryAction:disabled, QPushButton#compileSave:disabled {
+            background: #403a31; border-color: #524736; color: #aba398;
+        }
+        QDockWidget::title { background: #101216; padding: 6px; border-bottom: 1px solid #2b3038; }
         QPushButton, QToolButton {
-            background: #252f41; border: 1px solid #3c4c67;
-            border-radius: 5px; padding: 5px 10px;
+            background: #20242b; border: 1px solid #343a44;
+            border-radius: 4px; padding: 5px 9px;
         }
         QToolButton[popupMode="2"] { padding-right: 17px; }
-        QPushButton:hover, QToolButton:hover { background: #334462; }
-        QPushButton:pressed, QToolButton:pressed { background: #273959; }
+        QPushButton:hover, QToolButton:hover { border-color: #dca94d; }
+        QPushButton:pressed, QToolButton:pressed { background: #393024; }
         QPushButton:disabled, QToolButton:disabled {
-            background: #202839; border-color: #2c374b;
+            background: #1b1e24; border-color: #2b3038;
         }
         QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-            background: #141a25; border: 1px solid #3c4c67;
-            border-radius: 5px; padding: 5px;
+            background: #17191e; border: 1px solid #343a44;
+            border-radius: 4px; padding: 5px;
         }
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-            border-color: #7ba7f4;
+            border-color: #dca94d;
         }
-        QTabWidget::pane { border: 1px solid #334159; }
+        QTabWidget::pane { border: 1px solid #2b3038; }
         QTabBar::tab {
-            background: #202839; padding: 7px 12px;
-            border-bottom: 2px solid transparent;
+            background: #101216; padding: 7px 12px;
+            border-top: 2px solid transparent;
         }
-        QTabBar::tab:selected { background: #29364c; border-bottom-color: #7ba7f4; }
+        QTabBar::tab:selected { background: #1b1e24; border-top-color: #dca94d; }
+        QScrollBar:vertical { background: #15171b; width: 11px; }
+        QScrollBar:horizontal { background: #15171b; height: 11px; }
+        QScrollBar::handle { background: #424852; min-width: 24px; min-height: 24px; }
+        QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+        QToolTip { color: #f1eee8; background: #22262e; border: 1px solid #424852; padding: 4px; }
     """)
 
 

@@ -7,6 +7,7 @@ const teamColors = [
 ];
 let gl, bridge, grid, camera, floor, points, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
+let clipDistance = 480;
 let active = false, mode = "pan", brushSize = 1, square = false, hover;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let places = [];
@@ -275,7 +276,7 @@ function cameraFor(aspect) {
     const ce=Math.cos(elevation), se=Math.sin(elevation);
     const right=[-sa,ca,0], up=[-se*ca,-se*sa,ce], back=[ce*ca,ce*sa,se];
     const eye=[cx+distance*back[0],cy+distance*back[1],cz+distance*back[2]];
-    const f=1/Math.tan(Math.PI/7), near=.06, far=480;
+    const f=1/Math.tan(Math.PI/7), near=.06, far=clipDistance;
     const projection = new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,
         (far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
     const sh=Math.sin(azimuth/2), ch=Math.cos(azimuth/2), sv=Math.sin(elevation/2), cv=Math.cos(elevation/2);
@@ -546,28 +547,54 @@ function navigation(event) {
     const dx=event.clientX-pointer.x,dy=event.clientY-pointer.y;
     pointer.x=event.clientX;
     pointer.y=event.clientY;
-    if (pointer.shift || pointer.button===1) {
+    if (pointer.orbit) {
         azimuth-=dx*.008;
         elevation=Math.max(.31,Math.min(1.50,elevation+dy*.008));
     } else {
         const step=distance*.96/Math.max(1,canvas.clientHeight);
-        const f=[Math.cos(azimuth),Math.sin(azimuth)];
-        cx-=dx*step*camera.right[0]+dy*step*f[0]/Math.sin(elevation);
-        cy-=dx*step*camera.right[1]+dy*step*f[1]/Math.sin(elevation);
-        if (grid) {
-            cx=Math.max(.01,Math.min(grid.bounds[0]-.01,cx));
-            cy=Math.max(.01,Math.min(grid.bounds[1]-.01,cy));
-            cz=groundHeight(cx,cy) ?? cz;
-        }
-        requestRegion();
+        panCamera(-dx*step, -dy*step/Math.sin(elevation));
     }
 }
+
+function panCamera(right, forward) {
+    cx+=right*camera.right[0]+forward*Math.cos(azimuth);
+    cy+=right*camera.right[1]+forward*Math.sin(azimuth);
+    if (grid) {
+        cx=Math.max(.01,Math.min(grid.bounds[0]-.01,cx));
+        cy=Math.max(.01,Math.min(grid.bounds[1]-.01,cy));
+        cz=groundHeight(cx,cy) ?? cz;
+    }
+    requestRegion();
+    schedule();
+}
+
+canvas.tabIndex=0;
+canvas.addEventListener("keydown",event=>{
+    if (!active || !camera) return;
+    const step=distance*(event.shiftKey ? .12 : .045);
+    const direction={
+        ArrowLeft:[-step,0], ArrowRight:[step,0],
+        ArrowUp:[0,step], ArrowDown:[0,-step],
+    }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    panCamera(...direction);
+});
 
 canvas.addEventListener("contextmenu",event=>event.preventDefault());
 canvas.addEventListener("pointerdown",event=>{
     if (!active || !camera || pointer) return;
+    canvas.focus({preventScroll:true});
+    if (event.button===1) {
+        event.preventDefault();
+        azimuth=-Math.PI/2;
+        elevation=.92;
+        schedule();
+        return;
+    }
     canvas.setPointerCapture(event.pointerId);
-    pointer={id:event.pointerId,button:event.button,shift:event.shiftKey,
+    pointer={id:event.pointerId,button:event.button,
+        orbit:(event.button===2 && event.ctrlKey) || (event.button===0 && event.shiftKey),
         x:event.clientX,y:event.clientY,started:false};
     lastCell="";
     if (event.button!==0 || event.shiftKey || mode==="pan") return;
@@ -584,7 +611,7 @@ canvas.addEventListener("pointerdown",event=>{
 canvas.addEventListener("pointermove",event=>{
     if (!camera || !active) return;
     if (pointer && event.pointerId===pointer.id) {
-        if (pointer.button!==0 || pointer.shift || mode==="pan") {
+        if (pointer.button!==0 || pointer.orbit || mode==="pan") {
             navigation(event);
         } else if (!["select","place","move"].includes(mode)) {
             applyBrush(event,false);
@@ -607,9 +634,15 @@ canvas.addEventListener("pointercancel",release);
 canvas.addEventListener("lostpointercapture",release);
 canvas.addEventListener("pointerleave",()=>{ if (!pointer) { hover=undefined; schedule(); } });
 canvas.addEventListener("wheel",event=>{
+    if (!active || !camera) return;
     event.preventDefault();
-    distance=Math.max(4,Math.min(112,distance*Math.exp(event.deltaY*.001)));
-    requestRegion();
+    if (event.ctrlKey) {
+        clipDistance=Math.max(distance+4,Math.min(640,clipDistance*Math.exp(event.deltaY*.002)));
+    } else {
+        distance=Math.max(4,Math.min(112,distance*Math.exp(event.deltaY*.001)));
+        clipDistance=Math.max(clipDistance,distance+4);
+        requestRegion();
+    }
     schedule();
 },{passive:false});
 new ResizeObserver(schedule).observe(canvas);

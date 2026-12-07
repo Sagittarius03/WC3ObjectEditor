@@ -180,18 +180,24 @@ class MapSession:
                      "пересоздан (карта — источник истины)")
             self._clean_dir(self.extracted_dir)
 
+        extracted_files = None
         if not any(self.extracted_dir.iterdir()):
             self.log("Распаковка карты...")
             with MPQ(self.map_path) as mpq:
                 mpq.extract_all(self.extracted_dir, structure=True)
-                for name in ("war3map.wtg", "war3map.wct", "war3map.j"):
+                for name in (*map_to_db.MAP_FILES, "war3map.db", "war3map.wtg",
+                             "war3map.wct", "war3map.j"):
                     if not (self.extracted_dir / name).is_file():
                         mpq._extract_file_robust(name, self.extracted_dir, verbose=False)
+                extracted_files = {
+                    name: path if (path := self.extracted_dir / name).is_file() else None
+                    for name in map_to_db.MAP_FILES
+                }
             self.log("  распаковка завершена")
         else:
             self.log("extracted/ уже существует — переиспользую")
 
-        if not self.db_path.exists():
+        if not self.db_path.exists() and extracted_files is None:
             self.log("war3map.db нет в extracted/ — пробую извлечь "
                      "из архива по имени")
             with MPQ(self.map_path) as mpq:
@@ -222,7 +228,7 @@ class MapSession:
             else:
                 self.log("  w3x изменились (или хэшей нет) — "
                          "перечитываю объектные данные из карты")
-                self._reimport_object_data()
+                self._reimport_object_data(extracted_files=extracted_files)
                 # _reimport_object_data clears map_config while replacing
                 # object records. Restore the template stamp so the new
                 # reference database is not copied again on every open.
@@ -232,7 +238,7 @@ class MapSession:
             init_db(str(self.db_path), reset=True)
             self._populate_from_template()
             map_to_db.import_map(self.map_path, self.db_path,
-                                 self.work_dir, verbose=False)
+                                 self.work_dir, verbose=False, extracted_files=extracted_files)
             self.created_db = True
             self._store_template_signature()
             # Сразу запоминаем хэши, чтобы следующее открытие
@@ -251,7 +257,7 @@ class MapSession:
             except OSError:
                 pass
 
-    def _reimport_object_data(self) -> None:
+    def _reimport_object_data(self, *, extracted_files=None) -> None:
         """Перечитать map_object/map_object_field/map_info из карты.
 
         map_to_db.import_map() полностью очищает map_object,
@@ -293,7 +299,7 @@ class MapSession:
             with contextlib.redirect_stdout(buf):
                 map_to_db.import_map(
                     self.map_path, self.db_path, reimport_dir,
-                    verbose=False)
+                    verbose=False, extracted_files=extracted_files)
         except Exception as e:
             if self._logger is not None and buf.getvalue():
                 self._logger.info("--- import_map stdout ---")
@@ -575,7 +581,7 @@ class MapSession:
         if signature is None:
             return False
         try:
-            with sqlite3.connect(str(self.db_path)) as db:
+            with contextlib.closing(sqlite3.connect(str(self.db_path))) as db, db:
                 row = db.execute(
                     "SELECT value FROM map_config WHERE key=?",
                     (TEMPLATE_HASH_KEY,)).fetchone()
@@ -589,7 +595,7 @@ class MapSession:
         if signature is None:
             return
         try:
-            with sqlite3.connect(str(self.db_path)) as db:
+            with contextlib.closing(sqlite3.connect(str(self.db_path))) as db, db:
                 db.execute(
                     "INSERT OR REPLACE INTO map_config (key, value) "
                     "VALUES (?, ?)", (TEMPLATE_HASH_KEY, signature))
@@ -606,7 +612,7 @@ class MapSession:
             return False
         self.log(f"  шаблон: {template}")
         try:
-            with sqlite3.connect(str(self.db_path)) as dst:
+            with contextlib.closing(sqlite3.connect(str(self.db_path))) as dst, dst:
                 dst.execute("ATTACH DATABASE ? AS src", (str(template),))
                 try:
                     for table in TEMPLATE_TABLES:
