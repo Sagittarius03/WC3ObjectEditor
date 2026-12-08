@@ -46,6 +46,7 @@ war3map.imp собирается из extracted/ и НЕ включает ста
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import fnmatch
 import os
 import re
@@ -54,7 +55,7 @@ import struct
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 try:
@@ -154,6 +155,72 @@ def _clean_stderr(text: str) -> str:
                      if not ln.startswith(noise))
 
 
+class _MPQOffsetView:
+    """File view starting at an embedded MPQ payload."""
+    def __init__(self, stream, offset: int):
+        self.stream = stream
+        self.offset = offset
+        self.stream.seek(offset)
+
+    def seek(self, offset: int, whence: int = 0):
+        if whence == 0:
+            return self.stream.seek(self.offset + offset, 0)
+        if whence == 1:
+            return self.stream.seek(offset, 1)
+        return self.stream.seek(offset, 2)
+
+    def read(self, size: int = -1):
+        return self.stream.read(size)
+
+
+@contextmanager
+def open_mpyq_archive(path: Path | str, *, listfile: bool = False):
+    """Open regular MPQs, Warcraft maps, and MPQ payloads appended to stubs."""
+    if not HAS_MPYQ:
+        raise RuntimeError("mpyq is not installed")
+    stream = Path(path).open("rb")
+    try:
+        magic = stream.read(4)
+        view = stream
+        if magic in (b"MPQ\x1a", b"MPQ\x1b"):
+            stream.seek(0)
+        else:
+            stream.seek(0)
+            stream.seek(0, os.SEEK_END)
+            file_size = stream.tell()
+            scan_at = 0
+            offset = None
+            chunk_size = 1024 * 1024
+            while scan_at < file_size and offset is None:
+                stream.seek(scan_at)
+                chunk = stream.read(min(chunk_size, file_size - scan_at))
+                for sig in (b"MPQ\x1a", b"MPQ\x1b"):
+                    search = 0
+                    while True:
+                        local = chunk.find(sig, search)
+                        if local < 0:
+                            break
+                        candidate = scan_at + local
+                        stream.seek(candidate + 4)
+                        header = stream.read(8)
+                        if len(header) == 8:
+                            header_size, archive_size = struct.unpack("<II", header)
+                            if (32 <= header_size <= 208 and archive_size >= header_size
+                                    and candidate + archive_size <= file_size):
+                                offset = candidate
+                                break
+                        search = local + 1
+                    if offset is not None:
+                        break
+                scan_at += max(1, min(chunk_size, file_size - scan_at) - 3)
+            if offset is None:
+                raise ValueError("MPQ archive header was not found in container")
+            view = _MPQOffsetView(stream, offset)
+        yield _mpyq_module.MPQArchive(view, listfile=listfile)
+    finally:
+        stream.close()
+
+
 def _is_clean_internal(name: str) -> bool:
     if not name:
         return False
@@ -222,6 +289,33 @@ class MPQ:
         return (r.returncode, r.stdout or "",
                 _clean_stderr(r.stderr or ""))
 
+    @staticmethod
+    def _script_quote(value: str) -> str:
+        return '"' + value.replace('"', '\\"') + '"'
+
+    def run_script(self, commands: list[str], *,
+                   timeout: int = BULK_TIMEOUT) -> bool:
+        """Run many archive commands in one MPQEditor/Wine process."""
+        if not commands:
+            return True
+        script_path = None
+        try:
+            fd, script_name = tempfile.mkstemp(prefix="mpq_batch_", suffix=".txt")
+            script_path = Path(script_name)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                stream.write("\r\n".join(commands) + "\r\n")
+            rc, _, _ = self._run(["script", str(script_path)], timeout=timeout)
+            self._invalidate_listfile()
+            return rc == 0
+        except OSError:
+            return False
+        finally:
+            if script_path is not None:
+                try:
+                    script_path.unlink()
+                except OSError:
+                    pass
+
     def _print_cmd(self, args: list[str]) -> None:
         parts = (["wine"] if self.wine else []) + [str(self.editor)] + args
         print("      $ " + " ".join(parts))
@@ -240,6 +334,30 @@ class MPQ:
         """
         if self._listfile_cache is not None and not refresh:
             return list(self._listfile_cache)
+
+        if out_dir is not None:
+            local_listfile = Path(out_dir) / "(listfile)"
+            if local_listfile.is_file():
+                try:
+                    names = [line.strip() for line in local_listfile.read_text(
+                        encoding="utf-8", errors="replace").splitlines() if line.strip()]
+                    if names:
+                        self._listfile_cache = names
+                        return list(names)
+                except OSError:
+                    pass
+
+        if HAS_MPYQ:
+            try:
+                with open_mpyq_archive(self.archive, listfile=True) as archive:
+                    if archive.files:
+                        names = [name.decode("utf-8", errors="replace")
+                                 if isinstance(name, bytes) else str(name)
+                                 for name in archive.files if name]
+                        self._listfile_cache = names
+                        return list(names)
+            except Exception:
+                pass
 
         own_tmp = False
         if out_dir is None:
@@ -288,6 +406,15 @@ class MPQ:
                 flat.unlink()
             except OSError:
                 pass
+        if HAS_MPYQ:
+            try:
+                with open_mpyq_archive(self.archive) as archive:
+                    data = archive.read_file(internal_name)
+                if data is not None:
+                    flat.write_bytes(data)
+                    return flat
+            except Exception:
+                pass
         args = ["extract", str(self.archive), internal_name, str(out_dir)]
         if verbose:
             self._print_cmd(args)
@@ -310,8 +437,8 @@ class MPQ:
         if not HAS_MPYQ:
             return None
         try:
-            archive = _mpyq_module.MPQArchive(str(self.archive))
-            data = archive.read_file(internal_name)
+            with open_mpyq_archive(self.archive) as archive:
+                data = archive.read_file(internal_name)
         except Exception as e:
             if verbose:
                 print(f"      ! mpyq: {internal_name}: {e}")
@@ -350,23 +477,71 @@ class MPQ:
                     verbose: bool = VERBOSE) -> bool:
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        args = ["extract", str(self.archive), mask, str(out_dir)]
-        if USE_FULL_PATHS:
-            args.append("/fp")
-        if verbose:
-            self._print_cmd(args)
-        rc, _, err = self._run(args, timeout=BULK_TIMEOUT)
-        if verbose and rc != 0 and err:
-            print(f"      ! rc={rc} {err.strip()[:200]}")
-        if rc != 0:
-            return False
-
-        self._extract_missing_individually(out_dir, mask=mask,
-                                           verbose=verbose)
+        if HAS_MPYQ:
+            native = self._extract_all_via_mpyq(out_dir, mask=mask)
+            if native is True:
+                return True
+            # If mpyq cannot read a compression method used by this archive,
+            # let MPQEditor handle the whole archive in one invocation. Avoid
+            # the old listfile + one-process-per-missing-file retry sequence.
+        archive_arg = self._script_quote(self._convert(str(self.archive)))
+        output_arg = self._script_quote(self._convert(str(out_dir.resolve())))
+        bulk_command = (f"extract {archive_arg} {self._script_quote(mask)} "
+                        f"{output_arg}" + (" /fp" if USE_FULL_PATHS else ""))
+        commands = [bulk_command,
+                    f"extract {archive_arg} {self._script_quote('(listfile)')} {output_arg}"]
+        ran_batch = self.run_script(commands, timeout=BULK_TIMEOUT)
+        if not ran_batch:
+            args = ["extract", str(self.archive), mask, str(out_dir)]
+            if USE_FULL_PATHS:
+                args.append("/fp")
+            if verbose:
+                self._print_cmd(args)
+            rc, _, err = self._run(args, timeout=BULK_TIMEOUT)
+            if verbose and rc != 0 and err:
+                print(f"      ! rc={rc} {err.strip()[:200]}")
+            if rc != 0:
+                return False
 
         if structure:
             self._restore_structure(out_dir, mask=mask, verbose=verbose)
+        self._extract_missing_individually(out_dir, mask=mask,
+                                           verbose=verbose)
         return True
+
+    def _extract_all_via_mpyq(self, out_dir: Path, *, mask: str = "*") -> bool | None:
+        """Extract a complete archive natively; return None if any file fails."""
+        try:
+            with open_mpyq_archive(self.archive) as archive:
+                names = archive.files
+                if not names:
+                    return None
+                normalized_mask = mask.replace("\\", "/").casefold()
+                failed = False
+                for raw_name in names:
+                    try:
+                        internal = raw_name.decode("utf-8") if isinstance(raw_name, bytes) else str(raw_name)
+                        internal = internal.replace("\\", "/")
+                        if not fnmatch.fnmatchcase(internal.casefold(), normalized_mask):
+                            continue
+                        relative = PurePosixPath(internal)
+                        if (not relative.parts or relative.is_absolute()
+                                or any(part in ("", ".", "..") for part in relative.parts)
+                                or ":" in internal):
+                            failed = True
+                            continue
+                        payload = archive.read_file(raw_name)
+                        if payload is None:
+                            failed = True
+                            continue
+                        target = out_dir.joinpath(*relative.parts)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(payload)
+                    except Exception:
+                        failed = True
+                return None if failed else True
+        except Exception:
+            return None
 
     def _extract_missing_individually(self, out_dir: Path,
                                       mask: str = "*",
@@ -408,11 +583,28 @@ class MPQ:
         still_missing: list[str] = []
         for n in missing:
             try:
-                p = self._extract_file_robust(n, out_dir, verbose=False)
+                p = self._extract_via_mpyq(n, out_dir, verbose=False)
                 if not p:
                     still_missing.append(n)
             except Exception:
                 still_missing.append(n)
+
+        if still_missing:
+            archive_arg = self._script_quote(self._convert(str(self.archive)))
+            output_arg = self._script_quote(self._convert(str(out_dir.resolve())))
+            commands = [
+                f"extract {archive_arg} {self._script_quote(name)} {output_arg} /fp"
+                for name in still_missing
+            ]
+            self.run_script(commands)
+            unresolved = []
+            for name in still_missing:
+                relative = Path(name.replace("\\", "/"))
+                candidates = (out_dir / relative,
+                              out_dir / relative.name)
+                if not any(path.is_file() for path in candidates):
+                    unresolved.append(name)
+            still_missing = unresolved
 
         if still_missing:
             print(f"      ! {len(still_missing)} файлов из (listfile) "
@@ -754,8 +946,17 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         if to_delete:
             if verbose:
                 print(f"      → удаляю отсутствующие: {len(to_delete)}")
+            archive_arg = mpq._script_quote(mpq._convert(str(dst)))
+            delete_commands = [
+                f"delete {archive_arg} {mpq._script_quote(n)}"
+                for n in to_delete
+            ]
+            mpq.run_script(delete_commands)
+            existing = _safe_list(mpq)
+            still_present = {_norm_rel(name) for name in existing}
             for n in to_delete:
-                mpq.delete(n, verbose=False)
+                if _norm_rel(n) in still_present:
+                    mpq.delete(n, verbose=False)
             existing = _safe_list(mpq)
 
         if protected_missing and verbose:
@@ -805,35 +1006,34 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
                 break
 
     db_file = tmp / "war3map.db"
-    db_hidden = tmp / "_war3map_db.hidden"
-    db_renamed = False
-    if "war3map.db" in to_add and db_file.exists():
-        try:
-            db_file.rename(db_hidden)
-            db_renamed = True
-        except OSError as e:
-            if verbose:
-                print(f"      ! не удалось скрыть war3map.db: {e}")
-
     failed: list[str] = []
-    try:
+    with tempfile.TemporaryDirectory(prefix="mpq_batch_db_") as db_tmp_name:
+        db_copy = Path(db_tmp_name) / "war3map.db"
+        script_commands: list[str] = []
+        archive_arg = mpq._script_quote(mpq._convert(str(dst)))
         for rel in to_add:
-            if rel == "war3map.db":
-                continue
+            if _norm_rel(rel) in existing_lower:
+                script_commands.append(
+                    f"delete {archive_arg} {mpq._script_quote(rel)}")
+        for rel in to_add:
             local = tmp_files[rel]
-            if not mpq.add(local, rel, verbose=verbose):
-                failed.append(rel)
-    finally:
-        if db_renamed and db_hidden.exists():
-            try:
-                db_hidden.rename(db_file)
-            except OSError as e:
-                if verbose:
-                    print(f"      ! не удалось вернуть war3map.db: {e}")
+            if rel.casefold() == "war3map.db" and db_file.is_file():
+                shutil.copy2(db_file, db_copy)
+                local = db_copy
+            source_arg = mpq._script_quote(mpq._convert(str(local.resolve())))
+            script_commands.append(
+                f"add {archive_arg} {source_arg} {mpq._script_quote(rel)}")
 
-    if "war3map.db" in to_add and db_file.exists():
-        if not mpq.add(db_file, "war3map.db", verbose=verbose):
-            failed.append("war3map.db")
+        mpq.run_script(script_commands)
+        present = {_norm_rel(name) for name in _safe_list(mpq)}
+        failed = [rel for rel in to_add if _norm_rel(rel) not in present]
+        for rel in failed:
+            local = db_copy if rel.casefold() == "war3map.db" and db_copy.is_file() else tmp_files[rel]
+            if not mpq.add(local, rel, verbose=verbose):
+                continue
+        if failed:
+            present = {_norm_rel(name) for name in _safe_list(mpq)}
+            failed = [rel for rel in failed if _norm_rel(rel) not in present]
 
     if failed:
         raise RuntimeError(

@@ -1,6 +1,7 @@
 "use strict";
 
 const canvas = document.querySelector("canvas");
+const selectionBox = document.getElementById("selection-box");
 const teamColors = [
     [1,.03,.03], [.1,.32,1], [.1,.88,.76], [.55,.15,.8], [1,.92,.12], [1,.52,.08],
     [.16,.87,.12], [1,.52,.75], [.65,.65,.65], [.56,.8,1], [.03,.52,.32], [.55,.29,.14]
@@ -9,7 +10,9 @@ let gl, bridge, grid, camera, floor, points, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
 let clipDistance = 480;
 let active = false, mode = "pan", brushSize = 1, square = false, hover;
+let firstFrameSent = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
+let lastViewSignature = "";
 let places = [];
 let layers = {terrain:true, water:true, doodads:true, units:true, lighting:true, grid:false};
 const models = new Map();
@@ -20,6 +23,12 @@ function from64(value) {
 
 function schedule() {
     if (active && !frame) frame = requestAnimationFrame(draw);
+}
+
+function markModelReady(key, model) {
+    if (!model || model.readySent || model.loading.size) return;
+    model.readySent = true;
+    bridge.modelReady(key);
 }
 
 function shader(type, source) {
@@ -123,9 +132,13 @@ function initGround() {
             if (lighting) color *= .58 + .42 * max(0.0, dot(normal, normalize(vec3(-.43,-.55,1))));
             if (waterLayer) {
                 if (wetness <= .005) discard;
-                float ripple = (sin(world.x*6.3 + world.y*9.7)
-                              + sin(world.x*8.9 - world.y*4.1)) * .013;
-                color = vec3(.13,.42,.52) + vec3(ripple);
+                float depth = smoothstep(.025,.48,wetness);
+                float wave = .5 + .25*sin(world.x*6.3 + world.y*9.7)
+                                 + .25*sin(world.x*8.9 - world.y*4.1);
+                vec3 shallows = vec3(.20,.39,.53);
+                vec3 deepWater = vec3(.12,.15,.72);
+                color = mix(shallows,deepWater,depth);
+                color += vec3(.055,.075,.15) * (wave-.5);
             }
             if (!waterLayer) {
                 uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
@@ -142,7 +155,8 @@ function initGround() {
             float edge = max(.035, fwidth(range)*1.3);
             float ring = 1.0-smoothstep(edge, edge*2.7, abs(range-radius));
             if (radius > 0.0) color = mix(color, vec3(1.,.81,.37), ring*.92);
-            outputColor = vec4(color, waterLayer ? wetness : 1.);
+            float waterOpacity = mix(.48,.92,smoothstep(.015,.46,wetness));
+            outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
         }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","wideAtlases","missingAtlases"]);
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
@@ -259,6 +273,7 @@ function loadGrid(json) {
         mesh.count = vertices.length/4;
     }
     schedule();
+    bridge.sceneReady();
 }
 
 function groundHeight(x,y) {
@@ -337,10 +352,13 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         const bounds = modelBounds(model);
         renderer.setLightPosition([-450,-620,1100]);
         const paths=[...new Set(model.Textures.map(texture=>texture.Image).filter(Boolean))];
-        models.set(key,{renderer,bounds,loading:new Set(paths)});
+        const instance={renderer,bounds,loading:new Set(paths),readySent:false};
+        models.set(key,instance);
         if (paths.length) bridge.texturesNeeded(key,paths);
+        else markModelReady(key,instance);
     } catch (error) {
         console.warn(String(error));
+        bridge.modelFailed(key, String(error));
     }
     schedule();
 }
@@ -368,6 +386,7 @@ function loadTexture(key,path,encoded) {
         const placeholder=new ImageData(new Uint8ClampedArray([150,158,168,255]),1,1);
         model.renderer.setTextureImageData(path,[placeholder]);
         model.loading.delete(path);
+        markModelReady(key,model);
         schedule();
         return;
     }
@@ -376,6 +395,7 @@ function loadTexture(key,path,encoded) {
         if (models.get(key)!==model) return;
         model.renderer.setTextureImage(path,image);
         model.loading.delete(path);
+        markModelReady(key,model);
         schedule();
     };
     image.onerror=()=>loadTexture(key,path,"");
@@ -405,7 +425,7 @@ function drawObjects() {
         const [[x,y,z,key,,,owner,degrees,size,selected],depth] = visible[index];
         const color=teamColors[owner] || [.75,.77,.71];
         const model=models.get(key);
-        if (!model || model.loading.size || index>=700 || depth>95) {
+        if (!model || model.loading.size) {
             markers.push(x,y,z+.12,...(selected?[1,.77,.24]:color),selected?10:5);
             continue;
         }
@@ -447,6 +467,7 @@ function draw() {
     if (canvas.width!==width) canvas.width=width;
     if (canvas.height!==height) canvas.height=height;
     camera=cameraFor(width/height);
+    sendViewBounds();
     gl.viewport(0,0,width,height);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -463,6 +484,10 @@ function draw() {
     if (layers.water) drawTerrain(true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    if (!firstFrameSent) {
+        firstFrameSent=true;
+        bridge.firstFrame();
+    }
 }
 
 function ndc(event) {
@@ -473,6 +498,11 @@ function ndc(event) {
 function pickGround(event) {
     if (!grid || !camera) return;
     const [x,y]=ndc(event);
+    return pickGroundNdc(x,y);
+}
+
+function pickGroundNdc(x,y) {
+    if (!grid || !camera) return;
     const dir=camera.back.map((value,i)=>-value+camera.right[i]*x*camera.aspect/camera.f+camera.up[i]*y/camera.f);
     const eye=camera.eye;
     const at=t=>eye.map((value,i)=>value+t*dir[i]);
@@ -496,6 +526,23 @@ function pickGround(event) {
         }
         last=t;
     }
+}
+
+function sendViewBounds() {
+    if (!bridge || !grid || !camera) return;
+    const signature=[cx,cy,cz,azimuth,elevation,distance,canvas.clientWidth,canvas.clientHeight].join("|");
+    if (signature===lastViewSignature) return;
+    lastViewSignature=signature;
+    const points=[[-1,-1],[1,-1],[1,1],[-1,1]]
+        .map(([x,y])=>pickGroundNdc(x,y)).filter(Boolean);
+    if (points.length<2) {
+        bridge.viewBounds("null");
+        return;
+    }
+    const xs=points.map(point=>point[0]), ys=points.map(point=>point[1]);
+    bridge.viewBounds(JSON.stringify([
+        Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)
+    ]));
 }
 
 function pickObject(event) {
@@ -594,24 +641,34 @@ canvas.addEventListener("pointerdown",event=>{
     }
     canvas.setPointerCapture(event.pointerId);
     pointer={id:event.pointerId,button:event.button,
-        orbit:(event.button===2 && event.ctrlKey) || (event.button===0 && event.shiftKey),
-        x:event.clientX,y:event.clientY,started:false};
+        orbit:(event.button===2 && event.ctrlKey) || (event.button===0 && event.shiftKey && mode!=="select"),
+        x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
+        additive:event.ctrlKey || event.shiftKey,selectRect:false,started:false};
     lastCell="";
-    if (event.button!==0 || event.shiftKey || mode==="pan") return;
-    if (mode==="select") {
-        const entry=pickObject(event);
-        if (entry) bridge.selectObject(entry[4]);
-        else {
-            const point=pickGround(event);
-            if (point) bridge.editTerrain(...point,true);
-        }
-    } else applyBrush(event,true);
+    if (event.button!==0 || (event.shiftKey && mode!=="select") || mode==="pan") return;
+    if (mode!=="select") applyBrush(event,true);
     schedule();
 });
 canvas.addEventListener("pointermove",event=>{
     if (!camera || !active) return;
     if (pointer && event.pointerId===pointer.id) {
-        if (pointer.button!==0 || pointer.orbit || mode==="pan") {
+        if (mode==="select" && pointer.button===0 && !pointer.orbit) {
+            const dx=event.clientX-pointer.startX, dy=event.clientY-pointer.startY;
+            if (Math.hypot(dx,dy)>4) {
+                pointer.selectRect=true;
+                const bounds=canvas.getBoundingClientRect();
+                const left=Math.min(pointer.startX,event.clientX)-bounds.left;
+                const top=Math.min(pointer.startY,event.clientY)-bounds.top;
+                selectionBox.style.display="block";
+                selectionBox.style.left=`${left}px`;
+                selectionBox.style.top=`${top}px`;
+                selectionBox.style.width=`${Math.abs(dx)}px`;
+                selectionBox.style.height=`${Math.abs(dy)}px`;
+            }
+        } else if (mode==="move" && pointer.button===0 && !pointer.orbit) {
+            const point=pickGround(event);
+            if (point) bridge.editTerrain(...point,false);
+        } else if (pointer.button!==0 || pointer.orbit || mode==="pan") {
             navigation(event);
         } else if (!["select","place","move"].includes(mode)) {
             applyBrush(event,false);
@@ -626,12 +683,40 @@ canvas.addEventListener("pointermove",event=>{
     }
     schedule();
 });
-function release(event) {
-    if (pointer?.id===event.pointerId) pointer=null;
+function release(event, canceled=false) {
+    if (pointer?.id!==event.pointerId) return;
+    const current=pointer;
+    if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
+        const additive=current.additive;
+        if (current.selectRect) {
+            const a=ndc({clientX:current.startX,clientY:current.startY});
+            const b=ndc({clientX:event.clientX,clientY:event.clientY});
+            const x0=Math.min(a[0],b[0]), x1=Math.max(a[0],b[0]);
+            const y0=Math.min(a[1],b[1]), y1=Math.max(a[1],b[1]);
+            const keys=[];
+            for (const entry of places) {
+                const [x,y,z,,key]=entry;
+                if (!layers[key.startsWith("d") ? "doodads" : "units"]) continue;
+                const p=projectionPoint(x,y,z+.1);
+                if (p && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1) keys.push(key);
+            }
+            bridge.selectObjects(JSON.stringify(keys),additive);
+        } else {
+            const entry=pickObject(event);
+            bridge.selectObjects(JSON.stringify(entry ? [entry[4]] : []),additive);
+        }
+    }
+    selectionBox.style.display="none";
+    pointer=null;
 }
-canvas.addEventListener("pointerup",release);
-canvas.addEventListener("pointercancel",release);
-canvas.addEventListener("lostpointercapture",release);
+canvas.addEventListener("pointerup",event=>release(event));
+canvas.addEventListener("pointercancel",event=>release(event,true));
+canvas.addEventListener("lostpointercapture",event=>release(event,true));
+canvas.addEventListener("dblclick",event=>{
+    if (!active || mode!=="select") return;
+    const entry=pickObject(event);
+    if (entry) bridge.editObject(entry[4]);
+});
 canvas.addEventListener("pointerleave",()=>{ if (!pointer) { hover=undefined; schedule(); } });
 canvas.addEventListener("wheel",event=>{
     if (!active || !camera) return;

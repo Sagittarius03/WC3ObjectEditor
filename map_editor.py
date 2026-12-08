@@ -6,6 +6,7 @@ from __future__ import annotations
 from utils.i18n import install_qt_translation, tr
 import json
 import hashlib
+import math
 import os
 import re
 import shutil
@@ -39,7 +40,7 @@ from core.map_db import MapSession
 from core.trigger_project import requires_ujapi, verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
-from core.mpq import MPQ
+from core.mpq import MPQ, open_mpyq_archive
 from ui.blp_picker import pick_blp, _blp_pixmap
 import utils.blp as blp_module
 from ui.model_picker import pick_model
@@ -739,6 +740,140 @@ class _MapSaveTask(QRunnable):
             self.signals.finished.emit(None, exc)
 
 
+class _MapSplitTask(QRunnable):
+    def __init__(self, session, map_out, mix_out, mix_template):
+        super().__init__()
+        self.session = session
+        self.map_out = Path(map_out)
+        self.mix_out = Path(mix_out)
+        self.mix_template = Path(mix_template)
+        self.signals = _MapSaveSignals()
+
+    def run(self):
+        try:
+            from tempfile import TemporaryDirectory
+            from core.map_split import create_system_only_map
+
+            with TemporaryDirectory(prefix="mix_map_snapshot_") as temp_name:
+                snapshot = Path(temp_name) / self.session.map_path.name
+                self.session.save(in_place=False, out_path=snapshot)
+                result = create_system_only_map(
+                    snapshot, self.session.extracted_dir,
+                    self.map_out, self.mix_out, self.mix_template)
+            self.signals.finished.emit(result, None)
+        except Exception as exc:
+            self.signals.finished.emit(None, exc)
+
+
+class _TerrainPreloadSignals(QObject):
+    finished = Signal(object, object)
+    progress = Signal(object, str, int)
+
+
+class _TerrainPreloadTask(QRunnable):
+    """Parse terrain data after the map opens so the editor can start instantly."""
+    def __init__(self, session, game_archives):
+        super().__init__()
+        self.session = session
+        priority = {"war3xlocal.mpq": 0, "war3local.mpq": 1,
+                    "war3patch.mpq": 2, "war3x.mpq": 3, "war3.mpq": 4}
+        self.game_archives = sorted((Path(path) for path in game_archives),
+                                    key=lambda path: priority.get(path.name.lower(), 4))
+        self.signals = _TerrainPreloadSignals()
+
+    def run(self):
+        try:
+            from tempfile import TemporaryDirectory
+            from core.mpq import MPQ
+            from core.terrain import FILES, Pathing, Placements, Terrain, read_tile_catalog
+            from importers.assemble_slk import parse_slk
+            from ui.model_preview import _Assets
+            from utils.blp import decode_blp
+            root = self.session.extracted_dir
+            self.signals.progress.emit(self.session, "Чтение файлов ландшафта карты…", 5)
+            raw = {name: (root / name).read_bytes() for name in FILES}
+            self.signals.progress.emit(self.session, "Разбор рельефа, проходимости и объектов…", 20)
+            terrain = Terrain(raw[FILES[0]])
+            prepared = {
+                "terrain": (raw, terrain, Pathing(raw[FILES[1]], terrain),
+                            Placements(raw[FILES[2]], False), Placements(raw[FILES[3]], True)),
+                "catalog": {},
+                "tile_decodes": {},
+                "water_offset": -1.5 if terrain.main.decode("ascii", errors="replace") + "Sha" == "OSha" else -.7,
+            }
+            with TemporaryDirectory(prefix="terrain_preload_", dir=self.session.work_dir) as tmp:
+                def read_game_file(game, internal_name):
+                    # Terrain metadata is a tiny read-only subset. Read it
+                    # directly with mpyq so opening the terrain editor does
+                    # not launch MPQEditor through Wine for each SLK lookup.
+                    try:
+                        with open_mpyq_archive(game) as archive:
+                            payload = archive.read_file(internal_name)
+                    except Exception:
+                        payload = None
+                    if payload is not None:
+                        output = Path(tmp) / f"{game.stem}_{Path(internal_name).name}"
+                        output.write_bytes(payload)
+                        return output
+                    # Opening terrain must not spawn MPQEditor/Wine once per
+                    # SLK or texture. Try the native reader only here.
+                    with MPQ(game) as archive:
+                        return archive._extract_via_mpyq(
+                            internal_name, Path(tmp), verbose=False)
+
+                self.signals.progress.emit(self.session, "Загрузка палитры покрытий…", 40)
+                for game in reversed(self.game_archives):
+                    try:
+                        table = read_game_file(game, r"TerrainArt\Terrain.slk")
+                        if table:
+                            prepared["catalog"].update(read_tile_catalog(table.read_bytes()))
+                    except (OSError, RuntimeError):
+                        continue
+                local_catalog = root / "TerrainArt" / "Terrain.slk"
+                if local_catalog.is_file():
+                    prepared["catalog"].update(read_tile_catalog(local_catalog.read_bytes()))
+
+                water_key = terrain.main.decode("ascii", errors="replace") + "Sha"
+                self.signals.progress.emit(self.session, "Подготовка параметров воды…", 58)
+                water_override = root / "TerrainArt" / "Water.slk"
+                for game in [None, *self.game_archives]:
+                    try:
+                        if game is None:
+                            table = water_override if water_override.is_file() else None
+                        else:
+                            table = read_game_file(game, r"TerrainArt\Water.slk")
+                        if table is not None:
+                            rows, _ = parse_slk(table)
+                            found = False
+                            for row in rows:
+                                if row.get("waterID") == water_key:
+                                    value = float(row["height"])
+                                    if math.isfinite(value):
+                                        prepared["water_offset"] = value
+                                        found = True
+                                        break
+                            if found:
+                                break
+                    except (OSError, RuntimeError, KeyError, ValueError):
+                        continue
+                assets = _Assets(root, self.game_archives)
+                self.signals.progress.emit(self.session, "Декодирование текстур ландшафта…", 72)
+                for rawcode in terrain.tiles:
+                    spec = prepared["catalog"].get(rawcode)
+                    if not spec or not spec[1]:
+                        continue
+                    try:
+                        data = assets.texture(spec[1], (None, None, None), threading.Event())
+                        if data and data[:4] in (b"BLP1", b"BLP2"):
+                            prepared["tile_decodes"][rawcode] = decode_blp(data)
+                    except (OSError, ValueError, RuntimeError):
+                        continue
+            self.signals.progress.emit(self.session, "Завершение подготовки ландшафта…", 96)
+            self.signals.finished.emit(self.session, prepared)
+        except Exception as exc:
+            self.signals.finished.emit(self.session, exc)
+
+
 class _TestMapTask(QRunnable):
     def __init__(self, session, out_path, executable, helper, scripts):
         super().__init__()
@@ -771,6 +906,24 @@ class _TestMapTask(QRunnable):
             self.signals.finished.emit((result, self.executable, launcher), None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
+
+
+def _wine_test_launch(executable, archive, launcher=None):
+    """Return Wine program arguments and working directory for a test map."""
+    executable = Path(executable).resolve()
+    archive = Path(archive).resolve()
+    game_dir = executable.parent
+    if launcher is not None:
+        launcher = Path(launcher).resolve()
+        relative_path = archive.relative_to(game_dir)
+        return (str(launcher), [str(launcher), "-launch", "Warcraft", "-gamepath",
+                str(executable), "-loadfile", str(relative_path), "-window"],
+                str(launcher.parent))
+    if executable.name.lower() == "war3.exe":
+        relative_path = archive.relative_to(game_dir)
+        return (str(executable), [str(executable), "-loadfile", str(relative_path), "-window"],
+                str(game_dir))
+    return (str(executable), ["-launch", "-loadfile", str(archive)], str(game_dir))
 
 
 class _TreeLoadSignals(QObject):
@@ -2404,8 +2557,15 @@ class MainWindow(QMainWindow):
         # Map reimport and tree reads share the same work DB. A single
         # background worker keeps them ordered without blocking the UI.
         self._data_pool.setMaxThreadCount(1)
+        self._terrain_preload_pool = QThreadPool(self)
+        self._terrain_preload_pool.setMaxThreadCount(1)
+        self._terrain_preload_session = None
         self._open_task = None
         self._save_task = None
+        self._terrain_open_task = None
+        self._terrain_progress_dialog = None
+        self._terrain_progress_label = None
+        self._terrain_progress_bar = None
         self._save_callback = None
         self._graph_dialog = None
         self._tool_windows = {}
@@ -2493,6 +2653,9 @@ class MainWindow(QMainWindow):
         self.act_save_as = QAction(tr("Сохранить как..."), self)
         self.act_save_as.setShortcut(QKeySequence.SaveAs)
         self.act_save_as.triggered.connect(lambda: self.save_map(True))
+
+        self.act_split_map_mix = QAction(tr("Создать системную карту и MIX..."), self)
+        self.act_split_map_mix.triggered.connect(self._create_system_map_mix)
 
         self.act_test_map = QAction(tr("Протестировать карту"), self)
         self.act_test_map.setShortcut(QKeySequence("F9"))
@@ -2595,6 +2758,19 @@ class MainWindow(QMainWindow):
         self.act_notes = QAction(tr("Заметки"), self)
         self.act_notes.setCheckable(True)
 
+        self._tree_mode_actions = {}
+        for mode, label in (("tiny", "Очень компактный"),
+                            ("compact", "Компактный"),
+                            ("medium", "Средний"),
+                            ("large", "Крупный"),
+                            ("huge", "Очень крупный")):
+            action = QAction(tr("Дерево объектов: {mode}", mode=label), self)
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda _checked=False, selected_mode=mode: self._set_tree_mode(selected_mode))
+            self._tree_mode_actions[mode] = action
+        tree_mode = self.settings.value("object_tree_mode", "compact", type=str)
+
         # ══════════════════════════════════════════════════
         #  Сборка тулбара
         #     [Карта] [Файлы карты]  |  ↶ ↷  |  [Объекты] [Инструменты]  |  [Вид]
@@ -2604,6 +2780,7 @@ class MainWindow(QMainWindow):
             self.act_open,
             self.act_save,
             self.act_save_as,
+            self.act_split_map_mix,
             None,
             self.act_map_info, self.act_terrain,
             self.act_folders,
@@ -2647,6 +2824,7 @@ class MainWindow(QMainWindow):
 
         self._add_workbench_menu(tr("Вид"), [
             self.act_relationship_graph,
+            *self._tree_mode_actions.values(),
             self.act_filter,
             self.act_notes,
         ])
@@ -2672,6 +2850,7 @@ class MainWindow(QMainWindow):
         self.tree.setObjectName("objectTree")
         self.tree.setModel(self.tree_model)
         self.tree.setUniformRowHeights(True)
+        self._set_tree_mode(tree_mode, persist=False)
         self.tree.setHeaderHidden(True)
         self.tree.setAlternatingRowColors(True)
         self.tree.setExpandsOnDoubleClick(False)
@@ -2886,6 +3065,27 @@ class MainWindow(QMainWindow):
         self._refresh_undo_actions()
         self._update_clipboard_actions()    
 
+    def _set_tree_mode(self, mode: str, persist: bool = True):
+        sizes = {
+            "tiny": (16, 0, 18),
+            "compact": (20, 2, 24),
+            "medium": (28, 3, 34),
+            "large": (36, 4, 44),
+            "huge": (44, 6, 56),
+        }
+        if mode not in sizes:
+            mode = "compact"
+        icon_size, padding, row_height = sizes[mode]
+        for key, action in getattr(self, "_tree_mode_actions", {}).items():
+            action.setChecked(key == mode)
+        if hasattr(self, "tree"):
+            self.tree.setIconSize(QSize(icon_size, icon_size))
+            self.tree.setStyleSheet(
+                f"QTreeView#objectTree::item {{ padding: {padding}px 4px; "
+                f"min-height: {row_height}px; }}")
+        if persist and hasattr(self, "settings"):
+            self.settings.setValue("object_tree_mode", mode)
+
     def _add_workbench_menu(self, title, actions):
         menu = self.menuBar().addMenu(title)
         for action in actions:
@@ -3032,6 +3232,9 @@ class MainWindow(QMainWindow):
             self._update_spell_status()
             self._load_notes()
 
+            if self.app_settings.terrain_preload_enabled():
+                self._start_terrain_preload(self.session)
+
             self.status.showMessage(
                 f"Карта открыта, загружаю дерево: {session.map_path}")
             if self.session._metadata_is_empty():
@@ -3134,6 +3337,16 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, tr("Тест карты"),
                 tr("Не найден Warcraft III.exe. Укажите его в настройках вместе с папкой игры."))
             return
+        if sys.platform.startswith("linux") and not self.app_settings.wine_executable():
+            QMessageBox.warning(self, tr("Тест карты"),
+                tr("Для запуска Warcraft III в Linux не найден Wine. Установите wine/wine64 "
+                   "или укажите путь к нему в настройках."))
+            return
+        terrain_editor = self._tool_windows.get("terrain")
+        if terrain_editor is not None and not terrain_editor.save():
+            # The test archive is built from the session's extracted files;
+            # apply the live terrain editor state before taking that snapshot.
+            return
         self._flush_notes()
         if self.db is not None:
             self.db.commit()
@@ -3174,7 +3387,11 @@ class MainWindow(QMainWindow):
             return
         archive, executable, launcher = result
         game_dir = Path(executable).resolve().parent
-        if launcher is not None:
+        if sys.platform.startswith("linux"):
+            wine = self.app_settings.wine_executable()
+            program, args, cwd = _wine_test_launch(executable, archive, launcher)
+            ok, _pid = QProcess.startDetached(wine, [program, *args[1:]], cwd)
+        elif launcher is not None:
             relative_path = Path(archive).relative_to(game_dir)
             process = QProcess(self)
             process.setProgram(str(launcher))
@@ -3264,6 +3481,87 @@ class MainWindow(QMainWindow):
         self.status.showMessage(f"Сохранено: {result}")
         if callback is not None:
             callback()
+
+    def _create_system_map_mix(self):
+        if self.session is None:
+            QMessageBox.information(self, tr("MIX"), tr("Сначала откройте карту."))
+            return
+        if self._save_task is not None or self._open_task is not None:
+            QMessageBox.information(
+                self, tr("MIX"), tr("Дождитесь завершения текущей операции."))
+            return
+        trigger = self._tool_windows.get("triggers")
+        if trigger is not None and trigger.is_compiling:
+            QMessageBox.information(
+                self, tr("MIX"), tr("Дождитесь завершения компиляции триггеров."))
+            return
+        terrain_editor = self._tool_windows.get("terrain")
+        if terrain_editor is not None and not terrain_editor.save():
+            return
+
+        source = self.session.map_path
+        default_map = source.with_name(source.stem + "_system" + source.suffix)
+        map_out, _ = QFileDialog.getSaveFileName(
+            self, tr("Сохранить системную карту"), str(default_map),
+            tr("Карты Warcraft III (*.w3x *.w3m)"))
+        if not map_out:
+            return
+        default_mix = Path(map_out).with_suffix(".mix")
+        mix_out, _ = QFileDialog.getSaveFileName(
+            self, tr("Сохранить MIX с файлами карты"), str(default_mix),
+            tr("MIX контейнер (*.mix)"))
+        if not mix_out:
+            return
+        map_out_path, mix_out_path = Path(map_out).resolve(), Path(mix_out).resolve()
+        if (map_out_path == source or mix_out_path == source
+                or map_out_path == mix_out_path):
+            QMessageBox.warning(
+                self, tr("MIX"),
+                tr("Выходные файлы должны иметь разные пути и не совпадать с исходной картой."))
+            return
+        if map_out_path.exists() or mix_out_path.exists():
+            QMessageBox.warning(
+                self, tr("MIX"),
+                tr("Файл назначения уже существует. Выберите новые имена, чтобы сохранить его."))
+            return
+
+        template = Path(__file__).resolve().parent / "samples" / "new.mix"
+        if not template.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, tr("Выбрать шаблон MIX"), str(source.parent),
+                tr("MIX контейнер (*.mix)"))
+            if not selected:
+                return
+            template = Path(selected)
+
+        self._flush_notes()
+        if self.db is not None:
+            self.db.commit()
+        task = _MapSplitTask(self.session, map_out_path, mix_out_path, template)
+        task.signals.finished.connect(self._on_system_map_mix_finished)
+        self._save_task = task
+        self._set_busy_ui(True)
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 0)
+        self.status.showMessage(tr("Сборка системной карты и MIX..."))
+        self._data_pool.start(task)
+
+    def _on_system_map_mix_finished(self, result, error):
+        self._save_task = None
+        self._set_busy_ui(False)
+        self.progress.setVisible(False)
+        if error is not None:
+            QMessageBox.critical(
+                self, tr("Сборка MIX"),
+                tr("Не удалось создать системную карту и MIX:\n{error}", error=error))
+            self.status.showMessage(tr("Не удалось собрать карту и MIX"))
+            return
+        map_out, mix_out = result
+        QMessageBox.information(
+            self, tr("Сборка MIX"),
+            tr("Готово. Системная карта: {map}\nMIX с файлами карты: {mix}",
+               map=map_out, mix=mix_out))
+        self.status.showMessage(tr("Созданы системная карта и MIX"))
     
     def _open_mdx_extractor(self):
         if self._raise_tool("mdx"):
@@ -3466,6 +3764,61 @@ class MainWindow(QMainWindow):
         if self._save_task is not None or self._open_task is not None:
             QMessageBox.information(self, tr("Ландшафт"), tr("Дождитесь завершения текущей операции."))
             return
+        if self._terrain_open_task is not None:
+            if self._terrain_progress_dialog is not None:
+                self._terrain_progress_dialog.show()
+                self._terrain_progress_dialog.raise_()
+            return
+        prepared = getattr(self.session, "_terrain_preloaded", None)
+        if isinstance(prepared, dict) and "terrain" in prepared:
+            self._show_terrain_editor()
+            return
+        self._terrain_progress_dialog = QDialog(self)
+        self._terrain_progress_dialog.setWindowTitle(tr("Загрузка ландшафта"))
+        self._terrain_progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        self._terrain_progress_dialog.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        progress_layout = QVBoxLayout(self._terrain_progress_dialog)
+        self._terrain_progress_label = QLabel("Чтение файлов ландшафта карты…")
+        self._terrain_progress_label.setWordWrap(True)
+        self._terrain_progress_bar = QProgressBar()
+        self._terrain_progress_bar.setRange(0, 100)
+        self._terrain_progress_bar.setValue(0)
+        progress_layout.addWidget(self._terrain_progress_label)
+        progress_layout.addWidget(self._terrain_progress_bar)
+        self._terrain_progress_dialog.resize(430, 110)
+        self._terrain_progress_dialog.show()
+        task = _TerrainPreloadTask(self.session, self.app_settings.discovered_game_mpqs())
+        task.signals.progress.connect(self._on_terrain_open_progress)
+        task.signals.finished.connect(self._on_terrain_open_prepared)
+        self._terrain_open_task = task
+        self._terrain_preload_pool.start(task)
+
+    def _on_terrain_open_progress(self, session, message, value):
+        if session is not self.session or self._terrain_progress_dialog is None:
+            return
+        self._terrain_progress_label.setText(message)
+        self._terrain_progress_bar.setValue(value)
+
+    def _on_terrain_open_prepared(self, session, result):
+        self._terrain_open_task = None
+        if self._terrain_progress_dialog is not None:
+            self._terrain_progress_dialog.close()
+            self._terrain_progress_dialog.deleteLater()
+            self._terrain_progress_dialog = None
+            self._terrain_progress_label = None
+            self._terrain_progress_bar = None
+        if session is not self.session:
+            return
+        if isinstance(result, Exception):
+            QMessageBox.critical(self, tr("Ландшафт"),
+                                 tr("Не удалось подготовить ландшафт карты:\n{error}", error=result))
+            return
+        session._terrain_preloaded = result
+        self._show_terrain_editor()
+
+    def _show_terrain_editor(self):
+        if self.session is None or self.db is None:
+            return
         try:
             from ui.terrain_editor import TerrainEditorDialog
             dialog = TerrainEditorDialog(
@@ -3480,6 +3833,30 @@ class MainWindow(QMainWindow):
 
         dialog.changesApplied.connect(applied)
         self._show_tool("terrain", dialog)
+
+    def _start_terrain_preload(self, session):
+        self._terrain_preload_session = session
+        self.status.showMessage("Подготовка ландшафта в фоне…")
+        archives = self.app_settings.discovered_game_mpqs()
+        if not archives:
+            fallback = Path(r"D:\Games\Warcraft III")
+            archives = [str(fallback / name) for name in
+                        ("war3xlocal.mpq", "war3local.mpq", "war3patch.mpq",
+                         "war3x.mpq", "war3.mpq")
+                        if (fallback / name).is_file()]
+        task = _TerrainPreloadTask(session, archives)
+        task.signals.finished.connect(self._on_terrain_preloaded)
+        self._terrain_preload_pool.start(task)
+
+    def _on_terrain_preloaded(self, session, result):
+        if session is not self.session:
+            return
+        self._terrain_preload_session = None
+        if isinstance(result, Exception):
+            self.status.showMessage(f"Не удалось предзагрузить ландшафт: {result}", 7000)
+            return
+        session._terrain_preloaded = result
+        self.status.showMessage("Ландшафт подготовлен в фоне", 5000)
 
     def _open_map_info(self):
         if self.db is None or self._raise_tool("map-info"):

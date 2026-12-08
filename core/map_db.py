@@ -432,7 +432,10 @@ class MapSession:
         also_add |= {p.name for p in written}
         scripts = [name for name in ("war3map.wtg", "war3map.wct", "war3map.j")
                    if (self.extracted_dir / name).is_file()]
-        edited = set(scripts) | self._terrain_changes
+        # Verify every file that this save intends to update, including the
+        # object files rebuilt from SQLite (w3u/w3t/...). This catches a
+        # partial MPQ batch before the test map is launched.
+        edited = set(scripts) | self._terrain_changes | {p.name for p in written}
         also_add.update(edited)
         self.log(f"  repack (also_add: {sorted(also_add)})")
         repack(self.map_path, self.extracted_dir, target,

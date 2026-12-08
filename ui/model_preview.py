@@ -21,7 +21,8 @@ from utils.i18n import tr
 
 MODEL_EXTS = (".mdx", ".mdl")
 TEXTURE_EXTS = (".blp", ".dds", ".tga", ".png", ".jpg", ".jpeg", ".bmp")
-ARCHIVE_PRIORITY = {"war3xlocal.mpq": 0, "war3patch.mpq": 1, "war3x.mpq": 2, "war3.mpq": 3}
+ARCHIVE_PRIORITY = {"war3xlocal.mpq": 0, "war3local.mpq": 1,
+                    "war3patch.mpq": 2, "war3x.mpq": 3, "war3.mpq": 4}
 MAX_ASSET_BYTES = 32 * 1024 * 1024
 _LOG = logging.getLogger(__name__)
 
@@ -52,8 +53,29 @@ def _internal_path(value: str) -> PurePosixPath | None:
 
 def _under(root: Path, name: PurePosixPath) -> Path | None:
     try:
-        path = root.joinpath(*name.parts).resolve()
-        if path.is_relative_to(root.resolve()) and path.is_file():
+        root = root.resolve()
+        path = root.joinpath(*name.parts)
+        # Warcraft paths are case-insensitive, while the editor often reads
+        # extracted MPQs on case-sensitive filesystems. Resolve each component
+        # with a case-folded fallback so map textures still match their MDX.
+        if not path.is_file():
+            current = root
+            for part in name.parts:
+                exact = current / part
+                if exact.exists():
+                    current = exact
+                    continue
+                try:
+                    match = next((entry for entry in current.iterdir()
+                                  if entry.name.casefold() == part.casefold()), None)
+                except OSError:
+                    match = None
+                if match is None:
+                    return None
+                current = match
+            path = current
+        path = path.resolve()
+        if path.is_relative_to(root) and path.is_file():
             return path
     except (OSError, ValueError):
         pass
@@ -86,6 +108,40 @@ class _Assets:
         ]
         self.archives = sorted(map(Path, game_archives),
                                key=lambda p: ARCHIVE_PRIORITY.get(p.name.lower(), 4))
+        self._map_texture_index = None
+
+    def _find_imported_texture(self, name: PurePosixPath) -> Path | None:
+        if self.map_root is None:
+            return None
+        imported = self.map_root / "war3mapImported"
+        for candidate in (imported / Path(*name.parts), imported / name.name):
+            found = _under(self.map_root, PurePosixPath(
+                candidate.relative_to(self.map_root).as_posix()))
+            if found:
+                return found
+        # Object data and custom models commonly refer to an imported bitmap
+        # by basename only. Build this index once, and prefer the conventional
+        # import directory to avoid selecting an unrelated same-named texture.
+        if self._map_texture_index is None:
+            index = {}
+            try:
+                for path in self.map_root.rglob("*"):
+                    if path.is_file() and path.suffix.lower() in TEXTURE_EXTS:
+                        index.setdefault(path.name.casefold(), []).append(path)
+            except OSError:
+                pass
+            self._map_texture_index = index
+        matches = self._map_texture_index.get(name.name.casefold(), [])
+        if not matches:
+            return None
+        matches.sort(key=lambda path: (
+            "war3mapimported" not in {part.casefold() for part in path.relative_to(self.map_root).parts},
+            len(path.parts), path.as_posix().casefold()))
+        try:
+            result = matches[0].resolve()
+            return result if result.is_relative_to(self.map_root.resolve()) else None
+        except (OSError, ValueError):
+            return None
 
     def _extract(self, name: PurePosixPath, archives, stop: Event):
         internal = str(name).replace("/", "\\")
@@ -112,10 +168,14 @@ class _Assets:
                 except Exception:
                     # Some MPQ compression or encryption still requires the installed extractor.
                     pass
+            # Asset previews run once per model/texture. Do not fall back to
+            # MPQ.extract here: on Linux that starts MPQEditor through Wine for
+            # every missing asset and repeatedly flashes the emulated desktop.
+            # The native reader is the only permitted fallback in this path.
             with tempfile.TemporaryDirectory(prefix="wc3_preview_") as tmp:
                 try:
                     with MPQ(archive) as mpq:
-                        path = mpq.extract(internal, Path(tmp), verbose=False)
+                        path = mpq._extract_via_mpyq(internal, Path(tmp), verbose=False)
                     if path:
                         return _read(path), archive
                 except (OSError, RuntimeError):
@@ -172,6 +232,9 @@ class _Assets:
                 path = _under(directory, relative)
                 if path:
                     return _read(path)
+            imported = self._find_imported_texture(texture)
+            if imported:
+                return _read(imported)
             names = [texture]
             if archive and isinstance(root, PurePosixPath):
                 names.append(root / texture)

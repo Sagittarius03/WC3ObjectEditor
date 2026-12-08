@@ -1,7 +1,9 @@
 # settings.py
 """Настройки программы (QSettings) + диалог настроек."""
 from utils.i18n import tr
+import os
 import shutil
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
@@ -35,6 +37,9 @@ class AppSettings:
 
     def autosave_enabled(self) -> bool:
         return self.get("autosave_enabled", False, type_=bool)
+
+    def terrain_preload_enabled(self) -> bool:
+        return self.get("terrain_preload_enabled", True, type_=bool)
 
     def autosave_interval_minutes(self) -> int:
         return max(1, self.get("autosave_interval_minutes", 5, type_=int))
@@ -121,7 +126,8 @@ class AppSettings:
         if not base:
             return []
         root = Path(base)
-        names = {"war3.mpq", "war3x.mpq", "war3patch.mpq", "war3xlocal.mpq"}
+        names = {"war3.mpq", "war3x.mpq", "war3patch.mpq",
+                 "war3xlocal.mpq", "war3local.mpq"}
         found: list[str] = []
         for name in sorted(names):
             for candidate in (root / name, root / name.lower()):
@@ -130,7 +136,8 @@ class AppSettings:
         if not found:
             for candidate in sorted(root.rglob("*.mpq")):
                 lower = candidate.name.lower()
-                if lower in {"war3.mpq", "war3x.mpq", "war3patch.mpq", "war3xlocal.mpq"}:
+                if lower in {"war3.mpq", "war3x.mpq", "war3patch.mpq",
+                             "war3xlocal.mpq", "war3local.mpq"}:
                     found.append(str(candidate.resolve()))
         return found
 
@@ -143,13 +150,32 @@ class AppSettings:
             if path.name.lower() in {"warcraft iii.exe", "frozen throne.exe"} and classic.is_file():
                 return str(classic)
             return configured
-        root = Path(install or r"D:\Games\Warcraft III")
-        for rel in ("war3.exe", "x86_64/Warcraft III.exe",
-                    "_retail_/x86_64/Warcraft III.exe", "Warcraft III.exe"):
-            candidate = root / rel
-            if candidate.is_file():
-                return str(candidate)
+        roots = [Path(install)] if install else []
+        if not roots and sys.platform.startswith("linux"):
+            prefix = Path(os.environ.get("WINEPREFIX", str(Path.home() / ".wine")))
+            roots.extend((
+                prefix / "drive_c" / "Program Files (x86)" / "Warcraft III",
+                prefix / "drive_c" / "Program Files" / "Warcraft III",
+            ))
+        if not roots and not sys.platform.startswith("linux"):
+            roots.append(Path(r"D:\Games\Warcraft III"))
+        for root in roots:
+            for rel in ("war3.exe", "x86_64/Warcraft III.exe",
+                        "_retail_/x86_64/Warcraft III.exe", "Warcraft III.exe"):
+                candidate = root / rel
+                if candidate.is_file():
+                    return str(candidate)
         return ""
+
+    def wine_executable(self) -> str:
+        configured = (self.get("wine_executable", "", type_=str) or "").strip()
+        if configured:
+            if Path(configured).is_file():
+                return configured
+            located = shutil.which(configured)
+            if located:
+                return located
+        return shutil.which("wine") or shutil.which("wine64") or ""
 
     def mpq_status_text(self) -> str:
         found = self.discovered_game_mpqs()
@@ -181,6 +207,10 @@ class SettingsDialog(QDialog):
         self.wc3_exe_edit.setPlaceholderText(tr("Автоопределение в папке WC3 или путь к exe"))
         self.wc3_exe_btn = QPushButton(tr("Выбрать..."))
         self.wc3_exe_btn.clicked.connect(lambda: self._pick_file(self.wc3_exe_edit, "Warcraft III.exe"))
+        self.wine_edit = QLineEdit(settings.wine_executable())
+        self.wine_edit.setPlaceholderText(tr("Автоопределение wine или путь к wine"))
+        self.wine_btn = QPushButton(tr("Выбрать..."))
+        self.wine_btn.clicked.connect(lambda: self._pick_file(self.wine_edit, "Wine"))
 
         self.confirm_check = QCheckBox(
             tr("Спрашивать при открытии карты, если уже есть рабочая копия"))
@@ -188,6 +218,10 @@ class SettingsDialog(QDialog):
 
         self.autosave_check = QCheckBox(tr("Автоматически сохранять изменённую карту"))
         self.autosave_check.setChecked(settings.autosave_enabled())
+
+        self.terrain_preload_check = QCheckBox(
+            tr("Предзагружать ландшафт карты в фоне при открытии карты"))
+        self.terrain_preload_check.setChecked(settings.terrain_preload_enabled())
         self.autosave_interval = QSpinBox()
         self.autosave_interval.setRange(1, 240)
         self.autosave_interval.setSuffix(tr(" мин"))
@@ -215,8 +249,11 @@ class SettingsDialog(QDialog):
         form.addRow(tr("Папка WC3:"), row)
         exe_row = QHBoxLayout(); exe_row.addWidget(self.wc3_exe_edit, 1); exe_row.addWidget(self.wc3_exe_btn)
         form.addRow(tr("Исполняемый файл WC3:"), exe_row)
+        wine_row = QHBoxLayout(); wine_row.addWidget(self.wine_edit, 1); wine_row.addWidget(self.wine_btn)
+        form.addRow(tr("Wine (Linux):"), wine_row)
         form.addRow("", self.confirm_check)
         form.addRow("", self.autosave_check)
+        form.addRow("", self.terrain_preload_check)
         form.addRow(tr("Интервал автосохранения:"), self.autosave_interval)
         for language, title in (("jass", "JassHelper"), ("cjass", "cJass compiler")):
             edit = QLineEdit(settings.trigger_compiler_path(language))
@@ -362,8 +399,10 @@ class SettingsDialog(QDialog):
         self.settings.set("ui_language", self.language_combo.currentData())
         self.settings.set("wc3_install_path", self.wc3_path_edit.text().strip())
         self.settings.set("wc3_executable", self.wc3_exe_edit.text().strip())
+        self.settings.set("wine_executable", self.wine_edit.text().strip())
         self.settings.set("confirm_workdir_reuse", self.confirm_check.isChecked())
         self.settings.set("autosave_enabled", self.autosave_check.isChecked())
+        self.settings.set("terrain_preload_enabled", self.terrain_preload_check.isChecked())
         self.settings.set("autosave_interval_minutes", self.autosave_interval.value())
         for language, edit in self.compiler_edits.items():
             self.settings.set(f"trigger_compiler_{language}", edit.text().strip())

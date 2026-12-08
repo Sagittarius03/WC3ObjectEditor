@@ -14,6 +14,10 @@ FILES = ("war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapUnits.doo")
 RUNTIME_MARK = "EvialTerrainPlacements"
 RUNTIME_CALL = f"call {RUNTIME_MARK}()"
 RUNTIME_ID = re.compile(r"(?m)^// EvialPlacement (\d+) (unit|item)$")
+RUNTIME_ORIGIN = re.compile(
+    r"(?m)^// EvialRuntimeOrigin (\d+) ([A-Za-z0-9_]{4}) "
+    r"(-?[0-9.eE+]+) (-?[0-9.eE+]+) (-?[0-9.eE+]+) "
+    r"(-?[0-9.eE+]+) (-?[0-9.eE+]+) (-?\d+)$")
 
 
 class _Reader:
@@ -168,6 +172,18 @@ class Placement:
         return math.degrees(struct.unpack_from("<f", self.raw, 20)[0])
 
     @property
+    def z(self):
+        return struct.unpack_from("<f", self.raw, 16)[0]
+
+    @property
+    def variation(self):
+        return struct.unpack_from("<i", self.raw, 4)[0]
+
+    @variation.setter
+    def variation(self, value):
+        struct.pack_into("<i", self.raw, 4, int(value))
+
+    @property
     def scale(self):
         return struct.unpack_from("<f", self.raw, 24)[0]
 
@@ -267,8 +283,13 @@ def read_tile_catalog(raw):
     return result
 
 
-def update_placement_scripts(script, wct, entries, managed):
-    """Maintain only this editor's simple placed units/items, preserving existing generated JASS."""
+def update_placement_scripts(script, wct, entries, managed, runtime_updates=()):
+    """Update editor placements and synchronize changed map-created units."""
+    if not managed and not runtime_updates:
+        original_text = decode(script)
+        if (RUNTIME_MARK not in original_text and RUNTIME_CALL not in original_text
+                and b"EvialTerrainPlacements" not in (wct or b"")):
+            return script, wct
     text = decode(script).replace("\r\n", "\n")
     match = next((m for m in FUNCTION.finditer(text) if m[1] == "main"), None)
     if not match:
@@ -280,6 +301,66 @@ def update_placement_scripts(script, wct, entries, managed):
     if manually_generated:
         text = TERRAIN_CALL.sub("", text)
     lines = []
+    runtime_lines = []
+    if runtime_updates:
+        # The game builds original placements from its generated JASS, so
+        # changing war3mapUnits.doo alone does not reliably update live units.
+        # Match each changed original placement to the closest still-unmatched
+        # unit of the same type at its original location, then apply the saved
+        # properties after normal map initialization has completed.
+        runtime_lines.extend((
+            "set candidates = CreateGroup()",
+            "set scan = CreateGroup()",
+            "call GroupEnumUnitsInRect(candidates, GetWorldBounds(), null)",
+        ))
+        for before, after in runtime_updates:
+            x, y = before.xy
+            runtime_lines.append(
+                f"// EvialRuntimeOrigin {before.id} {before.rawcode} "
+                f"{x:.6f} {y:.6f} {before.z:.6f} {before.angle:.6f} "
+                f"{before.scale:.6f} {before.owner}")
+            runtime_lines.extend((
+                "call GroupClear(scan)",
+                "call GroupAddGroup(candidates, scan)",
+                "set best = null",
+                "set bestDistance = 999999999.",
+                "loop",
+                "set candidate = FirstOfGroup(scan)",
+                "exitwhen candidate == null",
+                "call GroupRemoveUnit(scan, candidate)",
+                f"if GetUnitTypeId(candidate) == '{before.rawcode}' then",
+                f"set dx = GetUnitX(candidate) - ({x:.4f})",
+                f"set dy = GetUnitY(candidate) - ({y:.4f})",
+                "set distance = dx*dx + dy*dy",
+                "if distance < bestDistance then",
+                "set bestDistance = distance",
+                "set best = candidate",
+                "endif",
+                "endif",
+                "endloop",
+                "if best != null and bestDistance <= 4096. then",
+                "call GroupRemoveUnit(candidates, best)",
+            ))
+            new_x, new_y = after.xy
+            old_x, old_y = before.xy
+            if (new_x, new_y) != (old_x, old_y):
+                runtime_lines.extend((
+                    f"call SetUnitX(best, {new_x:.4f})",
+                    f"call SetUnitY(best, {new_y:.4f})",
+                ))
+            if after.z != before.z:
+                runtime_lines.append(f"call SetUnitFlyHeight(best, {after.z:.4f}, 0.)")
+            if after.angle != before.angle:
+                runtime_lines.append(f"call SetUnitFacing(best, {after.angle % 360:.4f})")
+            if after.scale != before.scale:
+                runtime_lines.append(
+                    f"call SetUnitScale(best, {after.scale:.4f}, {after.scale:.4f}, {after.scale:.4f})")
+            if after.owner != before.owner:
+                runtime_lines.append(
+                    f"call SetUnitOwner(best, Player({after.owner}), true)")
+            runtime_lines.append("endif")
+        runtime_lines.extend(("call DestroyGroup(scan)", "call DestroyGroup(candidates)"))
+
     by_id = {entry.id: entry for entry in entries}
     for idx, kind in sorted(managed.items()):
         entry = by_id.get(idx)
@@ -293,18 +374,51 @@ def update_placement_scripts(script, wct, entries, managed):
             lines.append(f"set placed = CreateUnit(Player({entry.owner}), '{entry.rawcode}', {x:.4f}, {y:.4f}, {entry.angle % 360:.4f})")
             if entry.scale != 1:
                 lines.append(f"call SetUnitScale(placed, {entry.scale:.4f}, {entry.scale:.4f}, {entry.scale:.4f})")
-    body = "local unit placed = null\n" + "\n".join(lines) + "\nset placed = null"
+    locals_ = ["local unit placed = null"]
+    if runtime_updates:
+        locals_.extend(("local group candidates = null",
+                        "local group scan = null",
+                        "local unit candidate = null", "local unit best = null",
+                        "local real dx = 0.", "local real dy = 0.",
+                        "local real distance = 0.", "local real bestDistance = 0."))
+    body = "\n".join(locals_) + "\n" + "\n".join(runtime_lines + lines) + "\nset placed = null"
     generated = f"function {RUNTIME_MARK} takes nothing returns nothing\n{body}\nendfunction"
+    run_inline = None
+    if (lines or runtime_lines) and wct is None:
+        run_inline = (
+            "function EvialRunTerrainPlacements takes nothing returns nothing\n"
+            "call DestroyTimer(GetExpiredTimer())\n"
+            f"call {RUNTIME_MARK}()\n"
+            "endfunction")
     if compiled_placement:
         # Keep JassHelper's initializer and timer chain around the updated function.
-        text = text[:compiled_placement.start()] + "\n" + generated + text[compiled_placement.end():]
-    elif lines:
+        replacement = "\n" + generated
+        if run_inline:
+            replacement += "\n" + run_inline
+        text = text[:compiled_placement.start()] + replacement + text[compiled_placement.end():]
+        if runtime_updates and wct is None:
+            main = next((m for m in FUNCTION.finditer(text) if m[1] == "main"), None)
+            if main:
+                updated_main = main[0].replace(
+                    RUNTIME_CALL,
+                    # Run after GUI and custom trigger initialization. Some maps
+                    # create/transfer their placed units in delayed init triggers.
+                    "call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)",
+                    1)
+                text = text[:main.start()] + updated_main + text[main.end():]
+    elif lines or runtime_lines:
         match = next(m for m in FUNCTION.finditer(text) if m[1] == "main")
         end = re.search(r"(?m)^[ \t]*endfunction\b", match[0])
         p = match.start() + end.start()
-        text = text[:p] + RUNTIME_CALL + "\n" + text[p:]
+        call = ("call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)"
+                if runtime_updates and wct is None else RUNTIME_CALL)
+        text = text[:p] + call + "\n" + text[p:]
         p = re.search(r"(?m)^[ \t]*function\s+main\b", text).start()
-        text = text[:p] + "// BEGIN EvialTerrainPlacements\n" + generated + "\n// END EvialTerrainPlacements\n" + text[p:]
+        section = "// BEGIN EvialTerrainPlacements\n" + generated
+        if run_inline:
+            section += "\n" + run_inline
+        section += "\n// END EvialTerrainPlacements\n"
+        text = text[:p] + section + text[p:]
     if wct is None:
         return text.encode("utf-8"), None
     version, comment, header, bodies = read_wct(wct)
@@ -312,13 +426,13 @@ def update_placement_scripts(script, wct, entries, managed):
         raise ValueError("Исходники размещения требуют WCT версии 1.")
     # Preserve original bytes, including legacy encoding, outside our own marked section.
     header = re.sub(rb"(?ms)^// BEGIN EvialTerrainPlacements\r?\n.*?^// END EvialTerrainPlacements\r?\n?", b"", header.removesuffix(b"\0"))
-    if lines or compiled_placement:
+    if lines or runtime_lines or compiled_placement:
         fragment = ("// BEGIN EvialTerrainPlacements\n"
                     "library EvialTerrainPlacementsSource initializer EvialScheduleTerrainPlacements\n"
                     + generated + "\nfunction EvialRunTerrainPlacements takes nothing returns nothing\n"
                     "call DestroyTimer(GetExpiredTimer())\ncall EvialTerrainPlacements()\nendfunction\n"
                     "function EvialScheduleTerrainPlacements takes nothing returns nothing\n"
-                    "call TimerStart(CreateTimer(), 0., false, function EvialRunTerrainPlacements)\n"
+                    "call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)\n"
                     "endfunction\nendlibrary\n// END EvialTerrainPlacements\n")
         header = header + (b"\n" if header and not header.endswith(b"\n") else b"") + fragment.encode()
     header = header + b"\0" if header else b""
