@@ -25,6 +25,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SPEC = HERE / "WC3ObjectEditor.spec"
 OUT_DIR = HERE / "dist" / "WC3ObjectEditor"
+OPTIMIZER_DIR = HERE / "tools" / "Wc3MapOptimizer"
+OPTIMIZER_FILES = ("VXJWTSOPT.exe", "SFmpq.dll", "Optimizer-README.html", "README.txt")
 
 
 def find_mpq_editor() -> Path | None:
@@ -120,6 +122,11 @@ def check_deps() -> list[str]:
             "(рядом с map_editor.py). Без него Save/Open карты не работает."
         )
 
+    missing_optimizer = [name for name in OPTIMIZER_FILES
+                         if not (OPTIMIZER_DIR / name).is_file()]
+    if missing_optimizer:
+        tips.append("Не найден набор оптимизатора: " + ", ".join(missing_optimizer))
+
     optional = [
         ("mpyq", "чтение MPQ (быстрее, чем через MPQEditor.exe)"),
         ("py7zr", "поддержка .7z в MDX-экстракторе"),
@@ -207,6 +214,12 @@ def main() -> int:
             if r.strip().lower() not in ("y", "yes", "д", "да"):
                 return 2
 
+    if not a.no_mpq and find_mpq_editor() is None:
+        print("\n[!] MPQEditor.exe обязателен для рабочего пакета. "
+              "Положите его рядом с map_editor.py или используйте --no-mpq "
+              "только для сборки без поддержки MPQ.")
+        return 2
+
     if a.clean:
         for p in (HERE / "build", OUT_DIR.parent):
             if p.exists():
@@ -231,8 +244,20 @@ def main() -> int:
                 print(f"\n  → скопирован {mpq.name} → {dst}")
             except OSError as e:
                 print(f"\n  [!] не удалось скопировать MPQEditor: {e}")
+                return 2
         else:
             print("\n  [!] MPQEditor.exe не найден — Save/Open не будет работать.")
+
+    missing_optimizer = [name for name in OPTIMIZER_FILES
+                         if not (OPTIMIZER_DIR / name).is_file()]
+    if missing_optimizer:
+        print("\n[!] Набор VXJWTSOPT не найден: " + ", ".join(missing_optimizer))
+        return 2
+    optimizer_dst = OUT_DIR / "tools" / "Wc3MapOptimizer"
+    optimizer_dst.mkdir(parents=True, exist_ok=True)
+    for name in OPTIMIZER_FILES:
+        shutil.copy2(OPTIMIZER_DIR / name, optimizer_dst / name)
+    print(f"\n  → включён оптимизатор VXJWTSOPT в {optimizer_dst}")
 
     _post_check_bundle()
 

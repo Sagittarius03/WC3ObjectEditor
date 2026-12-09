@@ -49,6 +49,7 @@ import argparse
 import bz2
 from contextlib import contextmanager
 import fnmatch
+import logging
 import os
 import re
 import shutil
@@ -59,6 +60,8 @@ import tempfile
 import zlib
 from pathlib import Path, PurePosixPath
 from typing import Iterable
+
+logger = logging.getLogger(__name__)
 
 try:
     import mpyq as _mpyq_module
@@ -331,6 +334,7 @@ class MPQ:
         prepared = [self._convert(a) for a in args]
         cmd = (["wine", str(self.editor)] if self.wine
                else [str(self.editor)]) + prepared
+        logger.debug("MPQ command: %r", cmd)
         t = timeout if timeout is not None else self.timeout
         try:
             r = subprocess.run(
@@ -338,9 +342,14 @@ class MPQ:
                 encoding="utf-8", errors="replace", timeout=t,
             )
         except subprocess.TimeoutExpired:
+            logger.exception("MPQ command timed out: %r", cmd)
             return -1, "", f"Таймаут {t} сек"
         except OSError as e:
+            logger.exception("Could not start MPQ command: %r", cmd)
             return -1, "", f"Не удалось запустить: {e}"
+        logger.debug("MPQ result rc=%s stdout=%r stderr=%r",
+                     r.returncode, (r.stdout or "")[:16000],
+                     _clean_stderr(r.stderr or "")[:16000])
         return (r.returncode, r.stdout or "",
                 _clean_stderr(r.stderr or ""))
 

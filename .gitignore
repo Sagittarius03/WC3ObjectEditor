@@ -5,5 +5,7 @@ __pycache__/
 /dist/
 /.ruff_cache/
 *.exe
+!tools/Wc3MapOptimizer/VXJWTSOPT.exe
+!/MPQEditor.exe
 /migration_stage/
 /wc3_metadata.db.pre-*

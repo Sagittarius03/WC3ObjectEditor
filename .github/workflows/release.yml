@@ -23,6 +23,19 @@ jobs:
         run: uv python install 3.12
       - name: Install dependencies
         run: uv sync --extra build
+      - name: Verify MPQEditor dependency
+        run: |
+          if (!(Test-Path -LiteralPath MPQEditor.exe)) {
+            throw "MPQEditor.exe is required for a usable Windows build."
+          }
+      - name: Verify map optimizer dependency
+        shell: pwsh
+        run: |
+          foreach ($file in @("VXJWTSOPT.exe", "SFmpq.dll", "Optimizer-README.html", "README.txt")) {
+            if (!(Test-Path -LiteralPath "tools/Wc3MapOptimizer/$file")) {
+              throw "Missing optimizer dependency: $file"
+            }
+          }
       - name: Set release version
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -30,14 +43,18 @@ jobs:
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           Set-Content -Path utils/version.py -Value "VERSION = `"$version`""
       - name: Build application
-        run: uv run python -X utf8 build.py --clean --no-mpq
+        run: uv run python -X utf8 build.py --clean
       - name: Package ZIP
-        run: Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
+        run: |
+          Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
+          Compress-Archive -Path tools/Wc3MapOptimizer/* -DestinationPath VXJWTSOPT-windows-x64.zip
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: WC3ObjectEditor-windows-x64
-          path: WC3ObjectEditor-windows-x64.zip
+          path: |
+            WC3ObjectEditor-windows-x64.zip
+            VXJWTSOPT-windows-x64.zip
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -56,4 +73,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: release-files/WC3ObjectEditor-windows-x64.zip
+          files: |
+            release-files/WC3ObjectEditor-windows-x64.zip
+            release-files/VXJWTSOPT-windows-x64.zip
