@@ -33,9 +33,11 @@ class MapReleaseDialog(QDialog):
         self.optimize_scripts.setToolTip(tr(
             "Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, "
             "используемые в скриптах. Имена функций не меняются."))
-        self.optimize_other_scripts = QCheckBox(tr("Оптимизировать AI-скрипты (.ai)"))
+        self.optimize_other_scripts = QCheckBox(
+            tr("Оптимизировать дополнительные скрипты (.ai, .pld)"))
         self.optimize_other_scripts.setToolTip(tr(
-            "Сокращает пробелы и комментарии в текстовых AI-скриптах, не изменяя код триггеров."))
+            "Сокращает пробелы и комментарии в AI-скриптах и скриптах предзагрузки. "
+            "Состав и порядок JASS-токенов сохраняются."))
         self.compress_names = QCheckBox(tr("Сжимать имена JASS-функций и переменных"))
         self.compress_names.setToolTip(tr(
             "Переименовывает только статически объявленные функции, глобальные переменные, "

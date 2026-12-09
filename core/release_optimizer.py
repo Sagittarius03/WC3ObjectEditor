@@ -464,18 +464,25 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     script_paths = sorted((path for path in root.rglob("*")
                            if path.is_file() and path.suffix.casefold() == ".j"),
                           key=lambda item: item.as_posix().casefold())
+    reference_paths = sorted((path for path in root.rglob("*")
+                              if path.is_file()
+                              and path.suffix.casefold() in {".ai", ".pld"}),
+                             key=lambda item: item.as_posix().casefold())
     if not script_paths:
         return set(), {}, "карта не содержит JASS-файлов"
     sources = [path.read_bytes() for path in script_paths]
-    if any(b"\0" in source for source in sources):
+    reference_sources = [path.read_bytes() for path in reference_paths]
+    if any(b"\0" in source for source in sources + reference_sources):
         return set(), {}, "в JASS-файле найден двоичный нулевой байт"
     token_sets = [_lex_jass(source) for source in sources]
-    if any(token.kind == "directive" for tokens in token_sets for token in tokens):
+    reference_token_sets = [_lex_jass(source) for source in reference_sources]
+    if any(token.kind == "directive"
+           for tokens in token_sets + reference_token_sets for token in tokens):
         return set(), {}, "обнаружена директива //!; имена оставлены без изменений"
 
     all_identifiers = {
         token.value.lower()
-        for tokens in token_sets for token in tokens
+        for tokens in token_sets + reference_token_sets for token in tokens
         if token.kind == "identifier"
     }
     occupied = all_identifiers | _JASS_RESERVED
@@ -516,6 +523,21 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
                                       {name: indexes for name, indexes in by_name.items()
                                        if len(indexes) == 1}))
 
+    # AI and preload scripts can call map functions by name or reference map
+    # globals. Keep those externally visible names intact; their grammar and
+    # scoping rules are not the same as war3map.j.
+    external_identifiers: set[bytes] = set()
+    for tokens in reference_token_sets:
+        for token in tokens:
+            if token.kind == "identifier":
+                name = token.value.lower()
+                if name in function_occurrences or name in global_occurrences:
+                    external_identifiers.add(name)
+                has_execute_func |= name == b"executefunc"
+                has_variable_event |= name == b"triggerregistervariableevent"
+            elif token.kind in {"string", "rawcode"}:
+                string_values.append(token.value[1:-1].lower())
+
     function_names = {name for name, occurrences in function_occurrences.items()
                       if len(occurrences) == 1}
     global_names = {name for name, occurrences in global_occurrences.items()
@@ -525,6 +547,8 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     global_names -= collisions
     function_names -= local_names_all | type_names_all
     global_names -= local_names_all | type_names_all
+    function_names -= external_identifiers
+    global_names -= external_identifiers
 
     if has_execute_func:
         function_names.clear()
@@ -835,7 +859,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
             continue
         suffix = path.suffix.casefold()
         is_main_script = suffix == ".j"
-        is_other_script = optimize_other_scripts and suffix == ".ai"
+        is_other_script = optimize_other_scripts and suffix in {".ai", ".pld"}
         if (is_main_script and (optimize_scripts or protect_scripts_and_names)
                 or is_other_script):
             original = path.read_bytes()
