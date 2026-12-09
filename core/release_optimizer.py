@@ -25,6 +25,10 @@ _JOINING_OPERATORS = {
     b"++", b"--", b"//", b"/*", b"*/", b"==", b"!=", b"<=", b">=",
     b"&&", b"||", b"+=", b"-=", b"*=", b"/=", b"->",
 }
+_JASS_IDENTIFIER_BYTE = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+_JASS_MULTI_OPERATORS = (b"==", b"!=", b"<=", b">=", b"&&", b"||", b"++", b"--")
+_JASS_NUMBER = re.compile(
+    rb"(?:0[xX][0-9a-fA-F]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
 _NAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _REFERENCE_BOUNDARY = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")
 _REFERENCE_SCAN_SUFFIXES = {
@@ -148,7 +152,8 @@ def minify_jass(source: bytes) -> bytes:
                     or pair in _JOINING_OPERATORS):
                 output.append(0x20)
         pending_space = False
-        if char == 0x22:  # JASS string literal
+        if char in (0x22, 0x27):  # JASS strings and rawcodes
+            quote = char
             output.append(char)
             i += 1
             while i < len(source):
@@ -158,12 +163,74 @@ def minify_jass(source: bytes) -> bytes:
                 if current == 0x5C and i < len(source):
                     output.append(source[i])
                     i += 1
-                elif current == 0x22:
+                elif current == quote:
                     break
             continue
         output.append(char)
         i += 1
-    return bytes(output).strip()
+    compact = bytes(output).strip()
+    if _jass_token_signature(source) != _jass_token_signature(compact):
+        raise ValueError("Минификация изменила последовательность токенов скрипта.")
+    return compact
+
+
+def _jass_token_signature(source: bytes) -> tuple[bytes, ...]:
+    """Tokenize JASS-like source for a lexical-preservation postcondition.
+
+    Comments and insignificant whitespace are ignored. Strings, rawcodes,
+    numeric literals, identifiers, preprocessor directives and operators stay
+    distinct so that accidental token joins are detected before release.
+    """
+    result: list[bytes] = []
+    cursor = 0
+    while cursor < len(source):
+        char = source[cursor]
+        if char in (0x20, 0x09, 0x0A, 0x0D):
+            cursor += 1
+            continue
+        if source[cursor:cursor + 2] == b"//":
+            end = source.find(b"\n", cursor)
+            end = len(source) if end < 0 else end
+            comment = source[cursor:end].rstrip(b"\r")
+            if comment.startswith(b"//!"):
+                result.append(comment)
+            cursor = end + (end < len(source))
+            continue
+        if char in (0x22, 0x27):  # Strings and JASS rawcodes.
+            quote = char
+            end = cursor + 1
+            while end < len(source):
+                current = source[end]
+                if current == 0x5C and end + 1 < len(source):
+                    end += 2
+                    continue
+                end += 1
+                if current == quote:
+                    break
+            result.append(source[cursor:end])
+            cursor = end
+            continue
+        number = _JASS_NUMBER.match(source, cursor)
+        if number:
+            result.append(number.group())
+            cursor = number.end()
+            continue
+        if char in _JASS_IDENTIFIER_BYTE and not 0x30 <= char <= 0x39:
+            end = cursor + 1
+            while end < len(source) and source[end] in _JASS_IDENTIFIER_BYTE:
+                end += 1
+            result.append(source[cursor:end])
+            cursor = end
+            continue
+        operator = next((candidate for candidate in _JASS_MULTI_OPERATORS
+                         if source.startswith(candidate, cursor)), None)
+        if operator:
+            result.append(operator)
+            cursor += len(operator)
+            continue
+        result.append(source[cursor:cursor + 1])
+        cursor += 1
+    return tuple(result)
 
 
 def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
