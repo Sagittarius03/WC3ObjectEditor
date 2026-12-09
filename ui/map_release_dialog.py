@@ -47,6 +47,11 @@ class MapReleaseDialog(QDialog):
         self.clean_blp.setToolTip(tr(
             "Удаляет только завершающие нули общего JPEG-заголовка BLP1. "
             "Каждый mip-уровень сверяется декодированием; неподтверждённые файлы пропускаются."))
+        self.remove_editor_suffixes = QCheckBox(
+            tr("Удалить суффиксы редактора из объектов"))
+        self.remove_editor_suffixes.setToolTip(tr(
+            "Удаляет поля EditorSuffix из файлов модификаций объектов. "
+            "Остальные поля проверяются на точное сохранение."))
         self.protect_editor_data = QCheckBox(
             tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
         self.protect_editor_data.setToolTip(tr(
@@ -73,6 +78,7 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(self.optimize_other_scripts)
         optimize_layout.addWidget(self.compress_names)
         optimize_layout.addWidget(self.clean_blp)
+        optimize_layout.addWidget(self.remove_editor_suffixes)
         optimize_layout.addWidget(self.protect_editor_data)
         optimize_layout.addWidget(self.protect_scripts_and_names)
         optimize_layout.addWidget(QLabel(tr(
@@ -215,6 +221,7 @@ class MapReleaseDialog(QDialog):
             "optimize_other_scripts": self.optimize_other_scripts.isChecked(),
             "compress_names": self.compress_names.isChecked(),
             "clean_blp": self.clean_blp.isChecked(),
+            "remove_editor_suffixes": self.remove_editor_suffixes.isChecked(),
             "protect_editor_data": self.protect_editor_data.isChecked(),
             "protect_scripts_and_names": self.protect_scripts_and_names.isChecked(),
             "pack_mix": self.pack_mix.isChecked(),

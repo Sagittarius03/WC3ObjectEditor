@@ -722,6 +722,138 @@ def clean_blp_jpeg_padding(root: Path) -> tuple[set[str], int, int]:
     return changed, bytes_saved, skipped
 
 
+def remove_object_editor_suffixes(root: Path) -> tuple[set[str], int]:
+    """Drop editor-only suffix fields from Warcraft object modification files."""
+    from .map_to_db import WtsResolver, parse_object_file
+    from .object_db import SUFFIX_FIELDS
+
+    extensions = {
+        ".w3u": "unit", ".w3t": "item", ".w3b": "destructable",
+        ".w3d": "doodad", ".w3a": "ability", ".w3h": "buff",
+        ".w3q": "upgrade",
+    }
+    leveled = {".w3d", ".w3a", ".w3q"}
+    changed: set[str] = set()
+    removed_count = 0
+
+    def read_u32(data: bytes, cursor: int) -> tuple[int, int]:
+        if cursor + 4 > len(data):
+            raise ValueError("truncated object data")
+        return struct.unpack_from("<I", data, cursor)[0], cursor + 4
+
+    def rewrite(source: bytes, extension: str, ids: set[bytes]) -> tuple[bytes, int]:
+        cursor = 0
+        out = bytearray(source[:4])
+        if len(source) < 12:
+            raise ValueError("object file header is truncated")
+        cursor = 4
+        original_count, cursor = read_u32(source, cursor)
+        out += struct.pack("<I", original_count)
+        removed = 0
+
+        def process_block(count: int, position: int) -> tuple[bytes, int, int]:
+            block = bytearray()
+            total_removed = 0
+            for _ in range(count):
+                entry_start = position
+                if position + 12 > len(source):
+                    raise ValueError("object entry header is truncated")
+                prefix = source[position:position + 8]
+                position += 8
+                field_count, position = read_u32(source, position)
+                field_bytes = bytearray()
+                kept = 0
+                for _ in range(field_count):
+                    field_start = position
+                    if position + 8 > len(source):
+                        raise ValueError("object field header is truncated")
+                    field_id = source[position:position + 4].lower()
+                    value_type = struct.unpack_from("<I", source, position + 4)[0]
+                    position += 8
+                    if extension in leveled:
+                        if position + 8 > len(source):
+                            raise ValueError("leveled object field is truncated")
+                        position += 8
+                    if value_type == 3:
+                        end = source.find(b"\0", position)
+                        if end < 0:
+                            raise ValueError("object string field is unterminated")
+                        position = end + 1
+                    elif value_type in (0, 1, 2):
+                        if position + 4 > len(source):
+                            raise ValueError("object numeric field is truncated")
+                        position += 4
+                    else:
+                        if position + 4 > len(source):
+                            raise ValueError("unknown object field data is truncated")
+                        position += 4
+                    if position + 4 > len(source):
+                        raise ValueError("object field flags are truncated")
+                    position += 4
+                    if field_id in ids:
+                        total_removed += 1
+                    else:
+                        field_bytes.extend(source[field_start:position])
+                        kept += 1
+                block.extend(prefix)
+                block.extend(struct.pack("<I", kept))
+                block.extend(field_bytes)
+                if position <= entry_start:
+                    raise ValueError("object parser did not advance")
+            return bytes(block), position, total_removed
+
+        block, cursor, count = process_block(original_count, cursor)
+        out.extend(block)
+        custom_count, cursor = read_u32(source, cursor)
+        out.extend(struct.pack("<I", custom_count))
+        block, cursor, count_custom = process_block(custom_count, cursor)
+        out.extend(block)
+        if cursor != len(source):
+            raise ValueError("object file contains trailing bytes")
+        return bytes(out), count + count_custom
+
+    for path in root.rglob("*"):
+        extension = path.suffix.casefold()
+        if not path.is_file() or extension not in extensions:
+            continue
+        kind = extensions[extension]
+        suffix_ids = {field.encode("ascii").lower()
+                      for field in SUFFIX_FIELDS.get(kind, ()) if len(field) == 4}
+        if not suffix_ids:
+            continue
+        source = path.read_bytes()
+        try:
+            result, count = rewrite(source, extension, suffix_ids)
+            if not count:
+                continue
+            resolver = WtsResolver()
+            before = parse_object_file(source, extension[1:], resolver)
+            after = parse_object_file(result, extension[1:], WtsResolver())
+            for block_name in ("original", "custom"):
+                for parsed in (before, after):
+                    for obj in parsed[block_name]:
+                        obj["fields"] = [field for field in obj["fields"]
+                                         if field["field_id"].encode("ascii").lower()
+                                         not in suffix_ids]
+                        for field in obj["fields"]:
+                            field.pop("ord", None)
+            if before["version"] != after["version"] \
+                    or before["original"] != after["original"] \
+                    or before["custom"] != after["custom"]:
+                raise ValueError("non-suffix object data changed during cleanup")
+        except Exception:
+            logger.debug("Skipping editor-suffix cleanup; validation failed: %s",
+                         path, exc_info=True)
+            continue
+        path.write_bytes(result)
+        changed.add(path.relative_to(root).as_posix().replace("/", "\\"))
+        removed_count += count
+
+    logger.info("Object editor suffix cleanup: files=%d fields=%d",
+                len(changed), removed_count)
+    return changed, removed_count
+
+
 def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
     payload = path.read_bytes()
     if len(payload) < 8:
@@ -928,6 +1060,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             optimize_other_scripts: bool = False,
                             compress_names: bool = False,
                             clean_blp: bool = False,
+                            remove_editor_suffixes: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
     """Apply release transformations to an extracted staging directory."""
@@ -940,6 +1073,9 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     if clean_blp:
         blp_changed, _, _ = clean_blp_jpeg_padding(root)
         changed.update(blp_changed)
+    if remove_editor_suffixes:
+        suffix_changed, _ = remove_object_editor_suffixes(root)
+        changed.update(suffix_changed)
     if compress_names:
         renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
         changed.update(renamed_scripts)
