@@ -55,7 +55,7 @@ class MapReleaseDialog(QDialog):
         self.inline_constants = QCheckBox(tr("Встраивать простые JASS-константы"))
         self.inline_constants.setToolTip(tr(
             "Встраивает числовые, логические и строковые global constant значения. "
-            "Удаляет объявление только при статических ссылках и проверяет последовательность токенов."))
+            "Удаляет объявление только при защите данных редактора; иначе сохраняет его для триггеров и проверяет токены."))
         self.protect_editor_data = QCheckBox(
             tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
         self.protect_editor_data.setToolTip(tr(

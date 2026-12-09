@@ -627,7 +627,8 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
 
 
 def inline_simple_jass_constants(
-        root: Path) -> tuple[set[str], dict[str, int], str | None]:
+        root: Path, *, remove_declarations: bool = False
+        ) -> tuple[set[str], dict[str, int], str | None]:
     """Inline literal global constants only when every use is statically safe."""
     script_paths = sorted((path for path in root.rglob("*")
                            if path.is_file() and path.suffix.casefold() == ".j"),
@@ -704,15 +705,18 @@ def inline_simple_jass_constants(
 
     declaration_lines: list[dict[int, tuple[bytes, int]]] = [dict()
                                                              for _ in script_paths]
+    declaration_name_indices: list[set[int]] = [set() for _ in script_paths]
     removed_token_indices: list[set[int]] = [set() for _ in script_paths]
     for name, found in declarations.items():
         if name not in values:
             continue
         file_index, name_index, value, line = found[0]
         declaration_lines[file_index][line] = (name, name_index)
-        removed_token_indices[file_index].update(
-            index for index, token in enumerate(token_sets[file_index])
-            if token.line == line)
+        declaration_name_indices[file_index].add(name_index)
+        if remove_declarations:
+            removed_token_indices[file_index].update(
+                index for index, token in enumerate(token_sets[file_index])
+                if token.line == line)
 
     scoped_names: list[list[tuple[int, int, set[bytes]]]] = []
     for tokens in token_sets:
@@ -730,7 +734,9 @@ def inline_simple_jass_constants(
         replacements: dict[int, bytes] = {}
         declarations_for_file = declaration_lines[file_index]
         for index, token in enumerate(tokens):
-            if token.kind != "identifier" or index in removed_token_indices[file_index]:
+            if (token.kind != "identifier"
+                    or index in removed_token_indices[file_index]
+                    or index in declaration_name_indices[file_index]):
                 continue
             name = token.value.lower()
             if name not in values:
@@ -748,13 +754,14 @@ def inline_simple_jass_constants(
             expected.append(replacements.get(index, token.value))
         for index, replacement in replacements.items():
             edits.append((tokens[index].start, tokens[index].end, replacement))
-        for line in declarations_for_file:
-            declaration_token = next(token for token in tokens
-                                     if token.line == line)
-            start = source.rfind(b"\n", 0, declaration_token.start) + 1
-            end = source.find(b"\n", declaration_token.end)
-            end = len(source) if end < 0 else end + 1
-            edits.append((start, end, b""))
+        if remove_declarations:
+            for line in declarations_for_file:
+                declaration_token = next(token for token in tokens
+                                         if token.line == line)
+                start = source.rfind(b"\n", 0, declaration_token.start) + 1
+                end = source.find(b"\n", declaration_token.end)
+                end = len(source) if end < 0 else end + 1
+                edits.append((start, end, b""))
 
         if not edits:
             continue
@@ -1224,7 +1231,8 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         suffix_changed, _ = remove_object_editor_suffixes(root)
         changed.update(suffix_changed)
     if inline_constants:
-        constants_changed, constant_counts, skipped_reason = inline_simple_jass_constants(root)
+        constants_changed, constant_counts, skipped_reason = inline_simple_jass_constants(
+            root, remove_declarations=protect_editor_data)
         changed.update(constants_changed)
         logger.info("JASS constant inlining: constants=%d references=%d skipped=%s",
                     constant_counts.get("constants", 0),
