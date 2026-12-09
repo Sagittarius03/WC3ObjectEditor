@@ -6,6 +6,7 @@ import math
 import logging
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,15 @@ def _run_optimizer(executable: Path, source: Path, output: Path,
 
 def _add_preserved_w3i(archive_path: Path, w3i_path: Path) -> None:
     """Restore the release metadata after optimizers that strip map headers."""
+    before_mode = stat.S_IMODE(archive_path.stat().st_mode)
+    logger.info("Optimized MPQ permissions before restore: %s", oct(before_mode))
+    try:
+        os.chmod(archive_path, before_mode | stat.S_IWUSR)
+    except OSError:
+        logger.exception("Could not clear read-only attribute on optimized MPQ")
+        raise
+    after_mode = stat.S_IMODE(archive_path.stat().st_mode)
+    logger.info("Optimized MPQ permissions after restore prep: %s", oct(after_mode))
     archive = MPQ(archive_path)
     current = archive.extract("war3map.w3i", w3i_path.parent / "optimized_w3i",
                               verbose=False)
