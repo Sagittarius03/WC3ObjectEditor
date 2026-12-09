@@ -6,6 +6,7 @@ import logging
 import re
 import struct
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 
 from .mpq import MPQ
@@ -29,6 +30,31 @@ _JASS_IDENTIFIER_BYTE = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX
 _JASS_MULTI_OPERATORS = (b"==", b"!=", b"<=", b">=", b"&&", b"||", b"++", b"--")
 _JASS_NUMBER = re.compile(
     rb"(?:0[xX][0-9a-fA-F]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)")
+_JASS_IDENTIFIER = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*")
+_JASS_RESERVED = {
+    b"and", b"array", b"call", b"constant", b"debug", b"else", b"elseif",
+    b"endfunction", b"endglobals", b"endif", b"endloop", b"exitwhen",
+    b"extends", b"false", b"function", b"globals", b"if", b"implements",
+    b"local", b"loop", b"mod", b"native", b"not", b"nothing", b"null", b"or",
+    b"private", b"public", b"return", b"returns", b"set", b"static",
+    b"takes", b"then", b"true", b"type",
+}
+_JASS_TYPES = {
+    b"agent", b"aidifficulty", b"attacktype", b"boolean", b"blendmode",
+    b"boolexpr", b"camerafield", b"code", b"conditionfunc", b"damagetype",
+    b"destructable", b"dialog", b"dialogevent", b"effect", b"event",
+    b"fogmodifier", b"fogstate", b"force", b"gameevent", b"gametype",
+    b"group", b"handle", b"hashtable", b"image", b"integer", b"item",
+    b"itempool", b"leaderboard", b"lightning", b"limitop", b"location",
+    b"mapcontrol", b"mapdensity", b"multiboard", b"multiboarditem", b"player",
+    b"playerevent", b"playergameresult", b"playercolor", b"playerunitevent",
+    b"playerslotstate", b"placement", b"quest", b"questitem", b"race",
+    b"raritycontrol", b"real", b"rect", b"region", b"sound", b"soundtype",
+    b"startlocprio", b"string", b"texttag", b"timer", b"timerdialog",
+    b"trackable", b"trigger", b"ubersplat", b"unit", b"unitpool", b"unitstate",
+    b"unitevent", b"version", b"volumegroup", b"weathereffect", b"weathertype",
+    b"weapon", b"weapontype", b"widget", b"widgetevent",
+}
 _NAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _REFERENCE_BOUNDARY = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")
 _REFERENCE_SCAN_SUFFIXES = {
@@ -44,6 +70,72 @@ _WTS_ENTRY = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _TRIGSTR = re.compile(rb"(?i)^TRIGSTR_([0-9]+)$")
+
+
+@dataclass(frozen=True)
+class _JassToken:
+    value: bytes
+    start: int
+    end: int
+    line: int
+    kind: str
+
+
+def _lex_jass(source: bytes) -> list[_JassToken]:
+    """Lex enough JASS to safely identify declarations and references."""
+    tokens: list[_JassToken] = []
+    cursor = 0
+    line = 1
+    while cursor < len(source):
+        char = source[cursor]
+        if char in (0x20, 0x09, 0x0A, 0x0D):
+            if char == 0x0A:
+                line += 1
+            cursor += 1
+            continue
+        if source[cursor:cursor + 2] == b"//":
+            end = source.find(b"\n", cursor)
+            end = len(source) if end < 0 else end
+            comment = source[cursor:end].rstrip(b"\r")
+            if comment.startswith(b"//!"):
+                tokens.append(_JassToken(comment, cursor, end, line, "directive"))
+            cursor = end
+            continue
+        start = cursor
+        start_line = line
+        if char in (0x22, 0x27):
+            quote = char
+            cursor += 1
+            while cursor < len(source):
+                current = source[cursor]
+                if current == 0x5C and cursor + 1 < len(source):
+                    cursor += 2
+                    continue
+                cursor += 1
+                if current == quote:
+                    break
+            kind = "string" if quote == 0x22 else "rawcode"
+        else:
+            identifier = _JASS_IDENTIFIER.match(source, cursor)
+            number = _JASS_NUMBER.match(source, cursor)
+            if identifier:
+                cursor = identifier.end()
+                kind = "identifier"
+            elif number:
+                cursor = number.end()
+                kind = "number"
+            else:
+                operator = next((candidate for candidate in _JASS_MULTI_OPERATORS
+                                 if source.startswith(candidate, cursor)), None)
+                if operator:
+                    cursor += len(operator)
+                else:
+                    cursor += 1
+                kind = "symbol"
+        value = source[start:cursor]
+        tokens.append(_JassToken(value, start, cursor, start_line, kind))
+        line += value.count(b"\n")
+    return tokens
 
 
 def read_wts(path: Path) -> dict[bytes, bytes]:
@@ -181,56 +273,333 @@ def _jass_token_signature(source: bytes) -> tuple[bytes, ...]:
     numeric literals, identifiers, preprocessor directives and operators stay
     distinct so that accidental token joins are detected before release.
     """
+    return tuple(token.value for token in _lex_jass(source))
+
+
+def _apply_jass_token_replacements(
+        source: bytes, tokens: list[_JassToken], replacements: dict[int, bytes]
+        ) -> bytes:
+    """Rewrite identifier tokens and verify no other lexical token changed."""
+    if not replacements:
+        return source
+    expected = tuple(replacements.get(index, token.value)
+                     for index, token in enumerate(tokens))
+    result = bytearray(source)
+    for index, replacement in sorted(
+            replacements.items(), key=lambda item: tokens[item[0]].start,
+            reverse=True):
+        token = tokens[index]
+        if token.kind != "identifier":
+            raise ValueError("Переименование JASS затронуло не идентификатор.")
+        result[token.start:token.end] = replacement
+    rewritten = bytes(result)
+    if tuple(token.value for token in _lex_jass(rewritten)) != expected:
+        raise ValueError("Переименование JASS изменило структуру токенов.")
+    return rewritten
+
+
+def _short_jass_names(count: int, occupied: set[bytes]) -> list[bytes]:
+    """Make deterministic, short, case-insensitively unique JASS identifiers."""
+    alphabet = b"abcdefghijklmnopqrstuvwxyz"
     result: list[bytes] = []
+    ordinal = 1
+    while len(result) < count:
+        value = ordinal
+        encoded = bytearray()
+        while value:
+            value, remainder = divmod(value - 1, len(alphabet))
+            encoded.append(alphabet[remainder])
+        candidate = bytes(reversed(encoded))
+        ordinal += 1
+        if candidate in occupied or candidate in _JASS_RESERVED:
+            continue
+        occupied.add(candidate)
+        result.append(candidate)
+    return result
+
+
+def _global_declaration_indices(tokens: list[_JassToken]) -> set[int]:
+    indices: set[int] = set()
+    type_names = set(_JASS_TYPES)
+    for index in range(len(tokens) - 2):
+        if (tokens[index].value.lower() == b"type"
+                and tokens[index + 1].kind == "identifier"
+                and tokens[index + 2].value.lower() == b"extends"):
+            type_names.add(tokens[index + 1].value.lower())
     cursor = 0
-    while cursor < len(source):
-        char = source[cursor]
-        if char in (0x20, 0x09, 0x0A, 0x0D):
+    while cursor < len(tokens):
+        if tokens[cursor].kind != "identifier" or tokens[cursor].value.lower() != b"globals":
             cursor += 1
             continue
-        if source[cursor:cursor + 2] == b"//":
-            end = source.find(b"\n", cursor)
-            end = len(source) if end < 0 else end
-            comment = source[cursor:end].rstrip(b"\r")
-            if comment.startswith(b"//!"):
-                result.append(comment)
-            cursor = end + (end < len(source))
-            continue
-        if char in (0x22, 0x27):  # Strings and JASS rawcodes.
-            quote = char
-            end = cursor + 1
-            while end < len(source):
-                current = source[end]
-                if current == 0x5C and end + 1 < len(source):
-                    end += 2
-                    continue
-                end += 1
-                if current == quote:
-                    break
-            result.append(source[cursor:end])
-            cursor = end
-            continue
-        number = _JASS_NUMBER.match(source, cursor)
-        if number:
-            result.append(number.group())
-            cursor = number.end()
-            continue
-        if char in _JASS_IDENTIFIER_BYTE and not 0x30 <= char <= 0x39:
-            end = cursor + 1
-            while end < len(source) and source[end] in _JASS_IDENTIFIER_BYTE:
-                end += 1
-            result.append(source[cursor:end])
-            cursor = end
-            continue
-        operator = next((candidate for candidate in _JASS_MULTI_OPERATORS
-                         if source.startswith(candidate, cursor)), None)
-        if operator:
-            result.append(operator)
-            cursor += len(operator)
-            continue
-        result.append(source[cursor:cursor + 1])
         cursor += 1
-    return tuple(result)
+        in_globals = True
+        while cursor < len(tokens) and in_globals:
+            value = tokens[cursor].value.lower()
+            if value == b"endglobals":
+                in_globals = False
+                cursor += 1
+                break
+            type_index = cursor + 1 if value == b"constant" else cursor
+            if (type_index < len(tokens) and tokens[type_index].kind == "identifier"
+                    and tokens[type_index].value.lower() in type_names):
+                name_index = type_index + 1
+                if (name_index < len(tokens)
+                        and tokens[name_index].value.lower() == b"array"):
+                    name_index += 1
+                if name_index < len(tokens) and tokens[name_index].kind == "identifier":
+                    indices.add(name_index)
+                    cursor = name_index + 1
+                    continue
+            cursor += 1
+        if in_globals:
+            raise ValueError("В JASS найден блок globals без endglobals.")
+    return indices
+
+
+def _function_scopes(tokens: list[_JassToken]) -> list[tuple[int, int, int]]:
+    """Return (function-name token, first token, endfunction token) triples."""
+    scopes: list[tuple[int, int, int]] = []
+    cursor = 0
+    while cursor + 2 < len(tokens):
+        if (tokens[cursor].kind != "identifier"
+                or tokens[cursor].value.lower() != b"function"
+                or tokens[cursor + 1].kind != "identifier"
+                or tokens[cursor + 2].value.lower() != b"takes"):
+            cursor += 1
+            continue
+        if cursor and tokens[cursor - 1].value.lower() == b"native":
+            cursor += 1
+            continue
+        end = cursor + 3
+        while end < len(tokens):
+            if (tokens[end].kind == "identifier"
+                    and tokens[end].value.lower() == b"endfunction"):
+                scopes.append((cursor + 1, cursor, end))
+                break
+            end += 1
+        if end >= len(tokens):
+            raise ValueError(
+                f"В JASS нет endfunction для {tokens[cursor + 1].value.decode('ascii', 'replace')}.")
+        cursor = end + 1
+    return scopes
+
+
+def _function_variable_indices(tokens: list[_JassToken], start: int,
+                               finish: int) -> set[int]:
+    indices: set[int] = set()
+    takes = next((index for index in range(start + 2, finish)
+                  if tokens[index].value.lower() == b"takes"), None)
+    if takes is not None:
+        returns = next((index for index in range(takes + 1, finish)
+                        if tokens[index].value.lower() == b"returns"), finish)
+        parameter_group: list[int] = []
+        for index in range(takes + 1, returns + 1):
+            if index == returns or tokens[index].value == b",":
+                if (len(parameter_group) == 2
+                        and all(tokens[pos].kind == "identifier"
+                                for pos in parameter_group)):
+                    indices.add(parameter_group[1])
+                parameter_group.clear()
+                continue
+            parameter_group.append(index)
+    for index in range(start, finish - 2):
+        if (tokens[index].kind != "identifier"
+                or tokens[index].value.lower() != b"local"
+                or tokens[index + 1].kind != "identifier"):
+            continue
+        name_index = index + 2
+        if tokens[name_index].value.lower() == b"array":
+            name_index += 1
+        if name_index < finish and tokens[name_index].kind == "identifier":
+            indices.add(name_index)
+    return indices
+
+
+def _declared_type_names(tokens: list[_JassToken]) -> set[bytes]:
+    """Find type identifiers so similarly named values are not rewritten."""
+    names: set[bytes] = set()
+    for index, token in enumerate(tokens[:-1]):
+        if token.kind == "identifier" and token.value.lower() == b"type":
+            if tokens[index + 1].kind == "identifier":
+                names.add(tokens[index + 1].value.lower())
+        if (token.kind == "identifier" and token.value.lower() == b"local"
+                and index + 1 < len(tokens)
+                and tokens[index + 1].kind == "identifier"):
+            names.add(tokens[index + 1].value.lower())
+        if token.kind == "identifier" and token.value.lower() == b"returns":
+            if tokens[index + 1].kind == "identifier":
+                names.add(tokens[index + 1].value.lower())
+    for _, start, finish in _function_scopes(tokens):
+        takes = next((index for index in range(start + 2, finish)
+                      if tokens[index].value.lower() == b"takes"), None)
+        if takes is None:
+            continue
+        returns = next((index for index in range(takes + 1, finish)
+                        if tokens[index].value.lower() == b"returns"), finish)
+        for index in range(takes + 1, returns):
+            if tokens[index].kind == "identifier" and tokens[index].value.lower() not in {b"nothing"}:
+                if index + 1 < returns and tokens[index + 1].kind == "identifier":
+                    names.add(tokens[index].value.lower())
+                    if tokens[index + 1].value != b",":
+                        # Parameter types always precede the parameter name.
+                        continue
+    for name_index in _global_declaration_indices(tokens):
+        type_index = name_index - 1
+        if tokens[type_index].value.lower() == b"array":
+            type_index -= 1
+        if type_index >= 0:
+            names.add(tokens[type_index].value.lower())
+    return names
+
+
+def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | None]:
+    """Shorten statically declared JASS symbols when reflection is absent.
+
+    Any preprocessor directive disables this transformation. Functions are
+    retained when ExecuteFunc is present, and globals are retained when
+    TriggerRegisterVariableEvent or string references could resolve them by
+    name. Locals and parameters are scoped to their function. Every edit is
+    checked against the lexed token stream before files are written.
+    """
+    script_paths = sorted((path for path in root.rglob("*")
+                           if path.is_file() and path.suffix.casefold() == ".j"),
+                          key=lambda item: item.as_posix().casefold())
+    if not script_paths:
+        return set(), {}, "карта не содержит JASS-файлов"
+    sources = [path.read_bytes() for path in script_paths]
+    if any(b"\0" in source for source in sources):
+        return set(), {}, "в JASS-файле найден двоичный нулевой байт"
+    token_sets = [_lex_jass(source) for source in sources]
+    if any(token.kind == "directive" for tokens in token_sets for token in tokens):
+        return set(), {}, "обнаружена директива //!; имена оставлены без изменений"
+
+    all_identifiers = {
+        token.value.lower()
+        for tokens in token_sets for token in tokens
+        if token.kind == "identifier"
+    }
+    occupied = all_identifiers | _JASS_RESERVED
+    function_occurrences: dict[bytes, list[tuple[int, int]]] = {}
+    global_occurrences: dict[bytes, list[tuple[int, int]]] = {}
+    local_occurrences: list[tuple[int, int, dict[bytes, list[int]]]] = []
+    local_names_all: set[bytes] = set()
+    type_names_all: set[bytes] = set()
+    function_scopes_by_file: list[list[tuple[int, int, int]]] = []
+    has_execute_func = False
+    has_variable_event = False
+    string_values: list[bytes] = []
+
+    for file_index, tokens in enumerate(token_sets):
+        type_names_all.update(_declared_type_names(tokens))
+        for token in tokens:
+            if token.kind == "identifier":
+                has_execute_func |= token.value.lower() == b"executefunc"
+                has_variable_event |= token.value.lower() == b"triggerregistervariableevent"
+            elif token.kind in {"string", "rawcode"}:
+                string_values.append(token.value[1:-1].lower())
+
+        for index in _global_declaration_indices(tokens):
+            name = tokens[index].value.lower()
+            global_occurrences.setdefault(name, []).append((file_index, index))
+
+        scopes = _function_scopes(tokens)
+        function_scopes_by_file.append(scopes)
+        for name_index, start, finish in scopes:
+            name = tokens[name_index].value.lower()
+            function_occurrences.setdefault(name, []).append((file_index, name_index))
+            declared_variables = _function_variable_indices(tokens, start, finish)
+            by_name: dict[bytes, list[int]] = {}
+            for index in declared_variables:
+                by_name.setdefault(tokens[index].value.lower(), []).append(index)
+            local_names_all.update(by_name)
+            local_occurrences.append((file_index, start,
+                                      {name: indexes for name, indexes in by_name.items()
+                                       if len(indexes) == 1}))
+
+    function_names = {name for name, occurrences in function_occurrences.items()
+                      if len(occurrences) == 1}
+    global_names = {name for name, occurrences in global_occurrences.items()
+                    if len(occurrences) == 1}
+    collisions = function_names & global_names
+    function_names -= collisions
+    global_names -= collisions
+    function_names -= local_names_all | type_names_all
+    global_names -= local_names_all | type_names_all
+
+    if has_execute_func:
+        function_names.clear()
+    if has_variable_event:
+        global_names.clear()
+
+    def named_in_string(name: bytes) -> bool:
+        pattern = re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(name)
+                             + rb"(?![A-Za-z0-9_])", re.IGNORECASE)
+        return any(pattern.search(value) for value in string_values)
+
+    function_names = {name for name in function_names if not named_in_string(name)}
+    global_names = {name for name in global_names if not named_in_string(name)}
+    reserved_or_external = set(_JASS_RESERVED) | type_names_all
+    all_symbol_count = len(function_names) + len(global_names)
+    for _, _, locals_by_name in local_occurrences:
+        all_symbol_count += sum(1 for name in locals_by_name
+                                if name not in function_names | global_names)
+    short_names = iter(_short_jass_names(all_symbol_count, occupied))
+    function_mapping = {name: next(short_names) for name in sorted(function_names)}
+    global_mapping = {name: next(short_names) for name in sorted(global_names)}
+    local_mappings: list[tuple[int, int, dict[bytes, bytes]]] = []
+    for file_index, start, locals_by_name in local_occurrences:
+        eligible = sorted(name for name in locals_by_name
+                          if name not in function_names | global_names
+                          and name not in reserved_or_external)
+        local_mappings.append((file_index, start,
+                               {name: next(short_names) for name in eligible}))
+
+    if not function_mapping and not global_mapping and not any(mapping for _, _, mapping in local_mappings):
+        reason = ("нет безопасно переименовываемых символов"
+                  if not has_execute_func and not has_variable_event
+                  else "обнаружены динамические ссылки на имена")
+        return set(), {}, reason
+
+    changed: set[str] = set()
+    changed_symbols = {"functions": 0, "globals": 0, "locals": 0}
+    for file_index, (path, source, tokens) in enumerate(
+            zip(script_paths, sources, token_sets)):
+        replacements: dict[int, bytes] = {}
+        scopes = function_scopes_by_file[file_index]
+        local_scopes = {start: mapping for local_file, start, mapping in local_mappings
+                        if local_file == file_index}
+        for name_index, start, finish in scopes:
+            local_mapping = local_scopes.get(start, {})
+            changed_symbols["locals"] += len(local_mapping)
+            for index in range(start, finish + 1):
+                token = tokens[index]
+                if token.kind != "identifier":
+                    continue
+                name = token.value.lower()
+                if name in local_mapping:
+                    replacements[index] = local_mapping[name]
+                elif name in global_mapping and name not in local_mapping:
+                    replacements[index] = global_mapping[name]
+                elif name in function_mapping:
+                    replacements[index] = function_mapping[name]
+        # Globals can be referenced by initialization expressions outside
+        # function bodies as well as by functions.
+        for index, token in enumerate(tokens):
+            if index in replacements or token.kind != "identifier":
+                continue
+            name = token.value.lower()
+            if name in global_mapping:
+                replacements[index] = global_mapping[name]
+            elif name in function_mapping:
+                replacements[index] = function_mapping[name]
+        if replacements:
+            rewritten = _apply_jass_token_replacements(source, tokens, replacements)
+            path.write_bytes(rewritten)
+            changed.add(path.relative_to(root).as_posix().replace("/", "\\"))
+
+    changed_symbols["functions"] = len(function_mapping)
+    changed_symbols["globals"] = len(global_mapping)
+    return changed, changed_symbols, None
 
 
 def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
@@ -437,6 +806,7 @@ def _rename_imports_and_references(root: Path) -> tuple[dict[str, str], set[str]
 
 def transform_release_files(root: Path, *, optimize_scripts: bool,
                             optimize_other_scripts: bool = False,
+                            compress_names: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
     """Apply release transformations to an extracted staging directory."""
@@ -446,6 +816,12 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     removed: set[str] = set()
     wts_values = read_wts(root / "war3map.wts") if optimize_scripts else {}
     inlined_wts = 0
+    if compress_names:
+        renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
+        changed.update(renamed_scripts)
+        logger.info("JASS symbol compression: functions=%d globals=%d locals=%d skipped=%s",
+                    symbol_counts.get("functions", 0), symbol_counts.get("globals", 0),
+                    symbol_counts.get("locals", 0), skipped_reason)
     for path in root.rglob("*"):
         if not path.is_file():
             continue

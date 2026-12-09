@@ -36,6 +36,11 @@ class MapReleaseDialog(QDialog):
         self.optimize_other_scripts = QCheckBox(tr("Оптимизировать AI-скрипты (.ai)"))
         self.optimize_other_scripts.setToolTip(tr(
             "Сокращает пробелы и комментарии в текстовых AI-скриптах, не изменяя код триггеров."))
+        self.compress_names = QCheckBox(tr("Сжимать имена JASS-функций и переменных"))
+        self.compress_names.setToolTip(tr(
+            "Переименовывает только статически объявленные функции, глобальные переменные, "
+            "параметры и локальные переменные карты. При //! или динамических ссылках "
+            "соответствующие имена остаются без изменений."))
         self.protect_editor_data = QCheckBox(
             tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
         self.protect_editor_data.setToolTip(tr(
@@ -60,6 +65,7 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(self.add_attributes)
         optimize_layout.addWidget(self.optimize_scripts)
         optimize_layout.addWidget(self.optimize_other_scripts)
+        optimize_layout.addWidget(self.compress_names)
         optimize_layout.addWidget(self.protect_editor_data)
         optimize_layout.addWidget(self.protect_scripts_and_names)
         optimize_layout.addWidget(QLabel(tr(
@@ -200,6 +206,7 @@ class MapReleaseDialog(QDialog):
             "add_attributes": self.add_attributes.isChecked(),
             "optimize_scripts": self.optimize_scripts.isChecked(),
             "optimize_other_scripts": self.optimize_other_scripts.isChecked(),
+            "compress_names": self.compress_names.isChecked(),
             "protect_editor_data": self.protect_editor_data.isChecked(),
             "protect_scripts_and_names": self.protect_scripts_and_names.isChecked(),
             "pack_mix": self.pack_mix.isChecked(),
