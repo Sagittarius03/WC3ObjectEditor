@@ -24,6 +24,15 @@ class MapReleaseDialog(QDialog):
         self.optimize_map.setChecked(True)
         self.optimize_map.setToolTip(tr(
             "Автоматически подбирает таблицу MPQ и уплотняет архив, не меняя содержимое файлов."))
+        self.mpq_sector_size = QComboBox()
+        self.mpq_sector_size.addItem(tr("Авто (минимальный размер)"), "auto")
+        for label, size in (("512 байт", 512), ("1 КБ", 1024), ("2 КБ", 2048),
+                            ("4 КБ", 4096), ("8 КБ", 8192), ("16 КБ", 16384),
+                            ("32 КБ", 32768), ("64 КБ", 65536)):
+            self.mpq_sector_size.addItem(tr(label), size)
+        self.mpq_sector_size.setCurrentIndex(self.mpq_sector_size.findData("auto"))
+        self.mpq_sector_size.setToolTip(tr(
+            "Авто проверяет размеры сектора 1–32 КБ и выбирает вариант с наименьшим объёмом данных."))
         self.add_attributes = QCheckBox(tr("Добавить контрольные суммы MPQ (attributes)"))
         self.add_attributes.setChecked(True)
         self.add_attributes.setToolTip(tr(
@@ -33,9 +42,37 @@ class MapReleaseDialog(QDialog):
         self.optimize_scripts.setToolTip(tr(
             "Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, "
             "используемые в скриптах. Имена функций не меняются."))
-        self.optimize_other_scripts = QCheckBox(tr("Оптимизировать AI-скрипты (.ai)"))
+        self.optimize_other_scripts = QCheckBox(
+            tr("Оптимизировать дополнительные скрипты (.ai, .pld)"))
         self.optimize_other_scripts.setToolTip(tr(
-            "Сокращает пробелы и комментарии в текстовых AI-скриптах, не изменяя код триггеров."))
+            "Сокращает пробелы и комментарии в AI-скриптах и скриптах предзагрузки. "
+            "Состав и порядок JASS-токенов сохраняются."))
+        self.compress_names = QCheckBox(tr("Сжимать имена JASS-функций и переменных"))
+        self.compress_names.setToolTip(tr(
+            "Переименовывает только статически объявленные функции, глобальные переменные, "
+            "параметры и локальные переменные карты. При //! или динамических ссылках "
+            "соответствующие имена остаются без изменений."))
+        self.clean_blp = QCheckBox(tr("Очистить лишние нули в JPEG BLP"))
+        self.clean_blp.setToolTip(tr(
+            "Удаляет только завершающие нули общего JPEG-заголовка BLP1. "
+            "Каждый mip-уровень сверяется декодированием; неподтверждённые файлы пропускаются."))
+        self.remove_editor_suffixes = QCheckBox(
+            tr("Удалить суффиксы редактора из объектов"))
+        self.remove_editor_suffixes.setToolTip(tr(
+            "Удаляет поля EditorSuffix из файлов модификаций объектов. "
+            "Остальные поля проверяются на точное сохранение."))
+        self.clean_slk = QCheckBox(tr("Удалить пустые ячейки из SLK"))
+        self.clean_slk.setToolTip(tr(
+            "Удаляет только SYLK-записи ячеек с явным пустым значением. "
+            "Числовые нули, дефисы, формулы и неизвестные записи сохраняются."))
+        self.inline_constants = QCheckBox(tr("Встраивать простые JASS-константы"))
+        self.inline_constants.setToolTip(tr(
+            "Встраивает числовые, логические и строковые global constant значения. "
+            "Удаляет объявление только при защите данных редактора; иначе сохраняет его для триггеров и проверяет токены."))
+        self.rawcodes_to_numbers = QCheckBox(tr("Преобразовывать равкоды в числа"))
+        self.rawcodes_to_numbers.setToolTip(tr(
+            "Преобразует только четырёхсимвольные ASCII rawcode в допустимом положительном "
+            "диапазоне integer. Остальные и директивы //! не меняются."))
         self.protect_editor_data = QCheckBox(
             tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
         self.protect_editor_data.setToolTip(tr(
@@ -57,9 +94,20 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(QLabel(tr(
             "Обработка выполняется внутри редактора и не открывает сторонние окна.")))
         optimize_layout.addWidget(self.optimize_map)
+        sector_row = QHBoxLayout()
+        sector_row.addWidget(QLabel(tr("Размер сектора MPQ:")))
+        sector_row.addWidget(self.mpq_sector_size)
+        sector_row.addStretch(1)
+        optimize_layout.addLayout(sector_row)
         optimize_layout.addWidget(self.add_attributes)
         optimize_layout.addWidget(self.optimize_scripts)
         optimize_layout.addWidget(self.optimize_other_scripts)
+        optimize_layout.addWidget(self.compress_names)
+        optimize_layout.addWidget(self.clean_blp)
+        optimize_layout.addWidget(self.remove_editor_suffixes)
+        optimize_layout.addWidget(self.clean_slk)
+        optimize_layout.addWidget(self.inline_constants)
+        optimize_layout.addWidget(self.rawcodes_to_numbers)
         optimize_layout.addWidget(self.protect_editor_data)
         optimize_layout.addWidget(self.protect_scripts_and_names)
         optimize_layout.addWidget(QLabel(tr(
@@ -197,9 +245,16 @@ class MapReleaseDialog(QDialog):
         })
         return {
             "optimize_map": self.optimize_map.isChecked(),
+            "mpq_sector_size": self.mpq_sector_size.currentData(),
             "add_attributes": self.add_attributes.isChecked(),
             "optimize_scripts": self.optimize_scripts.isChecked(),
             "optimize_other_scripts": self.optimize_other_scripts.isChecked(),
+            "compress_names": self.compress_names.isChecked(),
+            "clean_blp": self.clean_blp.isChecked(),
+            "remove_editor_suffixes": self.remove_editor_suffixes.isChecked(),
+            "clean_slk": self.clean_slk.isChecked(),
+            "inline_constants": self.inline_constants.isChecked(),
+            "rawcodes_to_numbers": self.rawcodes_to_numbers.isChecked(),
             "protect_editor_data": self.protect_editor_data.isChecked(),
             "protect_scripts_and_names": self.protect_scripts_and_names.isChecked(),
             "pack_mix": self.pack_mix.isChecked(),

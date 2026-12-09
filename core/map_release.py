@@ -208,7 +208,9 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         raise ValueError("Пути карты и MIX должны быть разными и не совпадать с исходником.")
 
     should_transform = any(options.get(key) for key in
-                           ("optimize_scripts", "optimize_other_scripts", "protect_editor_data",
+                           ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp",
+                            "remove_editor_suffixes", "clean_slk", "inline_constants", "rawcodes_to_numbers",
+                            "protect_editor_data",
                             "protect_scripts_and_names"))
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
@@ -217,12 +219,20 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
     logger.info("Map release started: source=%s output=%s mix=%s",
                 source_map, map_out, mix_out)
-    logger.info("Release options: optimize_map=%s optimize_scripts=%s "
-                "optimize_other_scripts=%s add_attributes=%s "
+    logger.info("Release options: optimize_map=%s mpq_sector_size=%s optimize_scripts=%s "
+                "optimize_other_scripts=%s compress_names=%s clean_blp=%s add_attributes=%s "
+                "remove_editor_suffixes=%s clean_slk=%s inline_constants=%s rawcodes_to_numbers=%s "
                 "protect_editor_data=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
-                options.get("optimize_map"), options.get("optimize_scripts"),
-                options.get("optimize_other_scripts"), options.get("add_attributes", True),
+                options.get("optimize_map"), options.get("mpq_sector_size", 4096),
+                options.get("optimize_scripts"),
+                options.get("optimize_other_scripts"), options.get("compress_names"),
+                options.get("clean_blp"),
+                options.get("add_attributes", True),
+                options.get("remove_editor_suffixes"),
+                options.get("clean_slk"),
+                options.get("inline_constants"),
+                options.get("rawcodes_to_numbers"),
                 options.get("protect_editor_data"),
                 options.get("protect_scripts_and_names"), options.get("pack_mix"),
                 bool(options.get("loading_screen_image")))
@@ -358,6 +368,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 staging,
                 optimize_scripts=bool(options.get("optimize_scripts")),
                 optimize_other_scripts=bool(options.get("optimize_other_scripts")),
+                compress_names=bool(options.get("compress_names")),
+                clean_blp=bool(options.get("clean_blp")),
+                remove_editor_suffixes=bool(options.get("remove_editor_suffixes")),
+                clean_slk=bool(options.get("clean_slk")),
+                inline_constants=bool(options.get("inline_constants")),
+                rawcodes_to_numbers=bool(options.get("rawcodes_to_numbers")),
                 protect_editor_data=bool(options.get("protect_editor_data")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         after_paths = {
@@ -374,7 +390,8 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         if not pack_files:
             raise RuntimeError("Не удалось собрать содержимое карты для релиза.")
         write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
-                  add_attributes=bool(options.get("add_attributes", True)))
+                  add_attributes=bool(options.get("add_attributes", True)),
+                  sector_size=options.get("mpq_sector_size", "auto"))
         final_stage = edited
         if not final_stage.is_file() or final_stage.stat().st_size == 0:
             raise RuntimeError("Внутренняя обработка не создала релизную карту.")
