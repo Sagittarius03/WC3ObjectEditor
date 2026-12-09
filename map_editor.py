@@ -4,7 +4,9 @@ Qt-редактор карты WC3 (v26).
 """
 from __future__ import annotations
 from utils.i18n import install_qt_translation, tr
+from utils.app_logging import configure_logging, install_exception_logger, log_directory
 import json
+import logging
 import hashlib
 import math
 import os
@@ -50,6 +52,7 @@ from ui.file_browser import FileBrowserDialog
 from ui.field_filter import FieldFilterWidget, FilterCondition, matches, classify
 from utils.settings import AppSettings, SettingsDialog
 from ui.map_info_editor import MapInfoEditor
+from ui.map_release_dialog import MapReleaseDialog
 from ui.folder_manager import FolderManagerDialog
 from ui.object_list_picker import ObjectListPickerDialog
 from ui.relationship_graph import RelationshipGraphDialog
@@ -767,6 +770,34 @@ class _MapSplitTask(QRunnable):
             self.signals.finished.emit(result, None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
+
+
+class _MapReleaseTask(QRunnable):
+    def __init__(self, session, output_map, options, *, output_mix=None,
+                 mix_template=None):
+        super().__init__()
+        self.session = session
+        self.output_map = Path(output_map)
+        self.output_mix = Path(output_mix) if output_mix else None
+        self.options = options
+        self.mix_template = Path(mix_template) if mix_template else None
+        self.signals = _MapSaveSignals()
+
+    def run(self):
+        mpq_logger = logging.getLogger("core.mpq")
+        previous_level = mpq_logger.level
+        mpq_logger.setLevel(logging.DEBUG)
+        try:
+            from core.map_release import build_map_release
+            result = build_map_release(
+                self.session, self.output_map, self.options,
+                mix_template=self.mix_template, output_mix=self.output_mix)
+            self.signals.finished.emit(result, None)
+        except Exception as exc:
+            logging.getLogger("app.map_release").exception("Map release failed")
+            self.signals.finished.emit(None, exc)
+        finally:
+            mpq_logger.setLevel(previous_level)
 
 
 class _TerrainPreloadSignals(QObject):
@@ -2683,6 +2714,9 @@ class MainWindow(QMainWindow):
         self.act_test_map.setShortcut(QKeySequence("F9"))
         self.act_test_map.triggered.connect(self._test_map)
 
+        self.act_release_map = QAction(tr("Релиз карты"), self)
+        self.act_release_map.triggered.connect(self._release_map)
+
         self.act_map_info = QAction(tr("Свойства карты..."), self)
         self.act_map_info.triggered.connect(self._open_map_info)
         self.act_terrain = QAction(tr("Ландшафт…"), self)
@@ -2839,6 +2873,7 @@ class MainWindow(QMainWindow):
 
         self._add_workbench_menu(tr("Инструменты"), [
             self.act_test_map,
+            self.act_release_map,
             None,
             self.act_check_refs,
             self.act_reload_template,
@@ -2865,6 +2900,7 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
         tb.addAction(self.act_test_map)
         tb.widgetForAction(self.act_test_map).setObjectName("primaryAction")
+        tb.addAction(self.act_release_map)
         self._update_title()
 
         # ── object tree ──
@@ -3350,6 +3386,116 @@ class MainWindow(QMainWindow):
         if self.app_settings.autosave_enabled():
             self._autosave_timer.start(
                 self.app_settings.autosave_interval_minutes() * 60_000)
+
+    def _release_map(self):
+        if self.session is None or self.db is None:
+            QMessageBox.information(self, tr("Релиз карты"), tr("Сначала откройте карту."))
+            return
+        if self._save_task is not None or self._open_task is not None:
+            QMessageBox.information(
+                self, tr("Релиз карты"), tr("Дождитесь завершения текущей операции."))
+            return
+        trigger = self._tool_windows.get("triggers")
+        if trigger is not None:
+            if trigger.is_compiling:
+                QMessageBox.information(
+                    self, tr("Релиз карты"), tr("Дождитесь завершения компиляции триггеров."))
+                return
+            if trigger._snapshot() != trigger.original:
+                QMessageBox.information(
+                    self, tr("Релиз карты"),
+                    tr("В редакторе триггеров есть несохранённые изменения. "
+                       "Скомпилируйте и сохраните их, затем повторите создание релиза."))
+                return
+        terrain_editor = self._tool_windows.get("terrain")
+        if terrain_editor is not None and not terrain_editor.save():
+            return
+
+        dialog = MapReleaseDialog(self.db.get_map_info(), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        options = dialog.options()
+        should_protect = options["protect_editor_data"] or options["protect_scripts_and_names"]
+        if should_protect and QMessageBox.warning(
+                self, tr("Протект карты"),
+                tr("Выбранные режимы протекта удаляют служебные данные и скрывают "
+                   "часть имён. Такая копия может стать непригодной для дальнейшего "
+                   "редактирования в World Editor; это не криптографическая защита. "
+                   "Исходная карта останется без изменений. Продолжить?"),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        source = self.session.map_path
+        default_map = source.with_name(source.stem + "_release" + source.suffix)
+        map_path, _ = QFileDialog.getSaveFileName(
+            self, tr("Сохранить релизную карту"), str(default_map),
+            tr("Карты Warcraft III (*.w3x *.w3m)"))
+        if not map_path:
+            return
+        map_out = Path(map_path).resolve()
+        if map_out == source.resolve() or map_out.exists():
+            QMessageBox.warning(
+                self, tr("Релиз карты"),
+                tr("Выберите новый путь: исходная карта защищена от перезаписи, "
+                   "а существующий файл не будет заменён."))
+            return
+
+        mix_out = None
+        mix_template = None
+        if options["pack_mix"]:
+            default_mix = map_out.with_suffix(".mix")
+            mix_path, _ = QFileDialog.getSaveFileName(
+                self, tr("Сохранить MIX с ресурсами карты"), str(default_mix),
+                tr("MIX контейнер (*.mix)"))
+            if not mix_path:
+                return
+            mix_out = Path(mix_path).resolve()
+            if mix_out in (source.resolve(), map_out) or mix_out.exists():
+                QMessageBox.warning(
+                    self, tr("Релиз карты"),
+                    tr("Выберите новый путь для MIX, отличный от карты и исходника."))
+                return
+            mix_template = Path(__file__).resolve().parent / "samples" / "new.mix"
+            if not mix_template.is_file():
+                selected, _ = QFileDialog.getOpenFileName(
+                    self, tr("Выбрать шаблон MIX"), str(source.parent),
+                    tr("MIX контейнер (*.mix)"))
+                if not selected:
+                    return
+                mix_template = Path(selected)
+
+        self._flush_notes()
+        self.db.commit()
+        task = _MapReleaseTask(
+            self.session, map_out, options, output_mix=mix_out,
+            mix_template=mix_template)
+        task.signals.finished.connect(self._on_map_release_finished)
+        self._save_task = task
+        self._set_busy_ui(True)
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 0)
+        self.status.showMessage(tr("Подготовка релизной версии карты..."))
+        self._data_pool.start(task)
+
+    def _on_map_release_finished(self, result, error):
+        self._save_task = None
+        self._set_busy_ui(False)
+        self.progress.setVisible(False)
+        if error is not None:
+            QMessageBox.critical(
+                self, tr("Ошибка релиза карты"),
+                tr("Не удалось подготовить релизную карту:\n{error}\n\nЛог: {log}",
+                   error=error, log=log_directory() / "application.log"))
+            self.status.showMessage(tr("Не удалось подготовить релиз карты"))
+            return
+        map_out, mix_out, warnings = result
+        message = tr("Релизная карта готова:\n{map}", map=map_out)
+        if mix_out:
+            message += tr("\nMIX с ресурсами карты:\n{mix}", mix=mix_out)
+        if warnings:
+            message += "\n\n" + "\n".join(warnings)
+        QMessageBox.information(self, tr("Релиз карты готов"), message)
+        self.status.showMessage(tr("Релиз карты готов: {map}", map=map_out), 10000)
 
     def _test_map(self):
         if self.session is None:
@@ -6398,6 +6544,9 @@ def apply_dark_theme(app):
 
 
 def main() -> None:
+    log_path = configure_logging()
+    install_exception_logger()
+    logging.getLogger("app").info("Application started; log file: %s", log_path)
     if os.name == "nt":
         from ctypes import windll
 

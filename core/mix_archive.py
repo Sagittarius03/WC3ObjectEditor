@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from .mpq import MPQ, open_mpyq_archive
+from .mpq import open_mpyq_archive
+from .mpq_writer import write_mpq
 
 
 def _payload_offset(path: Path) -> tuple[int, int]:
@@ -45,7 +46,7 @@ def create_embedded_mix(template: Path | str, output: Path | str,
     """Copy a .mix executable stub and replace its appended MPQ with files.
 
     ``files`` contains (local_path, archive_path) pairs. The source template
-    is never modified. The MPQ payload is built with MPQEditor and verified
+    is never modified. The MPQ payload is built internally and verified
     through mpyq before the output is atomically installed.
     """
     template = Path(template).resolve()
@@ -71,37 +72,16 @@ def create_embedded_mix(template: Path | str, output: Path | str,
     with tempfile.TemporaryDirectory(prefix="mix_build_") as temp_name:
         temp = Path(temp_name)
         payload = temp / "payload.mpq"
-        verify_dir = temp / "verified"
-        verify_dir.mkdir()
-        script = temp / "build.txt"
-        mpq = MPQ(template, editor=editor)
-        payload_arg = mpq._script_quote(mpq._convert(str(payload)))
-        commands = [f"new {payload_arg} {max(128, len(entries) + 32)}"]
-        for local, internal in entries:
-            source_arg = mpq._script_quote(mpq._convert(str(local)))
-            commands.append(
-                f"add {payload_arg} {source_arg} "
-                f"{mpq._script_quote(internal)}")
-        verify_arg = mpq._script_quote(mpq._convert(str(verify_dir)))
-        commands.append(f"extract {payload_arg} "
-                        f"{mpq._script_quote('*')} {verify_arg} /fp")
-        commands.append("close")
-        script.write_text("\r\n".join(commands) + "\r\n", encoding="utf-8")
-        rc, stdout, stderr = mpq._run(
-            ["script", mpq._convert(str(script))], timeout=1800)
-        if rc != 0 or not payload.is_file():
-            details = (stdout + "\n" + stderr).strip()
-            raise RuntimeError(details or f"MPQEditor завершился с кодом {rc}.")
+        write_mpq([(internal, local) for local, internal in entries], payload,
+                  compress=True, add_attributes=True)
 
-        # Verify extracted bytes through MPQEditor. mpyq cannot decode every
-        # compression codec MPQEditor may choose for imported assets.
-        for local, internal in entries:
-            rel = Path(internal.replace("\\", "/"))
-            recovered = verify_dir.joinpath(*rel.parts)
-            if not recovered.is_file():
-                raise RuntimeError(f"MIX не содержит добавленный файл: {internal}")
-            if hashlib.sha256(recovered.read_bytes()).digest() != hashlib.sha256(local.read_bytes()).digest():
-                raise RuntimeError(f"Файл в MIX отличается от исходного: {internal}")
+        with open_mpyq_archive(payload, listfile=True) as archive:
+            for local, internal in entries:
+                recovered = archive.read_file(internal)
+                if recovered is None:
+                    raise RuntimeError(f"MIX не содержит добавленный файл: {internal}")
+                if hashlib.sha256(recovered).digest() != hashlib.sha256(local.read_bytes()).digest():
+                    raise RuntimeError(f"Файл в MIX отличается от исходного: {internal}")
 
         # The listfile verifies the full path set independently of compression.
         with open_mpyq_archive(payload, listfile=True) as archive:

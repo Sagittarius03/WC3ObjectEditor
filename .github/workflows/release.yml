@@ -37,12 +37,14 @@ jobs:
       - name: Build application
         run: uv run python -X utf8 build.py --clean
       - name: Package ZIP
-        run: Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
+        run: |
+          Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: WC3ObjectEditor-windows-x64
-          path: WC3ObjectEditor-windows-x64.zip
+          path: |
+            WC3ObjectEditor-windows-x64.zip
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -61,4 +63,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: release-files/WC3ObjectEditor-windows-x64.zip
+          files: |
+            release-files/WC3ObjectEditor-windows-x64.zip

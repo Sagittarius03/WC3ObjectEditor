@@ -228,6 +228,15 @@ def main() -> int:
         print(f"\n[!] pyinstaller завершился с кодом {rc}")
         return rc
 
+    stale_optimizer = OUT_DIR / "tools" / "Wc3MapOptimizer"
+    if stale_optimizer.exists():
+        shutil.rmtree(stale_optimizer, ignore_errors=True)
+        print(f"\n  → удалён устаревший VXJWTSOPT: {stale_optimizer}")
+        try:
+            stale_optimizer.parent.rmdir()
+        except OSError:
+            pass
+
     if not a.no_mpq:
         mpq = find_mpq_editor()
         if mpq is not None:

@@ -8,10 +8,11 @@ datas = [
     (str(root / "wc3_metadata.db"), "."),
     (str(root / "ui" / "model_preview_assets"), "ui/model_preview_assets"),
     (str(root / "assets" / "about"), "assets/about"),
+    (str(root / "assets" / "loading_screen"), "assets/loading_screen"),
 ]
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]
-for package in ("PySide6", "shiboken6", "spellchecker", "spylls", "texture2ddecoder", "mpyq", "py7zr", "rarfile"):
+for package in ("spellchecker", "spylls", "texture2ddecoder", "mpyq", "py7zr", "rarfile"):
     try:
         package_datas, package_bins, package_hidden = collect_all(package)
         datas += package_datas

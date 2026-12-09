@@ -1,9950 +1,5052 @@
-(function(global, factory) {
-	typeof exports === "object" && typeof module !== "undefined" ? factory(exports) : typeof define === "function" && define.amd ? define(["exports"], factory) : (global = typeof globalThis !== "undefined" ? globalThis : global || self, factory(global.war3model = {}));
-})(this, function(exports) {
-	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-	//#region \0rolldown/runtime.js
-	var __defProp = Object.defineProperty;
-	var __exportAll = (all, no_symbols) => {
-		let target = {};
-		for (var name in all) __defProp(target, name, {
-			get: all[name],
-			enumerable: true
-		});
-		if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
-		return target;
-	};
-	//#endregion
-	//#region model.ts
-	var model_exports = /* @__PURE__ */ __exportAll({
-		CollisionShapeType: () => CollisionShapeType,
-		FilterMode: () => FilterMode,
-		GeosetAnimFlags: () => GeosetAnimFlags,
-		LayerShading: () => LayerShading,
-		LightType: () => LightType,
-		LineType: () => LineType,
-		MaterialRenderMode: () => MaterialRenderMode,
-		NodeFlags: () => NodeFlags,
-		NodeType: () => NodeType,
-		ParticleEmitter2FilterMode: () => ParticleEmitter2FilterMode,
-		ParticleEmitter2Flags: () => ParticleEmitter2Flags,
-		ParticleEmitter2FramesFlags: () => ParticleEmitter2FramesFlags,
-		ParticleEmitterFlags: () => ParticleEmitterFlags,
-		ParticleEmitterPopcornFlags: () => ParticleEmitterPopcornFlags,
-		TextureFlags: () => TextureFlags
-	});
-	var TextureFlags = /* @__PURE__ */ function(TextureFlags) {
-		TextureFlags[TextureFlags["WrapWidth"] = 1] = "WrapWidth";
-		TextureFlags[TextureFlags["WrapHeight"] = 2] = "WrapHeight";
-		return TextureFlags;
-	}({});
-	var FilterMode = /* @__PURE__ */ function(FilterMode) {
-		FilterMode[FilterMode["None"] = 0] = "None";
-		FilterMode[FilterMode["Transparent"] = 1] = "Transparent";
-		FilterMode[FilterMode["Blend"] = 2] = "Blend";
-		FilterMode[FilterMode["Additive"] = 3] = "Additive";
-		FilterMode[FilterMode["AddAlpha"] = 4] = "AddAlpha";
-		FilterMode[FilterMode["Modulate"] = 5] = "Modulate";
-		FilterMode[FilterMode["Modulate2x"] = 6] = "Modulate2x";
-		return FilterMode;
-	}({});
-	var LineType = /* @__PURE__ */ function(LineType) {
-		LineType[LineType["DontInterp"] = 0] = "DontInterp";
-		LineType[LineType["Linear"] = 1] = "Linear";
-		LineType[LineType["Hermite"] = 2] = "Hermite";
-		LineType[LineType["Bezier"] = 3] = "Bezier";
-		return LineType;
-	}({});
-	var LayerShading = /* @__PURE__ */ function(LayerShading) {
-		LayerShading[LayerShading["Unshaded"] = 1] = "Unshaded";
-		LayerShading[LayerShading["SphereEnvMap"] = 2] = "SphereEnvMap";
-		LayerShading[LayerShading["TwoSided"] = 16] = "TwoSided";
-		LayerShading[LayerShading["Unfogged"] = 32] = "Unfogged";
-		LayerShading[LayerShading["NoDepthTest"] = 64] = "NoDepthTest";
-		LayerShading[LayerShading["NoDepthSet"] = 128] = "NoDepthSet";
-		return LayerShading;
-	}({});
-	var MaterialRenderMode = /* @__PURE__ */ function(MaterialRenderMode) {
-		MaterialRenderMode[MaterialRenderMode["ConstantColor"] = 1] = "ConstantColor";
-		MaterialRenderMode[MaterialRenderMode["SortPrimsFarZ"] = 16] = "SortPrimsFarZ";
-		MaterialRenderMode[MaterialRenderMode["FullResolution"] = 32] = "FullResolution";
-		return MaterialRenderMode;
-	}({});
-	var GeosetAnimFlags = /* @__PURE__ */ function(GeosetAnimFlags) {
-		GeosetAnimFlags[GeosetAnimFlags["DropShadow"] = 1] = "DropShadow";
-		GeosetAnimFlags[GeosetAnimFlags["Color"] = 2] = "Color";
-		return GeosetAnimFlags;
-	}({});
-	var NodeFlags = /* @__PURE__ */ function(NodeFlags) {
-		NodeFlags[NodeFlags["DontInheritTranslation"] = 1] = "DontInheritTranslation";
-		NodeFlags[NodeFlags["DontInheritRotation"] = 2] = "DontInheritRotation";
-		NodeFlags[NodeFlags["DontInheritScaling"] = 4] = "DontInheritScaling";
-		NodeFlags[NodeFlags["Billboarded"] = 8] = "Billboarded";
-		NodeFlags[NodeFlags["BillboardedLockX"] = 16] = "BillboardedLockX";
-		NodeFlags[NodeFlags["BillboardedLockY"] = 32] = "BillboardedLockY";
-		NodeFlags[NodeFlags["BillboardedLockZ"] = 64] = "BillboardedLockZ";
-		NodeFlags[NodeFlags["CameraAnchored"] = 128] = "CameraAnchored";
-		return NodeFlags;
-	}({});
-	var NodeType = /* @__PURE__ */ function(NodeType) {
-		NodeType[NodeType["Helper"] = 0] = "Helper";
-		NodeType[NodeType["Bone"] = 256] = "Bone";
-		NodeType[NodeType["Light"] = 512] = "Light";
-		NodeType[NodeType["EventObject"] = 1024] = "EventObject";
-		NodeType[NodeType["Attachment"] = 2048] = "Attachment";
-		NodeType[NodeType["ParticleEmitter"] = 4096] = "ParticleEmitter";
-		NodeType[NodeType["CollisionShape"] = 8192] = "CollisionShape";
-		NodeType[NodeType["RibbonEmitter"] = 16384] = "RibbonEmitter";
-		return NodeType;
-	}({});
-	var CollisionShapeType = /* @__PURE__ */ function(CollisionShapeType) {
-		CollisionShapeType[CollisionShapeType["Box"] = 0] = "Box";
-		CollisionShapeType[CollisionShapeType["Sphere"] = 2] = "Sphere";
-		return CollisionShapeType;
-	}({});
-	var ParticleEmitterFlags = /* @__PURE__ */ function(ParticleEmitterFlags) {
-		ParticleEmitterFlags[ParticleEmitterFlags["EmitterUsesMDL"] = 32768] = "EmitterUsesMDL";
-		ParticleEmitterFlags[ParticleEmitterFlags["EmitterUsesTGA"] = 65536] = "EmitterUsesTGA";
-		return ParticleEmitterFlags;
-	}({});
-	var ParticleEmitter2Flags = /* @__PURE__ */ function(ParticleEmitter2Flags) {
-		ParticleEmitter2Flags[ParticleEmitter2Flags["Unshaded"] = 32768] = "Unshaded";
-		ParticleEmitter2Flags[ParticleEmitter2Flags["SortPrimsFarZ"] = 65536] = "SortPrimsFarZ";
-		ParticleEmitter2Flags[ParticleEmitter2Flags["LineEmitter"] = 131072] = "LineEmitter";
-		ParticleEmitter2Flags[ParticleEmitter2Flags["Unfogged"] = 262144] = "Unfogged";
-		ParticleEmitter2Flags[ParticleEmitter2Flags["ModelSpace"] = 524288] = "ModelSpace";
-		ParticleEmitter2Flags[ParticleEmitter2Flags["XYQuad"] = 1048576] = "XYQuad";
-		return ParticleEmitter2Flags;
-	}({});
-	var ParticleEmitter2FilterMode = /* @__PURE__ */ function(ParticleEmitter2FilterMode) {
-		ParticleEmitter2FilterMode[ParticleEmitter2FilterMode["Blend"] = 0] = "Blend";
-		ParticleEmitter2FilterMode[ParticleEmitter2FilterMode["Additive"] = 1] = "Additive";
-		ParticleEmitter2FilterMode[ParticleEmitter2FilterMode["Modulate"] = 2] = "Modulate";
-		ParticleEmitter2FilterMode[ParticleEmitter2FilterMode["Modulate2x"] = 3] = "Modulate2x";
-		ParticleEmitter2FilterMode[ParticleEmitter2FilterMode["AlphaKey"] = 4] = "AlphaKey";
-		return ParticleEmitter2FilterMode;
-	}({});
-	var ParticleEmitter2FramesFlags = /* @__PURE__ */ function(ParticleEmitter2FramesFlags) {
-		ParticleEmitter2FramesFlags[ParticleEmitter2FramesFlags["Head"] = 1] = "Head";
-		ParticleEmitter2FramesFlags[ParticleEmitter2FramesFlags["Tail"] = 2] = "Tail";
-		return ParticleEmitter2FramesFlags;
-	}({});
-	var LightType = /* @__PURE__ */ function(LightType) {
-		LightType[LightType["Omnidirectional"] = 0] = "Omnidirectional";
-		LightType[LightType["Directional"] = 1] = "Directional";
-		LightType[LightType["Ambient"] = 2] = "Ambient";
-		return LightType;
-	}({});
-	var ParticleEmitterPopcornFlags = /* @__PURE__ */ function(ParticleEmitterPopcornFlags) {
-		ParticleEmitterPopcornFlags[ParticleEmitterPopcornFlags["Unshaded"] = 32768] = "Unshaded";
-		ParticleEmitterPopcornFlags[ParticleEmitterPopcornFlags["SortPrimsFarZ"] = 65536] = "SortPrimsFarZ";
-		ParticleEmitterPopcornFlags[ParticleEmitterPopcornFlags["Unfogged"] = 262144] = "Unfogged";
-		return ParticleEmitterPopcornFlags;
-	}({});
-	//#endregion
-	//#region renderer/util.ts
-	function mat4fromRotationOrigin(out, rotation, origin) {
-		const x = rotation[0], y = rotation[1], z = rotation[2], w = rotation[3], x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2, ox = origin[0], oy = origin[1], oz = origin[2];
-		out[0] = 1 - (yy + zz);
-		out[1] = xy + wz;
-		out[2] = xz - wy;
-		out[3] = 0;
-		out[4] = xy - wz;
-		out[5] = 1 - (xx + zz);
-		out[6] = yz + wx;
-		out[7] = 0;
-		out[8] = xz + wy;
-		out[9] = yz - wx;
-		out[10] = 1 - (xx + yy);
-		out[11] = 0;
-		out[12] = ox - (out[0] * ox + out[4] * oy + out[8] * oz);
-		out[13] = oy - (out[1] * ox + out[5] * oy + out[9] * oz);
-		out[14] = oz - (out[2] * ox + out[6] * oy + out[10] * oz);
-		out[15] = 1;
-		return out;
-	}
-	function rand(from, to) {
-		return from + Math.random() * (to - from);
-	}
-	function degToRad(angle) {
-		return angle * Math.PI / 180;
-	}
-	function getShader(gl, source, type) {
-		const shader = gl.createShader(type);
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-			alert(gl.getShaderInfoLog(shader));
-			return null;
-		}
-		return shader;
-	}
-	function isWebGL2(gl) {
-		return gl instanceof WebGL2RenderingContext;
-	}
-	var LAYER_TEXTURE_NAME_MAP = {
-		"TextureID": 0,
-		"NormalTextureID": 1,
-		"ORMTextureID": 2,
-		"EmissiveTextureID": 3,
-		"TeamColorTextureID": 4,
-		"ReflectionsTextureID": 5
-	};
-	var LAYER_TEXTURE_ID_MAP = [
-		"TextureID",
-		"NormalTextureID",
-		"ORMTextureID",
-		"EmissiveTextureID",
-		"TeamColorTextureID",
-		"ReflectionsTextureID"
-	];
-	//#endregion
-	//#region mdl/parse.ts
-	var State$1 = class {
-		constructor(str) {
-			this.str = str;
-			this.pos = 0;
-		}
-		char() {
-			if (this.pos >= this.str.length) throwError(this, "incorrect model data");
-			return this.str[this.pos];
-		}
-	};
-	function throwError(state, str = "") {
-		throw new Error(`SyntaxError, near ${state.pos}` + (str ? ", " + str : ""));
-	}
-	function parseComment(state) {
-		if (state.char() === "/" && state.str[state.pos + 1] === "/") {
-			state.pos += 2;
-			while (state.pos < state.str.length && state.str[++state.pos] !== "\n");
-			++state.pos;
-			return true;
-		}
-		return false;
-	}
-	var spaceRE = /\s/i;
-	function parseSpace(state) {
-		while (state.pos < state.str.length && spaceRE.test(state.char())) ++state.pos;
-	}
-	var keywordFirstCharRE = /[a-z]/i;
-	var keywordOtherCharRE = /[a-z0-9]/i;
-	function parseKeyword(state) {
-		if (!keywordFirstCharRE.test(state.char())) return null;
-		let keyword = state.char();
-		++state.pos;
-		while (keywordOtherCharRE.test(state.char())) keyword += state.str[state.pos++];
-		parseSpace(state);
-		return keyword;
-	}
-	function parseSymbol(state, symbol) {
-		if (state.char() === symbol) {
-			++state.pos;
-			parseSpace(state);
-		}
-	}
-	function strictParseSymbol(state, symbol) {
-		if (state.char() !== symbol) throwError(state, `extected ${symbol}`);
-		++state.pos;
-		parseSpace(state);
-	}
-	function parseString(state) {
-		if (state.char() === "\"") {
-			const start = ++state.pos;
-			while (state.char() !== "\"") ++state.pos;
-			++state.pos;
-			const res = state.str.substring(start, state.pos - 1);
-			parseSpace(state);
-			return res;
-		}
-		return null;
-	}
-	var numberFirstCharRE = /[-0-9]/;
-	var numberOtherCharRE = /[-+.0-9e]/i;
-	function parseNumber(state) {
-		if (numberFirstCharRE.test(state.char())) {
-			const start = state.pos;
-			++state.pos;
-			while (numberOtherCharRE.test(state.char())) ++state.pos;
-			const res = parseFloat(state.str.substring(start, state.pos));
-			parseSpace(state);
-			return res;
-		}
-		return null;
-	}
-	function parseArray(state, arr, pos) {
-		if (state.char() !== "{") return null;
-		if (!arr) {
-			arr = [];
-			pos = 0;
-		}
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const num = parseNumber(state);
-			if (num === null) throwError(state, "expected number");
-			arr[pos++] = num;
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		return arr;
-	}
-	function parseArrayCounted(state, arr, pos) {
-		if (state.char() !== "{") return 0;
-		const start = pos;
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const num = parseNumber(state);
-			if (num === null) throwError(state, "expected number");
-			arr[pos++] = num;
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		return pos - start;
-	}
-	function parseArrayOrSingleItem(state, arr) {
-		if (state.char() !== "{") {
-			arr[0] = parseNumber(state);
-			return arr;
-		}
-		let pos = 0;
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const num = parseNumber(state);
-			if (num === null) throwError(state, "expected number");
-			arr[pos++] = num;
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		return arr;
-	}
-	function parseObject(state) {
-		let prefix = null;
-		const obj = {};
-		if (state.char() !== "{") {
-			prefix = parseString(state);
-			if (prefix === null) prefix = parseNumber(state);
-			if (prefix === null) throwError(state, "expected string or number");
-		}
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Interval") obj[keyword] = parseArray(state, new Uint32Array(2), 0);
-			else if (keyword === "MinimumExtent" || keyword === "MaximumExtent") obj[keyword] = parseArray(state, new Float32Array(3), 0);
-			else {
-				obj[keyword] = parseArray(state) || parseString(state);
-				if (obj[keyword] === null) obj[keyword] = parseNumber(state);
-			}
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		return [prefix, obj];
-	}
-	function parseVersion$1(state, model) {
-		const [_unused, obj] = parseObject(state);
-		if (obj.FormatVersion) model.Version = obj.FormatVersion;
-	}
-	function parseModelInfo$1(state, model) {
-		const [name, obj] = parseObject(state);
-		model.Info = obj;
-		model.Info.Name = name;
-	}
-	function parseSequences$1(state, model) {
-		parseNumber(state);
-		strictParseSymbol(state, "{");
-		const res = [];
-		while (state.char() !== "}") {
-			parseKeyword(state);
-			const [name, obj] = parseObject(state);
-			obj.Name = name;
-			obj.NonLooping = "NonLooping" in obj;
-			obj.MoveSpeed = obj.MoveSpeed || 0;
-			obj.Rarity = obj.Rarity || 0;
-			res.push(obj);
-		}
-		strictParseSymbol(state, "}");
-		model.Sequences = res;
-	}
-	function parseTextures$1(state, model) {
-		const res = [];
-		parseNumber(state);
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			parseKeyword(state);
-			const [_unused, obj] = parseObject(state);
-			obj.Flags = 0;
-			if ("WrapWidth" in obj) {
-				obj.Flags += TextureFlags.WrapWidth;
-				delete obj.WrapWidth;
-			}
-			if ("WrapHeight" in obj) {
-				obj.Flags += TextureFlags.WrapHeight;
-				delete obj.WrapHeight;
-			}
-			res.push(obj);
-		}
-		strictParseSymbol(state, "}");
-		model.Textures = res;
-	}
-	var AnimVectorType$2 = /* @__PURE__ */ function(AnimVectorType) {
-		AnimVectorType[AnimVectorType["INT1"] = 0] = "INT1";
-		AnimVectorType[AnimVectorType["FLOAT1"] = 1] = "FLOAT1";
-		AnimVectorType[AnimVectorType["FLOAT3"] = 2] = "FLOAT3";
-		AnimVectorType[AnimVectorType["FLOAT4"] = 3] = "FLOAT4";
-		return AnimVectorType;
-	}(AnimVectorType$2 || {});
-	var animVectorSize$2 = {
-		[AnimVectorType$2.INT1]: 1,
-		[AnimVectorType$2.FLOAT1]: 1,
-		[AnimVectorType$2.FLOAT3]: 3,
-		[AnimVectorType$2.FLOAT4]: 4
-	};
-	function parseAnimKeyframe(state, frame, type, lineType) {
-		const res = {
-			Frame: frame,
-			Vector: null
-		};
-		const Vector = type === AnimVectorType$2.INT1 ? Int32Array : Float32Array;
-		const itemCount = animVectorSize$2[type];
-		res.Vector = parseArrayOrSingleItem(state, new Vector(itemCount));
-		strictParseSymbol(state, ",");
-		if (lineType === LineType.Hermite || lineType === LineType.Bezier) {
-			parseKeyword(state);
-			res.InTan = parseArrayOrSingleItem(state, new Vector(itemCount));
-			strictParseSymbol(state, ",");
-			parseKeyword(state);
-			res.OutTan = parseArrayOrSingleItem(state, new Vector(itemCount));
-			strictParseSymbol(state, ",");
-		}
-		return res;
-	}
-	function parseAnimVector(state, type) {
-		const animVector = {
-			LineType: LineType.DontInterp,
-			GlobalSeqId: null,
-			Keys: []
-		};
-		parseNumber(state);
-		strictParseSymbol(state, "{");
-		const lineType = parseKeyword(state);
-		if (lineType === "DontInterp" || lineType === "Linear" || lineType === "Hermite" || lineType === "Bezier") animVector.LineType = LineType[lineType];
-		strictParseSymbol(state, ",");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (keyword === "GlobalSeqId") {
-				animVector[keyword] = parseNumber(state);
-				strictParseSymbol(state, ",");
-			} else {
-				const frame = parseNumber(state);
-				if (frame === null) throwError(state, "expected frame number or GlobalSeqId");
-				strictParseSymbol(state, ":");
-				animVector.Keys.push(parseAnimKeyframe(state, frame, type, animVector.LineType));
-			}
-		}
-		strictParseSymbol(state, "}");
-		return animVector;
-	}
-	function parseLayer(state, model) {
-		const res = {
-			Alpha: null,
-			TVertexAnimId: null,
-			Shading: 0,
-			CoordId: 0
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (!isStatic && (keyword === "TextureID" || model.Version >= 1100 && keyword in LAYER_TEXTURE_NAME_MAP)) res[keyword] = parseAnimVector(state, AnimVectorType$2.INT1);
-			else if (!isStatic && keyword === "Alpha") res[keyword] = parseAnimVector(state, AnimVectorType$2.FLOAT1);
-			else if (keyword === "Unshaded" || keyword === "SphereEnvMap" || keyword === "TwoSided" || keyword === "Unfogged" || keyword === "NoDepthTest" || keyword === "NoDepthSet") res.Shading |= LayerShading[keyword];
-			else if (keyword === "FilterMode") {
-				const val = parseKeyword(state);
-				if (val === "None" || val === "Transparent" || val === "Blend" || val === "Additive" || val === "AddAlpha" || val === "Modulate" || val === "Modulate2x") res.FilterMode = FilterMode[val];
-			} else if (keyword === "TVertexAnimId") res.TVertexAnimId = parseNumber(state);
-			else if (model.Version >= 900 && keyword === "EmissiveGain") if (isStatic) res[keyword] = parseNumber(state);
-			else res[keyword] = parseAnimVector(state, AnimVectorType$2.FLOAT1);
-			else if (model.Version >= 1e3 && keyword === "FresnelColor") if (isStatic) res[keyword] = parseArray(state, new Float32Array(3), 0);
-			else res[keyword] = parseAnimVector(state, AnimVectorType$2.FLOAT3);
-			else if (model.Version >= 1e3 && (keyword === "FresnelOpacity" || keyword === "FresnelTeamColor")) if (isStatic) res[keyword] = parseNumber(state);
-			else res[keyword] = parseAnimVector(state, AnimVectorType$2.FLOAT1);
-			else {
-				let val = parseNumber(state);
-				if (val === null) val = parseKeyword(state);
-				res[keyword] = val;
-			}
-			parseSymbol(state, ",");
-			parseComment(state);
-			parseSpace(state);
-		}
-		strictParseSymbol(state, "}");
-		return res;
-	}
-	function parseMaterials$1(state, model) {
-		const res = [];
-		parseNumber(state);
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const obj = {
-				RenderMode: 0,
-				Layers: []
-			};
-			parseKeyword(state);
-			strictParseSymbol(state, "{");
-			while (state.char() !== "}") {
-				const keyword = parseKeyword(state);
-				if (!keyword) throwError(state);
-				if (keyword === "Layer") obj.Layers.push(parseLayer(state, model));
-				else if (keyword === "PriorityPlane" || keyword === "RenderMode") obj[keyword] = parseNumber(state);
-				else if (keyword === "ConstantColor" || keyword === "SortPrimsFarZ" || keyword === "FullResolution") obj.RenderMode |= MaterialRenderMode[keyword];
-				else if (model.Version >= 900 && model.Version <= 1100 && keyword === "Shader") obj[keyword] = parseString(state);
-				else throw new Error("Unknown material property " + keyword);
-				parseSymbol(state, ",");
-			}
-			strictParseSymbol(state, "}");
-			res.push(obj);
-		}
-		strictParseSymbol(state, "}");
-		model.Materials = res;
-	}
-	var GeosetPartType = /* @__PURE__ */ function(GeosetPartType) {
-		GeosetPartType[GeosetPartType["INT"] = 0] = "INT";
-		GeosetPartType[GeosetPartType["FLOAT"] = 1] = "FLOAT";
-		return GeosetPartType;
-	}(GeosetPartType || {});
-	function parseGeosetPart(state, countPerObj, type) {
-		const count = parseNumber(state);
-		const arr = new (type === GeosetPartType.FLOAT ? Float32Array : Uint8Array)(count * countPerObj);
-		strictParseSymbol(state, "{");
-		for (let index = 0; index < count; ++index) {
-			parseArray(state, arr, index * countPerObj);
-			strictParseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		return arr;
-	}
-	function parseGeoset(state, model) {
-		const res = {
-			Vertices: null,
-			Normals: null,
-			TVertices: [],
-			VertexGroup: new Uint8Array(0),
-			Faces: null,
-			Groups: null,
-			TotalGroupsCount: null,
-			MinimumExtent: null,
-			MaximumExtent: null,
-			BoundsRadius: 0,
-			Anims: [],
-			MaterialID: null,
-			SelectionGroup: null,
-			Unselectable: false
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Vertices" || keyword === "Normals" || keyword === "TVertices") {
-				let countPerObj = 3;
-				if (keyword === "TVertices") countPerObj = 2;
-				const arr = parseGeosetPart(state, countPerObj, GeosetPartType.FLOAT);
-				if (keyword === "TVertices") res.TVertices.push(arr);
-				else res[keyword] = arr;
-			} else if (keyword === "VertexGroup") {
-				res[keyword] = new Uint8Array(res.Vertices.length / 3);
-				parseArray(state, res[keyword], 0);
-			} else if (keyword === "Faces") {
-				const groupCount = parseNumber(state);
-				const indexCount = parseNumber(state);
-				let pos = 0;
-				res.Faces = new Uint16Array(indexCount);
-				strictParseSymbol(state, "{");
-				if (parseKeyword(state) !== "Triangles") throwError(state, "unexpected faces type");
-				strictParseSymbol(state, "{");
-				for (let g = 0; g < groupCount; ++g) {
-					const count = parseArrayCounted(state, res.Faces, pos);
-					if (!count) throwError(state, "expected array");
-					pos += count;
-					parseSymbol(state, ",");
-				}
-				if (pos !== indexCount || indexCount % 3 !== 0) throwError(state, "mismatched faces array");
-				strictParseSymbol(state, "}");
-				strictParseSymbol(state, "}");
-			} else if (keyword === "Groups") {
-				const groups = [];
-				parseNumber(state);
-				res.TotalGroupsCount = parseNumber(state);
-				strictParseSymbol(state, "{");
-				while (state.char() !== "}") {
-					parseKeyword(state);
-					groups.push(parseArray(state));
-					parseSymbol(state, ",");
-				}
-				strictParseSymbol(state, "}");
-				res.Groups = groups;
-			} else if (keyword === "MinimumExtent" || keyword === "MaximumExtent") {
-				res[keyword] = parseArray(state, new Float32Array(3), 0);
-				strictParseSymbol(state, ",");
-			} else if (keyword === "BoundsRadius" || keyword === "MaterialID" || keyword === "SelectionGroup") {
-				res[keyword] = parseNumber(state);
-				strictParseSymbol(state, ",");
-			} else if (keyword === "Anim") {
-				const [_unused, obj] = parseObject(state);
-				if (obj.Alpha === void 0) obj.Alpha = 1;
-				res.Anims.push(obj);
-			} else if (keyword === "Unselectable") {
-				res.Unselectable = true;
-				strictParseSymbol(state, ",");
-			} else if (model.Version >= 900) {
-				if (keyword === "LevelOfDetail") {
-					res.LevelOfDetail = parseNumber(state);
-					strictParseSymbol(state, ",");
-				} else if (keyword === "Name") {
-					res.Name = parseString(state);
-					strictParseSymbol(state, ",");
-				} else if (keyword === "Tangents") res.Tangents = parseGeosetPart(state, 4, GeosetPartType.FLOAT);
-				else if (keyword === "SkinWeights") res.SkinWeights = parseGeosetPart(state, 8, GeosetPartType.INT);
-			}
-		}
-		strictParseSymbol(state, "}");
-		model.Geosets.push(res);
-	}
-	function parseGeosetAnim(state, model) {
-		const res = {
-			GeosetId: -1,
-			Alpha: 1,
-			Color: null,
-			Flags: 0
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (keyword === "Alpha") if (isStatic) res.Alpha = parseNumber(state);
-			else res.Alpha = parseAnimVector(state, AnimVectorType$2.FLOAT1);
-			else if (keyword === "Color") if (isStatic) {
-				res.Color = parseArray(state, new Float32Array(3), 0);
-				res.Color.reverse();
-			} else {
-				res.Color = parseAnimVector(state, AnimVectorType$2.FLOAT3);
-				for (const key of res.Color.Keys) {
-					key.Vector.reverse();
-					if (key.InTan) {
-						key.InTan.reverse();
-						key.OutTan.reverse();
-					}
-				}
-			}
-			else if (keyword === "DropShadow") res.Flags |= GeosetAnimFlags[keyword];
-			else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.GeosetAnims.push(res);
-	}
-	function parseNode$1(state, type, model) {
-		const node = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Flags: NodeType[type]
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling" || keyword === "Visibility") {
-				let vectorType = AnimVectorType$2.FLOAT3;
-				if (keyword === "Rotation") vectorType = AnimVectorType$2.FLOAT4;
-				else if (keyword === "Visibility") vectorType = AnimVectorType$2.FLOAT1;
-				node[keyword] = parseAnimVector(state, vectorType);
-			} else if (keyword === "BillboardedLockZ" || keyword === "BillboardedLockY" || keyword === "BillboardedLockX" || keyword === "Billboarded" || keyword === "CameraAnchored") node.Flags |= NodeFlags[keyword];
-			else if (keyword === "DontInherit") {
-				strictParseSymbol(state, "{");
-				const val = parseKeyword(state);
-				if (val === "Translation") node.Flags |= NodeFlags.DontInheritTranslation;
-				else if (val === "Rotation") node.Flags |= NodeFlags.DontInheritRotation;
-				else if (val === "Scaling") node.Flags |= NodeFlags.DontInheritScaling;
-				strictParseSymbol(state, "}");
-			} else if (keyword === "Path") node[keyword] = parseString(state);
-			else {
-				let val = parseKeyword(state) || parseNumber(state);
-				if (keyword === "GeosetId" && val === "Multiple" || keyword === "GeosetAnimId" && val === "None") val = null;
-				node[keyword] = val;
-			}
-			parseSymbol(state, ",");
-			parseComment(state);
-			parseSpace(state);
-		}
-		strictParseSymbol(state, "}");
-		model.Nodes[node.ObjectId] = node;
-		return node;
-	}
-	function parseBone(state, model) {
-		const node = parseNode$1(state, "Bone", model);
-		model.Bones.push(node);
-	}
-	function parseHelper(state, model) {
-		const node = parseNode$1(state, "Helper", model);
-		model.Helpers.push(node);
-	}
-	function parseAttachment(state, model) {
-		const node = parseNode$1(state, "Attachment", model);
-		model.Attachments.push(node);
-	}
-	function parsePivotPoints$1(state, model) {
-		const count = parseNumber(state);
-		const res = [];
-		strictParseSymbol(state, "{");
-		for (let i = 0; i < count; ++i) {
-			res.push(parseArray(state, new Float32Array(3), 0));
-			strictParseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.PivotPoints = res;
-	}
-	function parseEventObject(state, model) {
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			EventTrack: null,
-			Flags: NodeType.EventObject
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "EventTrack") {
-				const count = parseNumber(state);
-				res.EventTrack = parseArray(state, new Uint32Array(count), 0);
-			} else if (keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling") res[keyword] = parseAnimVector(state, keyword === "Rotation" ? AnimVectorType$2.FLOAT4 : AnimVectorType$2.FLOAT3);
-			else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.EventObjects.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	function parseCollisionShape(state, model) {
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Shape: CollisionShapeType.Box,
-			Vertices: null,
-			Flags: NodeType.CollisionShape
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Sphere") res.Shape = CollisionShapeType.Sphere;
-			else if (keyword === "Box") res.Shape = CollisionShapeType.Box;
-			else if (keyword === "Vertices") {
-				const count = parseNumber(state);
-				const vertices = new Float32Array(count * 3);
-				strictParseSymbol(state, "{");
-				for (let i = 0; i < count; ++i) {
-					parseArray(state, vertices, i * 3);
-					strictParseSymbol(state, ",");
-				}
-				strictParseSymbol(state, "}");
-				res.Vertices = vertices;
-			} else if (keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling") res[keyword] = parseAnimVector(state, keyword === "Rotation" ? AnimVectorType$2.FLOAT4 : AnimVectorType$2.FLOAT3);
-			else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.CollisionShapes.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	function parseGlobalSequences$1(state, model) {
-		const res = [];
-		const count = parseNumber(state);
-		strictParseSymbol(state, "{");
-		for (let i = 0; i < count; ++i) {
-			if (parseKeyword(state) === "Duration") res.push(parseNumber(state));
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.GlobalSequences = res;
-	}
-	function parseUnknownBlock(state) {
-		let opened;
-		while (state.char() !== void 0 && state.char() !== "{") ++state.pos;
-		opened = 1;
-		++state.pos;
-		while (state.char() !== void 0 && opened > 0) {
-			if (state.char() === "{") ++opened;
-			else if (state.char() === "}") --opened;
-			++state.pos;
-		}
-		parseSpace(state);
-	}
-	function parseParticleEmitter(state, model) {
-		const res = {
-			ObjectId: null,
-			Parent: null,
-			Name: null,
-			Flags: 0
-		};
-		res.Name = parseString(state);
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (keyword === "ObjectId" || keyword === "Parent") res[keyword] = parseNumber(state);
-			else if (keyword === "EmitterUsesMDL" || keyword === "EmitterUsesTGA") res.Flags |= ParticleEmitterFlags[keyword];
-			else if (!isStatic && (keyword === "Visibility" || keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling" || keyword === "EmissionRate" || keyword === "Gravity" || keyword === "Longitude" || keyword === "Latitude")) {
-				let type = AnimVectorType$2.FLOAT3;
-				if (keyword === "Visibility" || keyword === "EmissionRate" || keyword === "Gravity" || keyword === "Longitude" || keyword === "Latitude") type = AnimVectorType$2.FLOAT1;
-				else if (keyword === "Rotation") type = AnimVectorType$2.FLOAT4;
-				res[keyword] = parseAnimVector(state, type);
-			} else if (keyword === "Particle") {
-				strictParseSymbol(state, "{");
-				while (state.char() !== "}") {
-					let keyword2 = parseKeyword(state);
-					let isStatic2 = false;
-					if (keyword2 === "static") {
-						isStatic2 = true;
-						keyword2 = parseKeyword(state);
-					}
-					if (!isStatic2 && (keyword2 === "LifeSpan" || keyword2 === "InitVelocity")) res[keyword2] = parseAnimVector(state, AnimVectorType$2.FLOAT1);
-					else if (keyword2 === "LifeSpan" || keyword2 === "InitVelocity") res[keyword2] = parseNumber(state);
-					else if (keyword2 === "Path") res.Path = parseString(state);
-					parseSymbol(state, ",");
-				}
-				strictParseSymbol(state, "}");
-			} else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.ParticleEmitters.push(res);
-	}
-	function parseParticleEmitter2(state, model) {
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Flags: NodeType.ParticleEmitter,
-			FrameFlags: 0
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (!isStatic && (keyword === "Speed" || keyword === "Latitude" || keyword === "Visibility" || keyword === "EmissionRate" || keyword === "Width" || keyword === "Length" || keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling" || keyword === "Gravity" || keyword === "Variation")) {
-				let type = AnimVectorType$2.FLOAT3;
-				switch (keyword) {
-					case "Rotation":
-						type = AnimVectorType$2.FLOAT4;
-						break;
-					case "Speed":
-					case "Latitude":
-					case "Visibility":
-					case "EmissionRate":
-					case "Width":
-					case "Length":
-					case "Gravity":
-					case "Variation":
-						type = AnimVectorType$2.FLOAT1;
-						break;
-				}
-				res[keyword] = parseAnimVector(state, type);
-			} else if (keyword === "Variation" || keyword === "Gravity" || keyword === "ReplaceableId" || keyword === "PriorityPlane") res[keyword] = parseNumber(state);
-			else if (keyword === "SortPrimsFarZ" || keyword === "Unshaded" || keyword === "LineEmitter" || keyword === "Unfogged" || keyword === "ModelSpace" || keyword === "XYQuad") res.Flags |= ParticleEmitter2Flags[keyword];
-			else if (keyword === "Both") res.FrameFlags |= ParticleEmitter2FramesFlags.Head | ParticleEmitter2FramesFlags.Tail;
-			else if (keyword === "Head" || keyword === "Tail") res.FrameFlags |= ParticleEmitter2FramesFlags[keyword];
-			else if (keyword === "Squirt") res[keyword] = true;
-			else if (keyword === "DontInherit") {
-				strictParseSymbol(state, "{");
-				const val = parseKeyword(state);
-				if (val === "Translation") res.Flags |= NodeFlags.DontInheritTranslation;
-				else if (val === "Rotation") res.Flags |= NodeFlags.DontInheritRotation;
-				else if (val === "Scaling") res.Flags |= NodeFlags.DontInheritScaling;
-				strictParseSymbol(state, "}");
-			} else if (keyword === "SegmentColor") {
-				const colors = [];
-				strictParseSymbol(state, "{");
-				while (state.char() !== "}") {
-					parseKeyword(state);
-					const colorArr = new Float32Array(3);
-					parseArray(state, colorArr, 0);
-					const temp = colorArr[0];
-					colorArr[0] = colorArr[2];
-					colorArr[2] = temp;
-					colors.push(colorArr);
-					parseSymbol(state, ",");
-				}
-				strictParseSymbol(state, "}");
-				res.SegmentColor = colors;
-			} else if (keyword === "Alpha") {
-				res.Alpha = new Uint8Array(3);
-				parseArray(state, res.Alpha, 0);
-			} else if (keyword === "ParticleScaling") {
-				res[keyword] = new Float32Array(3);
-				parseArray(state, res[keyword], 0);
-			} else if (keyword === "LifeSpanUVAnim" || keyword === "DecayUVAnim" || keyword === "TailUVAnim" || keyword === "TailDecayUVAnim") {
-				res[keyword] = new Uint32Array(3);
-				parseArray(state, res[keyword], 0);
-			} else if (keyword === "Transparent" || keyword === "Blend" || keyword === "Additive" || keyword === "AlphaKey" || keyword === "Modulate" || keyword === "Modulate2x") res.FilterMode = ParticleEmitter2FilterMode[keyword];
-			else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.ParticleEmitters2.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	function parseCamera(state, model) {
-		const res = {
-			Name: null,
-			Position: null,
-			FieldOfView: 0,
-			NearClip: 0,
-			FarClip: 0,
-			TargetPosition: null
-		};
-		res.Name = parseString(state);
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Position") {
-				res.Position = new Float32Array(3);
-				parseArray(state, res.Position, 0);
-			} else if (keyword === "FieldOfView" || keyword === "NearClip" || keyword === "FarClip") res[keyword] = parseNumber(state);
-			else if (keyword === "Target") {
-				strictParseSymbol(state, "{");
-				while (state.char() !== "}") {
-					const keyword2 = parseKeyword(state);
-					if (keyword2 === "Position") {
-						res.TargetPosition = new Float32Array(3);
-						parseArray(state, res.TargetPosition, 0);
-					} else if (keyword2 === "Translation") res.TargetTranslation = parseAnimVector(state, AnimVectorType$2.FLOAT3);
-					parseSymbol(state, ",");
-				}
-				strictParseSymbol(state, "}");
-			} else if (keyword === "Translation" || keyword === "Rotation") res[keyword] = parseAnimVector(state, keyword === "Rotation" ? AnimVectorType$2.FLOAT1 : AnimVectorType$2.FLOAT3);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.Cameras.push(res);
-	}
-	function parseLight(state, model) {
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Flags: NodeType.Light,
-			LightType: 0
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (!isStatic && (keyword === "Visibility" || keyword === "Color" || keyword === "Intensity" || keyword === "AmbIntensity" || keyword === "AmbColor" || keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling" || keyword === "AttenuationStart" || keyword === "AttenuationEnd")) {
-				let type = AnimVectorType$2.FLOAT3;
-				switch (keyword) {
-					case "Rotation":
-						type = AnimVectorType$2.FLOAT4;
-						break;
-					case "Visibility":
-					case "Intensity":
-					case "AmbIntensity":
-					case "AttenuationStart":
-					case "AttenuationEnd":
-						type = AnimVectorType$2.FLOAT1;
-						break;
-				}
-				res[keyword] = parseAnimVector(state, type);
-				if (keyword === "Color" || keyword === "AmbColor") for (const key of res[keyword].Keys) {
-					key.Vector.reverse();
-					if (key.InTan) {
-						key.InTan.reverse();
-						key.OutTan.reverse();
-					}
-				}
-			} else if (keyword === "Omnidirectional" || keyword === "Directional" || keyword === "Ambient") res.LightType = LightType[keyword];
-			else if (keyword === "Color" || keyword === "AmbColor") {
-				const color = new Float32Array(3);
-				parseArray(state, color, 0);
-				const temp = color[0];
-				color[0] = color[2];
-				color[2] = temp;
-				res[keyword] = color;
-			} else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.Lights.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	function parseTextureAnims$1(state, model) {
-		const res = [];
-		parseNumber(state);
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const obj = {};
-			parseKeyword(state);
-			strictParseSymbol(state, "{");
-			while (state.char() !== "}") {
-				const keyword = parseKeyword(state);
-				if (!keyword) throwError(state);
-				if (keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling") obj[keyword] = parseAnimVector(state, keyword === "Rotation" ? AnimVectorType$2.FLOAT4 : AnimVectorType$2.FLOAT3);
-				else throw new Error("Unknown texture anim property " + keyword);
-				parseSymbol(state, ",");
-			}
-			strictParseSymbol(state, "}");
-			res.push(obj);
-		}
-		strictParseSymbol(state, "}");
-		model.TextureAnims = res;
-	}
-	function parseRibbonEmitter(state, model) {
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Flags: NodeType.RibbonEmitter,
-			HeightAbove: null,
-			HeightBelow: null,
-			Alpha: null,
-			Color: null,
-			LifeSpan: null,
-			TextureSlot: null,
-			EmissionRate: null,
-			Rows: null,
-			Columns: null,
-			MaterialID: 0,
-			Gravity: null,
-			Visibility: null
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (!isStatic && (keyword === "Visibility" || keyword === "HeightAbove" || keyword === "HeightBelow" || keyword === "Translation" || keyword === "Rotation" || keyword === "Scaling" || keyword === "Alpha" || keyword === "TextureSlot")) {
-				let type = AnimVectorType$2.FLOAT3;
-				switch (keyword) {
-					case "Rotation":
-						type = AnimVectorType$2.FLOAT4;
-						break;
-					case "Visibility":
-					case "HeightAbove":
-					case "HeightBelow":
-					case "Alpha":
-						type = AnimVectorType$2.FLOAT1;
-						break;
-					case "TextureSlot":
-						type = AnimVectorType$2.INT1;
-						break;
-				}
-				res[keyword] = parseAnimVector(state, type);
-			} else if (keyword === "Color") {
-				const color = new Float32Array(3);
-				parseArray(state, color, 0);
-				const temp = color[0];
-				color[0] = color[2];
-				color[2] = temp;
-				res[keyword] = color;
-			} else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.RibbonEmitters.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	function parseFaceFX$1(state, model) {
-		if (model.Version < 900) throwError(state, "Unexpected model chunk FaceFX");
-		const res = {
-			Name: parseString(state),
-			Path: ""
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			const keyword = parseKeyword(state);
-			if (!keyword) throwError(state);
-			if (keyword === "Path") res.Path = parseString(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.FaceFX = model.FaceFX || [];
-		model.FaceFX.push(res);
-	}
-	function parseBindPose$1(state, model) {
-		if (model.Version < 900) throwError(state, "Unexpected model chunk BindPose");
-		const res = { Matrices: [] };
-		strictParseSymbol(state, "{");
-		parseKeyword(state);
-		const count = parseNumber(state);
-		strictParseSymbol(state, "{");
-		for (let i = 0; i < count; ++i) {
-			const matrix = new Float32Array(12);
-			parseArray(state, matrix, 0);
-			parseSymbol(state, ",");
-			res.Matrices.push(matrix);
-		}
-		strictParseSymbol(state, "}");
-		strictParseSymbol(state, "}");
-		model.BindPoses = model.BindPoses || [];
-		model.BindPoses.push(res);
-	}
-	function parseParticleEmitterPopcorn$1(state, model) {
-		if (model.Version < 900) throwError(state, "Unexpected model chunk ParticleEmitterPopcorn");
-		const res = {
-			Name: parseString(state),
-			ObjectId: null,
-			Parent: null,
-			PivotPoint: null,
-			Flags: NodeType.ParticleEmitter
-		};
-		strictParseSymbol(state, "{");
-		while (state.char() !== "}") {
-			let keyword = parseKeyword(state);
-			let isStatic = false;
-			if (!keyword) throwError(state);
-			if (keyword === "static") {
-				isStatic = true;
-				keyword = parseKeyword(state);
-			}
-			if (!isStatic && (keyword === "LifeSpan" || keyword === "EmissionRate" || keyword === "Speed" || keyword === "Color" || keyword === "Alpha" || keyword === "Visibility" || keyword === "Rotation" || keyword === "Scaling" || keyword === "Translation")) {
-				let type = AnimVectorType$2.FLOAT3;
-				switch (keyword) {
-					case "LifeSpan":
-					case "EmissionRate":
-					case "Speed":
-					case "Alpha":
-					case "Visibility":
-						type = AnimVectorType$2.FLOAT1;
-						break;
-				}
-				res[keyword] = parseAnimVector(state, type);
-			} else if (keyword === "LifeSpan" || keyword === "EmissionRate" || keyword === "Speed" || keyword === "Alpha") res[keyword] = parseNumber(state);
-			else if (keyword === "Color") res[keyword] = parseArray(state, new Float32Array(3), 0);
-			else if (keyword === "ReplaceableId") res[keyword] = parseNumber(state);
-			else if (keyword === "Path" || keyword === "AnimVisibilityGuide") res[keyword] = parseString(state);
-			else if (keyword === "Unshaded" || keyword === "SortPrimsFarZ" || keyword === "Unfogged") {
-				if (keyword === "Unshaded") res.Flags |= ParticleEmitterPopcornFlags.Unshaded;
-				else if (keyword === "Unfogged") res.Flags |= ParticleEmitterPopcornFlags.Unfogged;
-				else if (keyword === "SortPrimsFarZ") res.Flags |= ParticleEmitterPopcornFlags.SortPrimsFarZ;
-			} else res[keyword] = parseNumber(state);
-			parseSymbol(state, ",");
-		}
-		strictParseSymbol(state, "}");
-		model.ParticleEmitterPopcorns = model.ParticleEmitterPopcorns || [];
-		model.ParticleEmitterPopcorns.push(res);
-		model.Nodes[res.ObjectId] = res;
-	}
-	var parsers$1 = {
-		Version: parseVersion$1,
-		Model: parseModelInfo$1,
-		Sequences: parseSequences$1,
-		Textures: parseTextures$1,
-		Materials: parseMaterials$1,
-		Geoset: parseGeoset,
-		GeosetAnim: parseGeosetAnim,
-		Bone: parseBone,
-		Helper: parseHelper,
-		Attachment: parseAttachment,
-		PivotPoints: parsePivotPoints$1,
-		EventObject: parseEventObject,
-		CollisionShape: parseCollisionShape,
-		GlobalSequences: parseGlobalSequences$1,
-		ParticleEmitter: parseParticleEmitter,
-		ParticleEmitter2: parseParticleEmitter2,
-		Camera: parseCamera,
-		Light: parseLight,
-		TextureAnims: parseTextureAnims$1,
-		RibbonEmitter: parseRibbonEmitter,
-		FaceFX: parseFaceFX$1,
-		BindPose: parseBindPose$1,
-		ParticleEmitterPopcorn: parseParticleEmitterPopcorn$1
-	};
-	function parse(str) {
-		const state = new State$1(str);
-		const model = {
-			Version: 800,
-			Info: {
-				Name: "",
-				MinimumExtent: null,
-				MaximumExtent: null,
-				BoundsRadius: 0,
-				BlendTime: 150
-			},
-			Sequences: [],
-			GlobalSequences: [],
-			Textures: [],
-			Materials: [],
-			TextureAnims: [],
-			Geosets: [],
-			GeosetAnims: [],
-			Bones: [],
-			Helpers: [],
-			Attachments: [],
-			EventObjects: [],
-			ParticleEmitters: [],
-			ParticleEmitters2: [],
-			Cameras: [],
-			Lights: [],
-			RibbonEmitters: [],
-			CollisionShapes: [],
-			PivotPoints: [],
-			Nodes: []
-		};
-		while (state.pos < state.str.length) {
-			while (parseComment(state));
-			const keyword = parseKeyword(state);
-			if (keyword) if (keyword in parsers$1) parsers$1[keyword](state, model);
-			else parseUnknownBlock(state);
-			else break;
-		}
-		for (let i = 0; i < model.Nodes.length; ++i) if (model.PivotPoints[i]) model.Nodes[i].PivotPoint = model.PivotPoints[i];
-		return model;
-	}
-	//#endregion
-	//#region mdx/parse.ts
-	var BIG_ENDIAN$1 = true;
-	var NONE$1 = -1;
-	var AnimVectorType$1 = /* @__PURE__ */ function(AnimVectorType) {
-		AnimVectorType[AnimVectorType["INT1"] = 0] = "INT1";
-		AnimVectorType[AnimVectorType["FLOAT1"] = 1] = "FLOAT1";
-		AnimVectorType[AnimVectorType["FLOAT3"] = 2] = "FLOAT3";
-		AnimVectorType[AnimVectorType["FLOAT4"] = 3] = "FLOAT4";
-		return AnimVectorType;
-	}(AnimVectorType$1 || {});
-	var animVectorSize$1 = {
-		[AnimVectorType$1.INT1]: 1,
-		[AnimVectorType$1.FLOAT1]: 1,
-		[AnimVectorType$1.FLOAT3]: 3,
-		[AnimVectorType$1.FLOAT4]: 4
-	};
-	var State = class {
-		constructor(arrayBuffer) {
-			this.ab = arrayBuffer;
-			this.pos = 0;
-			this.length = arrayBuffer.byteLength;
-			this.view = new DataView(this.ab);
-			this.uint = new Uint8Array(this.ab);
-		}
-		keyword() {
-			const res = String.fromCharCode(this.uint[this.pos], this.uint[this.pos + 1], this.uint[this.pos + 2], this.uint[this.pos + 3]);
-			this.pos += 4;
-			return res;
-		}
-		expectKeyword(keyword, errorText) {
-			if (this.keyword() !== keyword) throw new Error(errorText);
-		}
-		uint8() {
-			return this.view.getUint8(this.pos++);
-		}
-		uint16() {
-			const res = this.view.getUint16(this.pos, BIG_ENDIAN$1);
-			this.pos += 2;
-			return res;
-		}
-		int32() {
-			const res = this.view.getInt32(this.pos, BIG_ENDIAN$1);
-			this.pos += 4;
-			return res;
-		}
-		float32() {
-			const res = this.view.getFloat32(this.pos, BIG_ENDIAN$1);
-			this.pos += 4;
-			return res;
-		}
-		float32Array(len) {
-			const res = new Float32Array(len);
-			for (let i = 0; i < len; ++i) res[i] = this.float32();
-			return res;
-		}
-		uint8Array(len) {
-			const res = new Uint8Array(len);
-			for (let i = 0; i < len; ++i) res[i] = this.uint8();
-			return res;
-		}
-		str(length) {
-			let stringLength = length;
-			while (this.uint[this.pos + stringLength - 1] === 0 && stringLength > 0) --stringLength;
-			const res = String.fromCharCode.apply(String, this.uint.slice(this.pos, this.pos + stringLength));
-			this.pos += length;
-			return res;
-		}
-		animVector(type) {
-			const res = { Keys: [] };
-			const isInt = type === AnimVectorType$1.INT1;
-			const vectorSize = animVectorSize$1[type];
-			const keysCount = this.int32();
-			res.LineType = this.int32();
-			res.GlobalSeqId = this.int32();
-			if (res.GlobalSeqId === NONE$1) res.GlobalSeqId = null;
-			for (let i = 0; i < keysCount; ++i) {
-				const animKeyFrame = {};
-				animKeyFrame.Frame = this.int32();
-				if (isInt) animKeyFrame.Vector = new Int32Array(vectorSize);
-				else animKeyFrame.Vector = new Float32Array(vectorSize);
-				for (let j = 0; j < vectorSize; ++j) if (isInt) animKeyFrame.Vector[j] = this.int32();
-				else animKeyFrame.Vector[j] = this.float32();
-				if (res.LineType === LineType.Hermite || res.LineType === LineType.Bezier) for (const part of ["InTan", "OutTan"]) {
-					animKeyFrame[part] = new Float32Array(vectorSize);
-					for (let j = 0; j < vectorSize; ++j) if (isInt) animKeyFrame[part][j] = this.int32();
-					else animKeyFrame[part][j] = this.float32();
-				}
-				res.Keys.push(animKeyFrame);
-			}
-			return res;
-		}
-	};
-	function parseExtent(obj, state) {
-		obj.BoundsRadius = state.float32();
-		for (const key of ["MinimumExtent", "MaximumExtent"]) {
-			obj[key] = new Float32Array(3);
-			for (let i = 0; i < 3; ++i) obj[key][i] = state.float32();
-		}
-	}
-	function parseVersion(model, state) {
-		model.Version = state.int32();
-	}
-	var MODEL_NAME_LENGTH$1 = 336;
-	function parseModelInfo(model, state) {
-		model.Info.Name = state.str(MODEL_NAME_LENGTH$1);
-		state.int32();
-		parseExtent(model.Info, state);
-		model.Info.BlendTime = state.int32();
-	}
-	var MODEL_SEQUENCE_NAME_LENGTH$1 = 80;
-	function parseSequences(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const name = state.str(MODEL_SEQUENCE_NAME_LENGTH$1);
-			const sequence = {};
-			sequence.Name = name;
-			const interval = new Uint32Array(2);
-			interval[0] = state.int32();
-			interval[1] = state.int32();
-			sequence.Interval = interval;
-			sequence.MoveSpeed = state.float32();
-			sequence.NonLooping = state.int32() > 0;
-			sequence.Rarity = state.float32();
-			state.int32();
-			parseExtent(sequence, state);
-			model.Sequences.push(sequence);
-		}
-	}
-	function parseMaterials(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			state.int32();
-			const material = { Layers: [] };
-			material.PriorityPlane = state.int32();
-			material.RenderMode = state.int32();
-			if (model.Version >= 900 && model.Version < 1100) material.Shader = state.str(80);
-			state.expectKeyword("LAYS", "Incorrect materials format");
-			const layersCount = state.int32();
-			for (let i = 0; i < layersCount; ++i) {
-				const startPos2 = state.pos;
-				const size2 = state.int32();
-				const layer = {};
-				layer.FilterMode = state.int32();
-				layer.Shading = state.int32();
-				layer.TextureID = state.int32();
-				layer.TVertexAnimId = state.int32();
-				if (layer.TVertexAnimId === NONE$1) layer.TVertexAnimId = null;
-				layer.CoordId = state.int32();
-				layer.Alpha = state.float32();
-				if (model.Version >= 900) {
-					layer.EmissiveGain = state.float32();
-					if (model.Version >= 1e3) {
-						layer.FresnelColor = state.float32Array(3);
-						layer.FresnelOpacity = state.float32();
-						layer.FresnelTeamColor = state.float32();
-					}
-				}
-				if (model.Version >= 1100) {
-					layer.ShaderTypeId = state.int32();
-					const textureCount = state.int32();
-					for (let j = 0; j < textureCount; ++j) {
-						const textureId = state.int32();
-						state.int32();
-						const textureType = j;
-						if (state.keyword() === "KMTF") layer[LAYER_TEXTURE_ID_MAP[textureType]] = state.animVector(AnimVectorType$1.INT1);
-						else {
-							layer[LAYER_TEXTURE_ID_MAP[textureType]] = textureId;
-							state.pos -= 4;
-						}
-					}
-				}
-				while (state.pos < startPos2 + size2) {
-					const keyword = state.keyword();
-					if (keyword === "KMTA") layer.Alpha = state.animVector(AnimVectorType$1.FLOAT1);
-					else if (keyword === "KMTF") layer.TextureID = state.animVector(AnimVectorType$1.INT1);
-					else if (keyword === "KMTE" && model.Version >= 900) layer.EmissiveGain = state.animVector(AnimVectorType$1.FLOAT1);
-					else if (keyword === "KFC3" && model.Version >= 1e3) layer.FresnelColor = state.animVector(AnimVectorType$1.FLOAT3);
-					else if (keyword === "KFCA" && model.Version >= 1e3) layer.FresnelOpacity = state.animVector(AnimVectorType$1.FLOAT1);
-					else if (keyword === "KFTC" && model.Version >= 1e3) layer.FresnelTeamColor = state.animVector(AnimVectorType$1.FLOAT1);
-					else throw new Error("Unknown layer chunk data " + keyword);
-				}
-				material.Layers.push(layer);
-			}
-			model.Materials.push(material);
-		}
-	}
-	var MODEL_TEXTURE_PATH_LENGTH$1 = 256;
-	function parseTextures(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const texture = {};
-			texture.ReplaceableId = state.int32();
-			texture.Image = state.str(MODEL_TEXTURE_PATH_LENGTH$1);
-			state.int32();
-			texture.Flags = state.int32();
-			model.Textures.push(texture);
-		}
-	}
-	function parseGeosets(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const geoset = {};
-			state.int32();
-			state.expectKeyword("VRTX", "Incorrect geosets format");
-			const verticesCount = state.int32();
-			geoset.Vertices = new Float32Array(verticesCount * 3);
-			for (let i = 0; i < verticesCount * 3; ++i) geoset.Vertices[i] = state.float32();
-			state.expectKeyword("NRMS", "Incorrect geosets format");
-			const normalsCount = state.int32();
-			geoset.Normals = new Float32Array(normalsCount * 3);
-			for (let i = 0; i < normalsCount * 3; ++i) geoset.Normals[i] = state.float32();
-			state.expectKeyword("PTYP", "Incorrect geosets format");
-			const primitiveCount = state.int32();
-			for (let i = 0; i < primitiveCount; ++i) if (state.int32() !== 4) throw new Error("Incorrect geosets format");
-			state.expectKeyword("PCNT", "Incorrect geosets format");
-			const faceGroupCount = state.int32();
-			for (let i = 0; i < faceGroupCount; ++i) state.int32();
-			state.expectKeyword("PVTX", "Incorrect geosets format");
-			const indicesCount = state.int32();
-			geoset.Faces = new Uint16Array(indicesCount);
-			for (let i = 0; i < indicesCount; ++i) geoset.Faces[i] = state.uint16();
-			state.expectKeyword("GNDX", "Incorrect geosets format");
-			const verticesGroupCount = state.int32();
-			geoset.VertexGroup = new Uint8Array(verticesGroupCount);
-			for (let i = 0; i < verticesGroupCount; ++i) geoset.VertexGroup[i] = state.uint8();
-			state.expectKeyword("MTGC", "Incorrect geosets format");
-			const groupsCount = state.int32();
-			geoset.Groups = [];
-			for (let i = 0; i < groupsCount; ++i) geoset.Groups[i] = new Array(state.int32());
-			state.expectKeyword("MATS", "Incorrect geosets format");
-			geoset.TotalGroupsCount = state.int32();
-			let groupIndex = 0;
-			let groupCounter = 0;
-			for (let i = 0; i < geoset.TotalGroupsCount; ++i) {
-				if (groupIndex >= geoset.Groups[groupCounter].length) {
-					groupIndex = 0;
-					groupCounter++;
-				}
-				geoset.Groups[groupCounter][groupIndex++] = state.int32();
-			}
-			geoset.MaterialID = state.int32();
-			geoset.SelectionGroup = state.int32();
-			geoset.Unselectable = state.int32() > 0;
-			if (model.Version >= 900) {
-				geoset.LevelOfDetail = state.int32();
-				geoset.Name = state.str(80);
-			}
-			parseExtent(geoset, state);
-			const geosetAnimCount = state.int32();
-			geoset.Anims = [];
-			for (let i = 0; i < geosetAnimCount; ++i) {
-				const geosetAnim = {};
-				parseExtent(geosetAnim, state);
-				geoset.Anims.push(geosetAnim);
-			}
-			let keyword = state.keyword();
-			if (model.Version >= 900) while (1) {
-				if (state.pos >= state.length) throw new Error("Unexpected EOF");
-				if (keyword === "TANG") {
-					if (geoset.Tangents) throw new Error("Incorrect geoset, multiple Tangents");
-					const len = state.int32();
-					geoset.Tangents = state.float32Array(len * 4);
-				} else if (keyword === "SKIN") {
-					if (geoset.SkinWeights) throw new Error("Incorrect geoset, multiple SkinWeights");
-					const len = state.int32();
-					geoset.SkinWeights = state.uint8Array(len);
-				} else if (keyword === "UVAS") break;
-				keyword = state.keyword();
-			}
-			else if (keyword !== "UVAS") throw new Error("Incorrect geosets format");
-			const textureChunkCount = state.int32();
-			geoset.TVertices = [];
-			for (let i = 0; i < textureChunkCount; ++i) {
-				state.expectKeyword("UVBS", "Incorrect geosets format");
-				const textureCoordsCount = state.int32();
-				const tvertices = new Float32Array(textureCoordsCount * 2);
-				for (let j = 0; j < textureCoordsCount * 2; ++j) tvertices[j] = state.float32();
-				geoset.TVertices.push(tvertices);
-			}
-			model.Geosets.push(geoset);
-		}
-	}
-	function parseGeosetAnims(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const animStartPos = state.pos;
-			const animSize = state.int32();
-			const geosetAnim = {};
-			geosetAnim.Alpha = state.float32();
-			geosetAnim.Flags = state.int32();
-			geosetAnim.Color = new Float32Array(3);
-			for (let i = 0; i < 3; ++i) geosetAnim.Color[i] = state.float32();
-			geosetAnim.GeosetId = state.int32();
-			if (geosetAnim.GeosetId === NONE$1) geosetAnim.GeosetId = null;
-			while (state.pos < animStartPos + animSize) {
-				const keyword = state.keyword();
-				if (keyword === "KGAO") geosetAnim.Alpha = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KGAC") geosetAnim.Color = state.animVector(AnimVectorType$1.FLOAT3);
-				else throw new Error("Incorrect GeosetAnim chunk data " + keyword);
-			}
-			model.GeosetAnims.push(geosetAnim);
-		}
-	}
-	var MODEL_NODE_NAME_LENGTH$1 = 80;
-	function parseNode(model, node, state) {
-		const startPos = state.pos;
-		const size = state.int32();
-		node.Name = state.str(MODEL_NODE_NAME_LENGTH$1);
-		node.ObjectId = state.int32();
-		if (node.ObjectId === NONE$1) node.ObjectId = null;
-		node.Parent = state.int32();
-		if (node.Parent === NONE$1) node.Parent = null;
-		node.Flags = state.int32();
-		while (state.pos < startPos + size) {
-			const keyword = state.keyword();
-			if (keyword === "KGTR") node.Translation = state.animVector(AnimVectorType$1.FLOAT3);
-			else if (keyword === "KGRT") node.Rotation = state.animVector(AnimVectorType$1.FLOAT4);
-			else if (keyword === "KGSC") node.Scaling = state.animVector(AnimVectorType$1.FLOAT3);
-			else throw new Error("Incorrect node chunk data " + keyword);
-		}
-		model.Nodes[node.ObjectId] = node;
-	}
-	function parseBones(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const bone = {};
-			parseNode(model, bone, state);
-			bone.GeosetId = state.int32();
-			if (bone.GeosetId === NONE$1) bone.GeosetId = null;
-			bone.GeosetAnimId = state.int32();
-			if (bone.GeosetAnimId === NONE$1) bone.GeosetAnimId = null;
-			model.Bones.push(bone);
-		}
-	}
-	function parseHelpers(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const helper = {};
-			parseNode(model, helper, state);
-			model.Helpers.push(helper);
-		}
-	}
-	var MODEL_ATTACHMENT_PATH_LENGTH$1 = 256;
-	function parseAttachments(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const attachmentStart = state.pos;
-			const attachmentSize = state.int32();
-			const attachment = {};
-			parseNode(model, attachment, state);
-			attachment.Path = state.str(MODEL_ATTACHMENT_PATH_LENGTH$1);
-			state.int32();
-			attachment.AttachmentID = state.int32();
-			if (state.pos < attachmentStart + attachmentSize) {
-				state.expectKeyword("KATV", "Incorrect attachment chunk data");
-				attachment.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-			}
-			model.Attachments.push(attachment);
-		}
-	}
-	function parsePivotPoints(model, state, size) {
-		const pointsCount = size / 12;
-		for (let i = 0; i < pointsCount; ++i) {
-			model.PivotPoints[i] = new Float32Array(3);
-			model.PivotPoints[i][0] = state.float32();
-			model.PivotPoints[i][1] = state.float32();
-			model.PivotPoints[i][2] = state.float32();
-		}
-	}
-	function parseEventObjects(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const eventObject = {};
-			parseNode(model, eventObject, state);
-			state.expectKeyword("KEVT", "Incorrect EventObject chunk data");
-			const eventTrackCount = state.int32();
-			eventObject.EventTrack = new Uint32Array(eventTrackCount);
-			state.int32();
-			for (let i = 0; i < eventTrackCount; ++i) eventObject.EventTrack[i] = state.int32();
-			model.EventObjects.push(eventObject);
-		}
-	}
-	function parseCollisionShapes(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const collisionShape = {};
-			parseNode(model, collisionShape, state);
-			collisionShape.Shape = state.int32();
-			if (collisionShape.Shape === CollisionShapeType.Box) collisionShape.Vertices = new Float32Array(6);
-			else collisionShape.Vertices = new Float32Array(3);
-			for (let i = 0; i < collisionShape.Vertices.length; ++i) collisionShape.Vertices[i] = state.float32();
-			if (collisionShape.Shape === CollisionShapeType.Sphere) collisionShape.BoundsRadius = state.float32();
-			model.CollisionShapes.push(collisionShape);
-		}
-	}
-	function parseGlobalSequences(model, state, size) {
-		const startPos = state.pos;
-		model.GlobalSequences = [];
-		while (state.pos < startPos + size) model.GlobalSequences.push(state.int32());
-	}
-	var MODEL_PARTICLE_EMITTER_PATH_LENGTH$1 = 256;
-	function parseParticleEmitters(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const emitterStart = state.pos;
-			const emitterSize = state.int32();
-			const emitter = {};
-			parseNode(model, emitter, state);
-			emitter.EmissionRate = state.float32();
-			emitter.Gravity = state.float32();
-			emitter.Longitude = state.float32();
-			emitter.Latitude = state.float32();
-			emitter.Path = state.str(MODEL_PARTICLE_EMITTER_PATH_LENGTH$1);
-			state.int32();
-			emitter.LifeSpan = state.float32();
-			emitter.InitVelocity = state.float32();
-			while (state.pos < emitterStart + emitterSize) {
-				const keyword = state.keyword();
-				if (keyword === "KPEV") emitter.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPEE") emitter.EmissionRate = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPEG") emitter.Gravity = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPLN") emitter.Longitude = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPLT") emitter.Latitude = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPEL") emitter.LifeSpan = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPES") emitter.InitVelocity = state.animVector(AnimVectorType$1.FLOAT1);
-				else throw new Error("Incorrect particle emitter chunk data " + keyword);
-			}
-			model.ParticleEmitters.push(emitter);
-		}
-	}
-	function parseParticleEmitters2(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const emitterStart = state.pos;
-			const emitterSize = state.int32();
-			const emitter = {};
-			parseNode(model, emitter, state);
-			emitter.Speed = state.float32();
-			emitter.Variation = state.float32();
-			emitter.Latitude = state.float32();
-			emitter.Gravity = state.float32();
-			emitter.LifeSpan = state.float32();
-			emitter.EmissionRate = state.float32();
-			emitter.Width = state.float32();
-			emitter.Length = state.float32();
-			emitter.FilterMode = state.int32();
-			emitter.Rows = state.int32();
-			emitter.Columns = state.int32();
-			const frameFlags = state.int32();
-			emitter.FrameFlags = 0;
-			if (frameFlags === 0 || frameFlags === 2) emitter.FrameFlags |= ParticleEmitter2FramesFlags.Head;
-			if (frameFlags === 1 || frameFlags === 2) emitter.FrameFlags |= ParticleEmitter2FramesFlags.Tail;
-			emitter.TailLength = state.float32();
-			emitter.Time = state.float32();
-			emitter.SegmentColor = [];
-			for (let i = 0; i < 3; ++i) {
-				emitter.SegmentColor[i] = new Float32Array(3);
-				for (let j = 0; j < 3; ++j) emitter.SegmentColor[i][j] = state.float32();
-			}
-			emitter.Alpha = new Uint8Array(3);
-			for (let i = 0; i < 3; ++i) emitter.Alpha[i] = state.uint8();
-			emitter.ParticleScaling = new Float32Array(3);
-			for (let i = 0; i < 3; ++i) emitter.ParticleScaling[i] = state.float32();
-			for (const part of [
-				"LifeSpanUVAnim",
-				"DecayUVAnim",
-				"TailUVAnim",
-				"TailDecayUVAnim"
-			]) {
-				emitter[part] = new Uint32Array(3);
-				for (let i = 0; i < 3; ++i) emitter[part][i] = state.int32();
-			}
-			emitter.TextureID = state.int32();
-			if (emitter.TextureID === NONE$1) emitter.TextureID = null;
-			emitter.Squirt = state.int32() > 0;
-			emitter.PriorityPlane = state.int32();
-			emitter.ReplaceableId = state.int32();
-			while (state.pos < emitterStart + emitterSize) {
-				const keyword = state.keyword();
-				if (keyword === "KP2V") emitter.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2E") emitter.EmissionRate = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2W") emitter.Width = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2N") emitter.Length = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2S") emitter.Speed = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2L") emitter.Latitude = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2G") emitter.Gravity = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KP2R") emitter.Variation = state.animVector(AnimVectorType$1.FLOAT1);
-				else throw new Error("Incorrect particle emitter2 chunk data " + keyword);
-			}
-			model.ParticleEmitters2.push(emitter);
-		}
-	}
-	var MODEL_CAMERA_NAME_LENGTH$1 = 80;
-	function parseCameras(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const cameraStart = state.pos;
-			const cameraSize = state.int32();
-			const camera = {};
-			camera.Name = state.str(MODEL_CAMERA_NAME_LENGTH$1);
-			camera.Position = new Float32Array(3);
-			camera.Position[0] = state.float32();
-			camera.Position[1] = state.float32();
-			camera.Position[2] = state.float32();
-			camera.FieldOfView = state.float32();
-			camera.FarClip = state.float32();
-			camera.NearClip = state.float32();
-			camera.TargetPosition = new Float32Array(3);
-			camera.TargetPosition[0] = state.float32();
-			camera.TargetPosition[1] = state.float32();
-			camera.TargetPosition[2] = state.float32();
-			while (state.pos < cameraStart + cameraSize) {
-				const keyword = state.keyword();
-				if (keyword === "KCTR") camera.Translation = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KTTR") camera.TargetTranslation = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KCRL") camera.Rotation = state.animVector(AnimVectorType$1.FLOAT1);
-				else throw new Error("Incorrect camera chunk data " + keyword);
-			}
-			model.Cameras.push(camera);
-		}
-	}
-	function parseLights(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const lightStart = state.pos;
-			const lightSize = state.int32();
-			const light = {};
-			parseNode(model, light, state);
-			light.LightType = state.int32();
-			light.AttenuationStart = state.float32();
-			light.AttenuationEnd = state.float32();
-			light.Color = new Float32Array(3);
-			for (let j = 0; j < 3; ++j) light.Color[j] = state.float32();
-			light.Intensity = state.float32();
-			light.AmbColor = new Float32Array(3);
-			for (let j = 0; j < 3; ++j) light.AmbColor[j] = state.float32();
-			light.AmbIntensity = state.float32();
-			while (state.pos < lightStart + lightSize) {
-				const keyword = state.keyword();
-				if (keyword === "KLAV") light.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KLAC") light.Color = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KLAI") light.Intensity = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KLBC") light.AmbColor = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KLBI") light.AmbIntensity = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KLAS") light.AttenuationStart = state.animVector(AnimVectorType$1.INT1);
-				else if (keyword === "KLAE") light.AttenuationEnd = state.animVector(AnimVectorType$1.INT1);
-				else throw new Error("Incorrect light chunk data " + keyword);
-			}
-			model.Lights.push(light);
-		}
-	}
-	function parseTextureAnims(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const animStart = state.pos;
-			const animSize = state.int32();
-			const anim = {};
-			while (state.pos < animStart + animSize) {
-				const keyword = state.keyword();
-				if (keyword === "KTAT") anim.Translation = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KTAR") anim.Rotation = state.animVector(AnimVectorType$1.FLOAT4);
-				else if (keyword === "KTAS") anim.Scaling = state.animVector(AnimVectorType$1.FLOAT3);
-				else throw new Error("Incorrect light chunk data " + keyword);
-			}
-			model.TextureAnims.push(anim);
-		}
-	}
-	function parseRibbonEmitters(model, state, size) {
-		const startPos = state.pos;
-		while (state.pos < startPos + size) {
-			const emitterStart = state.pos;
-			const emitterSize = state.int32();
-			const emitter = {};
-			parseNode(model, emitter, state);
-			emitter.HeightAbove = state.float32();
-			emitter.HeightBelow = state.float32();
-			emitter.Alpha = state.float32();
-			emitter.Color = new Float32Array(3);
-			for (let j = 0; j < 3; ++j) emitter.Color[j] = state.float32();
-			emitter.LifeSpan = state.float32();
-			emitter.TextureSlot = state.int32();
-			emitter.EmissionRate = state.int32();
-			emitter.Rows = state.int32();
-			emitter.Columns = state.int32();
-			emitter.MaterialID = state.int32();
-			emitter.Gravity = state.float32();
-			while (state.pos < emitterStart + emitterSize) {
-				const keyword = state.keyword();
-				if (keyword === "KRVS") emitter.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KRHA") emitter.HeightAbove = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KRHB") emitter.HeightBelow = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KRAL") emitter.Alpha = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KRTX") emitter.TextureSlot = state.animVector(AnimVectorType$1.INT1);
-				else throw new Error("Incorrect ribbon emitter chunk data " + keyword);
-			}
-			model.RibbonEmitters.push(emitter);
-		}
-	}
-	function parseFaceFX(model, state, size) {
-		if (model.Version < 900) throw new Error("Mismatched version chunk");
-		const startPos = state.pos;
-		model.FaceFX = model.FaceFX || [];
-		while (state.pos < startPos + size) {
-			const faceFX = {
-				Name: "",
-				Path: ""
-			};
-			faceFX.Name = state.str(80);
-			faceFX.Path = state.str(260);
-			model.FaceFX.push(faceFX);
-		}
-	}
-	function parseBindPose(model, state, size) {
-		if (model.Version < 900) throw new Error("Mismatched version chunk");
-		const startPos = state.pos;
-		model.BindPoses = model.BindPoses || [];
-		const len = state.int32();
-		const bindPose = { Matrices: [] };
-		for (let i = 0; i < len; ++i) {
-			const matrix = state.float32Array(12);
-			bindPose.Matrices.push(matrix);
-		}
-		model.BindPoses.push(bindPose);
-		if (state.pos !== startPos + size) throw new Error("Mismatched BindPose data");
-	}
-	function parseParticleEmitterPopcorn(model, state, size) {
-		if (model.Version < 900) throw new Error("Mismatched version chunk");
-		const startPos = state.pos;
-		model.ParticleEmitterPopcorns = model.ParticleEmitterPopcorns || [];
-		while (state.pos < startPos + size) {
-			const emitterStart = state.pos;
-			const emitterSize = state.int32();
-			const emitter = {};
-			parseNode(model, emitter, state);
-			emitter.LifeSpan = state.float32();
-			emitter.EmissionRate = state.float32();
-			emitter.Speed = state.float32();
-			emitter.Color = state.float32Array(3);
-			emitter.Alpha = state.float32();
-			emitter.ReplaceableId = state.int32();
-			emitter.Path = state.str(260);
-			emitter.AnimVisibilityGuide = state.str(260);
-			while (state.pos < emitterStart + emitterSize) {
-				const keyword = state.keyword();
-				if (keyword === "KPPA") emitter.Alpha = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPPC") emitter.Color = state.animVector(AnimVectorType$1.FLOAT3);
-				else if (keyword === "KPPE") emitter.EmissionRate = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPPL") emitter.LifeSpan = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPPS") emitter.Speed = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KPPV") emitter.Visibility = state.animVector(AnimVectorType$1.FLOAT1);
-				else throw new Error("Incorrect particle emitter popcorn chunk data " + keyword);
-			}
-			model.ParticleEmitterPopcorns.push(emitter);
-		}
-	}
-	var parsers = {
-		VERS: parseVersion,
-		MODL: parseModelInfo,
-		SEQS: parseSequences,
-		MTLS: parseMaterials,
-		TEXS: parseTextures,
-		GEOS: parseGeosets,
-		GEOA: parseGeosetAnims,
-		BONE: parseBones,
-		HELP: parseHelpers,
-		ATCH: parseAttachments,
-		PIVT: parsePivotPoints,
-		EVTS: parseEventObjects,
-		CLID: parseCollisionShapes,
-		GLBS: parseGlobalSequences,
-		PREM: parseParticleEmitters,
-		PRE2: parseParticleEmitters2,
-		CAMS: parseCameras,
-		LITE: parseLights,
-		TXAN: parseTextureAnims,
-		RIBB: parseRibbonEmitters,
-		FAFX: parseFaceFX,
-		BPOS: parseBindPose,
-		CORN: parseParticleEmitterPopcorn
-	};
-	function parse$1(arrayBuffer) {
-		const state = new State(arrayBuffer);
-		if (state.keyword() !== "MDLX") throw new Error("Not a mdx model");
-		const model = {
-			Version: 800,
-			Info: {
-				Name: "",
-				MinimumExtent: null,
-				MaximumExtent: null,
-				BoundsRadius: 0,
-				BlendTime: 150
-			},
-			Sequences: [],
-			GlobalSequences: [],
-			Textures: [],
-			Materials: [],
-			TextureAnims: [],
-			Geosets: [],
-			GeosetAnims: [],
-			Bones: [],
-			Helpers: [],
-			Attachments: [],
-			EventObjects: [],
-			ParticleEmitters: [],
-			ParticleEmitters2: [],
-			Cameras: [],
-			Lights: [],
-			RibbonEmitters: [],
-			CollisionShapes: [],
-			PivotPoints: [],
-			Nodes: []
-		};
-		while (state.pos < state.length) {
-			const keyword = state.keyword();
-			const size = state.int32();
-			if (keyword in parsers) parsers[keyword](model, state, size);
-			else state.pos += size;
-		}
-		for (let i = 0; i < model.Nodes.length; ++i) if (model.Nodes[i] && model.PivotPoints[i]) model.Nodes[i].PivotPoint = model.PivotPoints[i];
-		model.Info.NumGeosets = model.Geosets.length;
-		model.Info.NumGeosetAnims = model.GeosetAnims.length;
-		model.Info.NumBones = model.Bones.length;
-		model.Info.NumLights = model.Lights.length;
-		model.Info.NumAttachments = model.Attachments.length;
-		model.Info.NumEvents = model.EventObjects.length;
-		model.Info.NumParticleEmitters = model.ParticleEmitters.length;
-		model.Info.NumParticleEmitters2 = model.ParticleEmitters2.length;
-		model.Info.NumRibbonEmitters = model.RibbonEmitters.length;
-		return model;
-	}
-	//#endregion
-	//#region mdl/generate.ts
-	var FLOAT_PRESICION = 6;
-	var EPSILON$1 = 1e-6;
-	function isNotEmptyVec3(vec, val = 0) {
-		return Math.abs(vec[0] - val) > EPSILON$1 || Math.abs(vec[1] - val) > EPSILON$1 || Math.abs(vec[2] - val) > EPSILON$1;
-	}
-	function generateTab(tabSize = 1) {
-		if (tabSize === 0) return "";
-		let res = "	";
-		for (let i = 1; i < tabSize; ++i) res += "	";
-		return res;
-	}
-	function generateWrappedString(val) {
-		return `"${val}"`;
-	}
-	function generateWrappedStringOrNumber(val) {
-		if (typeof val === "number") return String(val);
-		return generateWrappedString(val);
-	}
-	function generateBlockStart(blockName, subInfo = null, tabSize = 0) {
-		return generateTab(tabSize) + blockName + " " + (subInfo !== null ? generateWrappedStringOrNumber(subInfo) + " " : "") + "{\n";
-	}
-	function generateBlockEnd(tabSize = 0) {
-		return generateTab(tabSize) + "}\n";
-	}
-	var trailingZeroRegExp = /(\..+?)0+$/;
-	var trailingZeroRegExp2 = /\.0+$/;
-	var negativeZeroRegExp = /^-0$/;
-	function generateNumber(val) {
-		return val.toFixed(FLOAT_PRESICION).replace(trailingZeroRegExp, "$1").replace(trailingZeroRegExp2, "").replace(negativeZeroRegExp, "0");
-	}
-	function generateArray(arr, reverse = false) {
-		let middle = "";
-		if (reverse) for (let i = arr.length - 1; i >= 0; --i) {
-			if (i < arr.length - 1) middle += ", ";
-			middle += generateNumber(arr[i]);
-		}
-		else for (let i = 0; i < arr.length; ++i) {
-			if (i > 0) middle += ", ";
-			middle += generateNumber(arr[i]);
-		}
-		return "{ " + middle + " }";
-	}
-	function generateUIntArray(arr) {
-		let middle = "";
-		for (let i = 0; i < arr.length; ++i) {
-			if (i > 0) middle += ", ";
-			middle += String(arr[i]);
-		}
-		return "{ " + middle + " }";
-	}
-	function generateStatic(isStatic) {
-		return isStatic ? "static " : "";
-	}
-	function generateProp(name, val, isStatic, tabSize = 1) {
-		return `${generateTab(tabSize) + generateStatic(isStatic) + name} ${val},\n`;
-	}
-	function generateIntProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, String(val), isStatic, tabSize);
-	}
-	function generateFloatProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, generateNumber(val), isStatic, tabSize);
-	}
-	function generateStringProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, val, isStatic, tabSize);
-	}
-	function generateWrappedStringProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, generateWrappedString(val), isStatic, tabSize);
-	}
-	function generateFloatArrayProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, generateArray(val), isStatic, tabSize);
-	}
-	function generateUIntArrayProp(name, val, isStatic = null, tabSize = 1) {
-		return generateProp(name, generateUIntArray(val), isStatic, tabSize);
-	}
-	function generateBooleanProp(name, tabSize = 1) {
-		return generateTab(tabSize) + name + ",\n";
-	}
-	function generateIntPropIfNotEmpty(name, val, defaultVal = 0, isStatic = null, tabSize = 1) {
-		if (val !== defaultVal && val !== null && val !== void 0) return generateIntProp(name, val, isStatic, tabSize);
-		return "";
-	}
-	function generateFloatPropIfNotEmpty(name, val, defaultVal = 0, isStatic = null, tabSize = 1) {
-		if (Math.abs(val - defaultVal) > EPSILON$1) return generateFloatProp(name, val, isStatic, tabSize);
-		return "";
-	}
-	function generateLineType(lineType) {
-		switch (lineType) {
-			case LineType.DontInterp: return "DontInterp";
-			case LineType.Linear: return "Linear";
-			case LineType.Bezier: return "Bezier";
-			case LineType.Hermite: return "Hermite";
-		}
-		return "";
-	}
-	function generateAnimKeyFrame(key, tabSize = 2, reverse = false) {
-		let res = generateTab(tabSize) + key.Frame + ": " + (key.Vector.length === 1 ? generateNumber(key.Vector[0]) : generateArray(key.Vector, reverse)) + ",\n";
-		if (key.InTan) {
-			res += generateTab(tabSize + 1) + "InTan " + (key.InTan.length === 1 ? generateNumber(key.InTan[0]) : generateArray(key.InTan, reverse)) + ",\n";
-			res += generateTab(tabSize + 1) + "OutTan " + (key.OutTan.length === 1 ? generateNumber(key.OutTan[0]) : generateArray(key.OutTan, reverse)) + ",\n";
-		}
-		return res;
-	}
-	function generateAnimVectorProp(name, val, defaultVal = 0, tabSize = 1, reverse = false) {
-		if (val === null || val === void 0) return "";
-		if (typeof val === "number") if (typeof defaultVal === "number" && Math.abs(val - defaultVal) < EPSILON$1) return "";
-		else return generateFloatProp(name, val, true, tabSize);
-		else return generateBlockStart(name, val.Keys.length, tabSize) + generateBooleanProp(generateLineType(val.LineType), tabSize + 1) + (val.GlobalSeqId !== null ? generateIntProp("GlobalSeqId", val.GlobalSeqId, null, tabSize + 1) : "") + val.Keys.map((key) => generateAnimKeyFrame(key, tabSize + 1, reverse)).join("") + generateBlockEnd(tabSize);
-	}
-	function generateVersion$1(model) {
-		return generateBlockStart("Version") + generateIntProp("FormatVersion", model.Version) + generateBlockEnd();
-	}
-	function generateModel(model) {
-		return generateBlockStart("Model", model.Info.Name) + generateIntPropIfNotEmpty("NumGeosets", model.Geosets.length) + generateIntPropIfNotEmpty("NumGeosetAnims", model.GeosetAnims.length) + generateIntPropIfNotEmpty("NumHelpers", model.Helpers.length) + generateIntPropIfNotEmpty("NumBones", model.Bones.length) + (model.Lights.length ? generateIntPropIfNotEmpty("NumLights", model.Lights.length) : "") + generateIntPropIfNotEmpty("NumAttachments", model.Attachments.length) + generateIntPropIfNotEmpty("NumEvents", model.EventObjects.length) + generateIntPropIfNotEmpty("NumParticleEmitters", model.ParticleEmitters.length) + (model.ParticleEmitters2.length ? generateIntPropIfNotEmpty("NumParticleEmitters2", model.ParticleEmitters2.length) : "") + (model.RibbonEmitters.length ? generateIntPropIfNotEmpty("NumRibbonEmitters", model.RibbonEmitters.length) : "") + generateIntProp("BlendTime", model.Info.BlendTime) + generateFloatArrayProp("MinimumExtent", model.Info.MinimumExtent) + generateFloatArrayProp("MaximumExtent", model.Info.MaximumExtent) + generateFloatPropIfNotEmpty("BoundsRadius", model.Info.BoundsRadius) + generateBlockEnd();
-	}
-	function generateSequences$1(model) {
-		return generateBlockStart("Sequences", model.Sequences.length) + model.Sequences.map(generateSequenceChunk).join("") + generateBlockEnd();
-	}
-	function generateSequenceChunk(sequence) {
-		return generateBlockStart("Anim", sequence.Name, 1) + generateUIntArrayProp("Interval", sequence.Interval, null, 2) + generateFloatPropIfNotEmpty("Rarity", sequence.Rarity, 0, null, 2) + generateFloatPropIfNotEmpty("MoveSpeed", sequence.MoveSpeed, 0, null, 2) + (sequence.NonLooping ? generateBooleanProp("NonLooping", 2) : "") + generateFloatArrayProp("MinimumExtent", sequence.MinimumExtent, null, 2) + generateFloatArrayProp("MaximumExtent", sequence.MaximumExtent, null, 2) + generateFloatPropIfNotEmpty("BoundsRadius", sequence.BoundsRadius, 0, null, 2) + generateBlockEnd(1);
-	}
-	function generateGlobalSequences$1(model) {
-		if (!model.GlobalSequences || !model.GlobalSequences.length) return "";
-		return generateBlockStart("GlobalSequences", model.GlobalSequences.length) + model.GlobalSequences.map((duration) => generateIntProp("Duration", duration)).join("") + generateBlockEnd();
-	}
-	function generateTextures$1(model) {
-		if (!model.Textures.length) return "";
-		return generateBlockStart("Textures", model.Textures.length) + model.Textures.map(generateTextureChunk).join("") + generateBlockEnd();
-	}
-	function generateTextureChunk(texture) {
-		return generateBlockStart("Bitmap", null, 1) + generateWrappedStringProp("Image", texture.Image, null, 2) + generateIntPropIfNotEmpty("ReplaceableId", texture.ReplaceableId, 0, null, 2) + (texture.Flags & TextureFlags.WrapWidth ? generateBooleanProp("WrapWidth", 2) : "") + (texture.Flags & TextureFlags.WrapHeight ? generateBooleanProp("WrapHeight", 2) : "") + generateBlockEnd(1);
-	}
-	function generateMaterials$1(model) {
-		if (!model.Materials.length) return "";
-		return generateBlockStart("Materials", model.Materials.length) + model.Materials.map((it) => generateMaterialChunk(model, it)).join("") + generateBlockEnd();
-	}
-	function generateMaterialChunk(model, material) {
-		let shader = "";
-		if (model.Version >= 900 && model.Version < 1100 && material.Shader) shader = generateWrappedStringProp("Shader", material.Shader, false, 2);
-		return generateBlockStart("Material", null, 1) + (material.RenderMode & MaterialRenderMode.ConstantColor ? generateBooleanProp("ConstantColor", 2) : "") + (material.RenderMode & MaterialRenderMode.SortPrimsFarZ ? generateBooleanProp("SortPrimsFarZ", 2) : "") + (material.RenderMode & MaterialRenderMode.FullResolution ? generateBooleanProp("FullResolution", 2) : "") + generateIntPropIfNotEmpty("PriorityPlane", material.PriorityPlane, 0, null, 2) + generateIntPropIfNotEmpty("RenderMode", material.RenderMode, 0, null, 2) + shader + material.Layers.map((it) => generateLayerChunk(model, it)).join("") + generateBlockEnd(1);
-	}
-	function generateFilterMode(filterMode) {
-		switch (filterMode) {
-			case FilterMode.None: return "None";
-			case FilterMode.Transparent: return "Transparent";
-			case FilterMode.Blend: return "Blend";
-			case FilterMode.Additive: return "Additive";
-			case FilterMode.AddAlpha: return "AddAlpha";
-			case FilterMode.Modulate: return "Modulate";
-			case FilterMode.Modulate2x: return "Modulate2x";
-		}
-		return "";
-	}
-	function generateLayerChunk(model, layer) {
-		let middle = "";
-		if (model.Version >= 900) {
-			middle += layer.EmissiveGain !== void 0 ? generateAnimVectorProp("EmissiveGain", layer.EmissiveGain, 1, 3) : "";
-			if (model.Version >= 1e3) {
-				middle += layer.FresnelColor !== void 0 ? generateColorProp("FresnelColor", layer.FresnelColor, true, 3) : "";
-				middle += layer.FresnelOpacity !== void 0 ? generateAnimVectorProp("FresnelOpacity", layer.FresnelOpacity, 0, 3) : "";
-				middle += layer.FresnelTeamColor !== void 0 ? generateAnimVectorProp("FresnelTeamColor", layer.FresnelTeamColor, 0, 3) : "";
-			}
-		}
-		if (model.Version >= 1100) {
-			middle += generateIntProp("ShaderTypeId", layer.ShaderTypeId || 0, null, 3);
-			LAYER_TEXTURE_ID_MAP.slice(1).forEach((name) => {
-				const val = layer[name];
-				if (val !== void 0) middle += generateAnimVectorProp(name, val, null, 3);
-			});
-		}
-		return generateBlockStart("Layer", null, 2) + generateStringProp("FilterMode", generateFilterMode(layer.FilterMode), null, 3) + (layer.Alpha !== void 0 ? generateAnimVectorProp("Alpha", layer.Alpha, 1, 3) : "") + (layer.TextureID !== void 0 ? generateAnimVectorProp("TextureID", layer.TextureID, null, 3) : "") + (layer.Shading & LayerShading.TwoSided ? generateBooleanProp("TwoSided", 3) : "") + (layer.Shading & LayerShading.Unshaded ? generateBooleanProp("Unshaded", 3) : "") + (layer.Shading & LayerShading.Unfogged ? generateBooleanProp("Unfogged", 3) : "") + (layer.Shading & LayerShading.SphereEnvMap ? generateBooleanProp("SphereEnvMap", 3) : "") + (layer.Shading & LayerShading.NoDepthTest ? generateBooleanProp("NoDepthTest", 3) : "") + (layer.Shading & LayerShading.NoDepthSet ? generateBooleanProp("NoDepthSet", 3) : "") + generateIntPropIfNotEmpty("CoordId", layer.CoordId, 0, null, 3) + generateIntPropIfNotEmpty("TVertexAnimId", layer.TVertexAnimId, null, null, 3) + middle + generateBlockEnd(2);
-	}
-	function generateTextureAnims$1(model) {
-		if (!model.TextureAnims.length) return "";
-		return generateBlockStart("TextureAnims", model.TextureAnims.length) + model.TextureAnims.map(generateTextureAnimChunk).join("") + generateBlockEnd();
-	}
-	function generateTextureAnimChunk(textureAnim) {
-		return generateBlockStart("TVertexAnim", null, 1) + (textureAnim.Translation ? generateAnimVectorProp("Translation", textureAnim.Translation, null, 2) : "") + (textureAnim.Rotation ? generateAnimVectorProp("Rotation", textureAnim.Rotation, null, 2) : "") + (textureAnim.Scaling ? generateAnimVectorProp("Scaling", textureAnim.Scaling, null, 2) : "") + generateBlockEnd(1);
-	}
-	function generateGeosets$1(model) {
-		if (!model.Geosets.length) return "";
-		return model.Geosets.map((it) => generateGeosetChunk(model, it)).join("");
-	}
-	function generateGeosetChunk(model, geoset) {
-		let middle = "";
-		if (model.Version >= 900) middle += (geoset.LevelOfDetail !== void 0 ? generateIntProp("LevelOfDetail", geoset.LevelOfDetail) : "") + (geoset.Name ? generateWrappedStringProp("Name", geoset.Name) : "") + (geoset.Tangents ? generateGeosetArray("Tangents", geoset.Tangents, 4) : "") + (geoset.SkinWeights ? generateGeosetArray("SkinWeights", geoset.SkinWeights, 8) : "");
-		return generateBlockStart("Geoset") + generateGeosetArray("Vertices", geoset.Vertices, 3) + generateGeosetArray("Normals", geoset.Normals, 3) + generateGeosetArray("TVertices", geoset.TVertices[0], 2) + generateGeosetVertexGroup(geoset.VertexGroup) + generateGeosetFaces(geoset.Faces) + generateGeosetGroups(geoset.Groups) + generateFloatArrayProp("MinimumExtent", geoset.MinimumExtent) + generateFloatArrayProp("MaximumExtent", geoset.MaximumExtent) + generateFloatPropIfNotEmpty("BoundsRadius", geoset.BoundsRadius) + generateGeosetAnimInfos(geoset.Anims) + generateIntProp("MaterialID", geoset.MaterialID) + generateIntProp("SelectionGroup", geoset.SelectionGroup) + (geoset.Unselectable ? generateBooleanProp("Unselectable") : "") + middle + generateBlockEnd();
-	}
-	function generateGeosetArray(name, arr, elemLength) {
-		let middle = "";
-		const elemCount = arr.length / elemLength;
-		for (let i = 0; i < elemCount; ++i) middle += generateTab(2) + generateArray(arr.slice(i * elemLength, (i + 1) * elemLength)) + ",\n";
-		return generateBlockStart(name, elemCount, 1) + middle + generateBlockEnd(1);
-	}
-	function generateGeosetVertexGroup(arr) {
-		if (!arr.length) return "";
-		let middle = "";
-		for (let i = 0; i < arr.length; ++i) middle += generateTab(2) + arr[i] + ",\n";
-		return generateBlockStart("VertexGroup", null, 1) + middle + generateBlockEnd(1);
-	}
-	function generateGeosetFaces(arr) {
-		return generateBlockStart(`Faces 1 ${arr.length}`, null, 1) + generateBlockStart("Triangles", null, 2) + generateTab(3) + generateUIntArray(arr) + ",\n" + generateBlockEnd(2) + generateBlockEnd(1);
-	}
-	function generateGeosetGroups(groups) {
-		let totalMatrices = 0;
-		let middle = "";
-		for (const group of groups) {
-			totalMatrices += group.length;
-			middle += generateTab(2) + "Matrices " + generateUIntArray(group) + ",\n";
-		}
-		return generateBlockStart(`Groups ${groups.length} ${totalMatrices}`, null, 1) + middle + generateBlockEnd(1);
-	}
-	function generateGeosetAnimInfos(anims) {
-		if (!anims) return "";
-		return anims.map(generateGeosetAnimInfoChunk).join("");
-	}
-	function generateGeosetAnimInfoChunk(anim) {
-		return generateBlockStart("Anim", null, 1) + generateFloatArrayProp("MinimumExtent", anim.MinimumExtent, null, 2) + generateFloatArrayProp("MaximumExtent", anim.MaximumExtent, null, 2) + generateFloatPropIfNotEmpty("BoundsRadius", anim.BoundsRadius, 0, null, 2) + generateBlockEnd(1);
-	}
-	function generateGeosetAnims$1(model) {
-		if (!model.GeosetAnims.length) return "";
-		return model.GeosetAnims.map(generateGeosetAnimChunk).join("");
-	}
-	function generateColorProp(name, color, isStatic, tabSize = 1) {
-		if (color) if (color instanceof Float32Array) {
-			if (!isStatic || isNotEmptyVec3(color, 1)) {
-				let middle = "";
-				for (let i = 2; i >= 0; --i) {
-					if (i < 2) middle += ", ";
-					middle += generateNumber(color[i]);
-				}
-				return `${generateTab(tabSize)}${isStatic ? "static " : ""}${name} { ${middle} },\n`;
-			}
-		} else return generateAnimVectorProp(name, color, null, tabSize, true);
-		return "";
-	}
-	function generateGeosetAnimChunk(geosetAnim) {
-		return generateBlockStart("GeosetAnim") + generateIntProp("GeosetId", geosetAnim.GeosetId) + generateAnimVectorProp("Alpha", geosetAnim.Alpha, 1) + generateColorProp("Color", geosetAnim.Color, true) + (geosetAnim.Flags & GeosetAnimFlags.DropShadow ? generateBooleanProp("DropShadow") : "") + generateBlockEnd();
-	}
-	function generateNodeProps(node) {
-		return generateIntProp("ObjectId", node.ObjectId) + generateIntPropIfNotEmpty("Parent", node.Parent, null) + generateNodeDontInherit(node.Flags) + (node.Flags & NodeFlags.Billboarded ? generateBooleanProp("Billboarded") : "") + (node.Flags & NodeFlags.BillboardedLockX ? generateBooleanProp("BillboardedLockX") : "") + (node.Flags & NodeFlags.BillboardedLockY ? generateBooleanProp("BillboardedLockY") : "") + (node.Flags & NodeFlags.BillboardedLockZ ? generateBooleanProp("BillboardedLockZ") : "") + (node.Flags & NodeFlags.CameraAnchored ? generateBooleanProp("CameraAnchored") : "") + (node.Translation !== void 0 ? generateAnimVectorProp("Translation", node.Translation) : "") + (node.Rotation !== void 0 ? generateAnimVectorProp("Rotation", node.Rotation) : "") + (node.Scaling !== void 0 ? generateAnimVectorProp("Scaling", node.Scaling) : "");
-	}
-	function generateNodeDontInherit(flags) {
-		const flagsStrs = [];
-		if (flags & NodeFlags.DontInheritTranslation) flagsStrs.push("Translation");
-		if (flags & NodeFlags.DontInheritRotation) flagsStrs.push("Rotation");
-		if (flags & NodeFlags.DontInheritScaling) flagsStrs.push("Scaling");
-		if (!flagsStrs.length) return "";
-		return generateTab(1) + "DontInherit { " + flagsStrs.join(", ") + " },\n";
-	}
-	function generateBones$1(model) {
-		if (!model.Bones.length) return "";
-		return model.Bones.map(generateBoneChunk).join("");
-	}
-	function generateBoneChunk(bone) {
-		return generateBlockStart("Bone", bone.Name) + generateNodeProps(bone) + (bone.GeosetId !== null ? generateIntProp("GeosetId", bone.GeosetId) : generateStringProp("GeosetId", "Multiple")) + (bone.GeosetAnimId !== null ? generateIntProp("GeosetAnimId", bone.GeosetAnimId) : generateStringProp("GeosetAnimId", "None")) + generateBlockEnd();
-	}
-	function generateLights$1(model) {
-		if (!model.Lights.length) return "";
-		return model.Lights.map(generateLightChunk).join("");
-	}
-	function generateLightChunk(light) {
-		return generateBlockStart("Light", light.Name) + generateNodeProps(light) + generateBooleanProp(generateLightType(light.LightType)) + generateAnimVectorProp("AttenuationStart", light.AttenuationStart) + generateAnimVectorProp("AttenuationEnd", light.AttenuationEnd) + generateColorProp("Color", light.Color, true) + generateAnimVectorProp("Intensity", light.Intensity, null) + generateColorProp("AmbColor", light.AmbColor, true) + generateAnimVectorProp("AmbIntensity", light.AmbIntensity, null) + generateAnimVectorProp("Visibility", light.Visibility, 1) + generateBlockEnd();
-	}
-	function generateLightType(lightType) {
-		switch (lightType) {
-			case LightType.Omnidirectional: return "Omnidirectional";
-			case LightType.Directional: return "Directional";
-			case LightType.Ambient: return "Ambient";
-		}
-		return "";
-	}
-	function generateHelpers$1(model) {
-		return model.Helpers.map(generateHelperChunk).join("");
-	}
-	function generateHelperChunk(helper) {
-		return generateBlockStart("Helper", helper.Name) + generateNodeProps(helper) + generateBlockEnd();
-	}
-	function generateAttachments$1(model) {
-		return model.Attachments.map(generateAttachmentChunk).join("");
-	}
-	function generateAttachmentChunk(attachment) {
-		return generateBlockStart("Attachment", attachment.Name) + generateNodeProps(attachment) + generateIntProp("AttachmentID", attachment.AttachmentID) + (attachment.Path ? generateWrappedStringProp("Path", attachment.Path) : "") + generateAnimVectorProp("Visibility", attachment.Visibility, 1) + generateBlockEnd();
-	}
-	function generatePivotPoints$1(model) {
-		return generateBlockStart("PivotPoints", model.PivotPoints.length) + model.PivotPoints.map((point) => `${generateTab()}${generateArray(point)},\n`).join("") + generateBlockEnd();
-	}
-	function generateParticleEmitters$1(model) {
-		return model.ParticleEmitters.map(generateParticleEmitterChunk).join("");
-	}
-	function generateParticleEmitterChunk(emitter) {
-		return generateBlockStart("ParticleEmitter", emitter.Name) + generateNodeProps(emitter) + (emitter.Flags & ParticleEmitterFlags.EmitterUsesMDL ? generateBooleanProp("EmitterUsesMDL") : "") + (emitter.Flags & ParticleEmitterFlags.EmitterUsesTGA ? generateBooleanProp("EmitterUsesTGA") : "") + generateAnimVectorProp("EmissionRate", emitter.EmissionRate) + generateAnimVectorProp("Gravity", emitter.Gravity) + generateAnimVectorProp("Longitude", emitter.Longitude) + generateAnimVectorProp("Latitude", emitter.Latitude) + generateAnimVectorProp("Visibility", emitter.Visibility) + generateBlockStart("Particle", null, 1) + generateAnimVectorProp("LifeSpan", emitter.LifeSpan, null, 2) + generateAnimVectorProp("InitVelocity", emitter.InitVelocity, null, 2) + generateWrappedStringProp("Path", emitter.Path, false, 2) + generateBlockEnd(1) + generateBlockEnd();
-	}
-	function generateParticleEmitters2$1(model) {
-		return model.ParticleEmitters2.map(generateParticleEmitter2Chunk).join("");
-	}
-	function generateParticleEmitters2FilterMode(filterMode) {
-		switch (filterMode) {
-			case ParticleEmitter2FilterMode.Blend: return "Blend";
-			case ParticleEmitter2FilterMode.Additive: return "Additive";
-			case ParticleEmitter2FilterMode.Modulate: return "Modulate";
-			case ParticleEmitter2FilterMode.Modulate2x: return "Modulate2x";
-			case ParticleEmitter2FilterMode.AlphaKey: return "AlphaKey";
-		}
-		return "";
-	}
-	function generateSegmentColor(colors) {
-		return generateBlockStart("SegmentColor", null, 1) + colors.map((color) => generateColorProp("Color", color, false, 2)).join("") + generateTab() + "},\n";
-	}
-	function generateParticleEmitter2FrameFlags(frameFlags) {
-		if (frameFlags & ParticleEmitter2FramesFlags.Head && frameFlags & ParticleEmitter2FramesFlags.Tail) return "Both";
-		else if (frameFlags & ParticleEmitter2FramesFlags.Head) return "Head";
-		else if (frameFlags & ParticleEmitter2FramesFlags.Tail) return "Tail";
-		return "";
-	}
-	function generateParticleEmitter2Chunk(particleEmitter2) {
-		return generateBlockStart("ParticleEmitter2", particleEmitter2.Name) + generateNodeProps(particleEmitter2) + generateBooleanProp(generateParticleEmitters2FilterMode(particleEmitter2.FilterMode)) + generateAnimVectorProp("Speed", particleEmitter2.Speed, null) + generateAnimVectorProp("Variation", particleEmitter2.Variation, null) + generateAnimVectorProp("Latitude", particleEmitter2.Latitude, null) + generateAnimVectorProp("Gravity", particleEmitter2.Gravity, null) + generateAnimVectorProp("EmissionRate", particleEmitter2.EmissionRate, null) + generateAnimVectorProp("Width", particleEmitter2.Width, null) + generateAnimVectorProp("Length", particleEmitter2.Length, null) + generateAnimVectorProp("Visibility", particleEmitter2.Visibility, 1) + generateSegmentColor(particleEmitter2.SegmentColor) + generateUIntArrayProp("Alpha", particleEmitter2.Alpha) + generateFloatArrayProp("ParticleScaling", particleEmitter2.ParticleScaling) + generateFloatArrayProp("LifeSpanUVAnim", particleEmitter2.LifeSpanUVAnim) + generateFloatArrayProp("DecayUVAnim", particleEmitter2.DecayUVAnim) + generateFloatArrayProp("TailUVAnim", particleEmitter2.TailUVAnim) + generateFloatArrayProp("TailDecayUVAnim", particleEmitter2.TailDecayUVAnim) + generateIntPropIfNotEmpty("Rows", particleEmitter2.Rows, 0) + generateIntPropIfNotEmpty("Columns", particleEmitter2.Columns, 0) + generateIntProp("TextureID", particleEmitter2.TextureID) + generateIntPropIfNotEmpty("Time", particleEmitter2.Time, 0) + generateIntPropIfNotEmpty("LifeSpan", particleEmitter2.LifeSpan, 0) + generateIntPropIfNotEmpty("TailLength", particleEmitter2.TailLength, 0) + generateIntPropIfNotEmpty("PriorityPlane", particleEmitter2.PriorityPlane, 0) + generateIntPropIfNotEmpty("ReplaceableId", particleEmitter2.ReplaceableId, null) + (particleEmitter2.Flags & ParticleEmitter2Flags.SortPrimsFarZ ? generateBooleanProp("SortPrimsFarZ") : "") + (particleEmitter2.Flags & ParticleEmitter2Flags.LineEmitter ? generateBooleanProp("LineEmitter") : "") + (particleEmitter2.Flags & ParticleEmitter2Flags.ModelSpace ? generateBooleanProp("ModelSpace") : "") + (particleEmitter2.Flags & ParticleEmitter2Flags.Unshaded ? generateBooleanProp("Unshaded") : "") + (particleEmitter2.Flags & ParticleEmitter2Flags.Unfogged ? generateBooleanProp("Unfogged") : "") + (particleEmitter2.Flags & ParticleEmitter2Flags.XYQuad ? generateBooleanProp("XYQuad") : "") + (particleEmitter2.Squirt ? generateBooleanProp("Squirt") : "") + generateBooleanProp(generateParticleEmitter2FrameFlags(particleEmitter2.FrameFlags)) + generateBlockEnd();
-	}
-	function generateRibbonEmitters$1(model) {
-		return model.RibbonEmitters.map(generateRibbonEmitterChunk).join("");
-	}
-	function generateRibbonEmitterChunk(ribbonEmitter) {
-		return generateBlockStart("RibbonEmitter", ribbonEmitter.Name) + generateNodeProps(ribbonEmitter) + generateAnimVectorProp("HeightAbove", ribbonEmitter.HeightAbove, null) + generateAnimVectorProp("HeightBelow", ribbonEmitter.HeightBelow, null) + generateAnimVectorProp("Alpha", ribbonEmitter.Alpha, null) + generateColorProp("Color", ribbonEmitter.Color, true) + generateAnimVectorProp("TextureSlot", ribbonEmitter.TextureSlot, null) + generateAnimVectorProp("Visibility", ribbonEmitter.Visibility, 1) + generateIntProp("EmissionRate", ribbonEmitter.EmissionRate) + generateIntProp("LifeSpan", ribbonEmitter.LifeSpan) + generateIntPropIfNotEmpty("Gravity", ribbonEmitter.Gravity, 0) + generateIntProp("Rows", ribbonEmitter.Rows) + generateIntProp("Columns", ribbonEmitter.Columns) + generateIntProp("MaterialID", ribbonEmitter.MaterialID) + generateBlockEnd();
-	}
-	function generateEventObjects$1(model) {
-		return model.EventObjects.map(generateEventObjectChunk).join("");
-	}
-	function generateEventTrack(eventTrack) {
-		let middle = "";
-		for (let i = 0; i < eventTrack.length; ++i) middle += generateTab(2) + eventTrack[i] + ",\n";
-		return generateBlockStart("EventTrack", eventTrack.length, 1) + middle + generateBlockEnd(1);
-	}
-	function generateEventObjectChunk(eventObject) {
-		return generateBlockStart("EventObject", eventObject.Name) + generateNodeProps(eventObject) + generateEventTrack(eventObject.EventTrack) + generateBlockEnd();
-	}
-	function generateCameras$1(model) {
-		return model.Cameras.map(generateCameraChunk).join("");
-	}
-	function generateCameraChunk(camera) {
-		return generateBlockStart("Camera", camera.Name) + generateFloatProp("FieldOfView", camera.FieldOfView) + generateFloatProp("FarClip", camera.FarClip) + generateFloatProp("NearClip", camera.NearClip) + generateFloatArrayProp("Position", camera.Position) + generateAnimVectorProp("Translation", camera.Translation) + generateAnimVectorProp("Rotation", camera.Rotation) + generateBlockStart("Target", null, 1) + generateFloatArrayProp("Position", camera.TargetPosition, null, 2) + generateAnimVectorProp("Translation", camera.TargetTranslation, null, 2) + generateBlockEnd(1) + generateBlockEnd();
-	}
-	function generateCollisionShapes$1(model) {
-		return model.CollisionShapes.map(generateCollisionShapeChunk).join("");
-	}
-	function generateCollisionShapeChunk(collisionShape) {
-		let middle;
-		if (collisionShape.Shape === CollisionShapeType.Box) {
-			middle = generateBooleanProp("Box");
-			middle += generateBlockStart("Vertices", 2, 1) + generateTab(2) + generateArray(collisionShape.Vertices.slice(0, 3)) + ",\n" + generateTab(2) + generateArray(collisionShape.Vertices.slice(3, 6)) + ",\n" + generateBlockEnd(1);
-		} else {
-			middle = generateBooleanProp("Sphere");
-			middle += generateBlockStart("Vertices", 1, 1) + generateTab(2) + generateArray(collisionShape.Vertices) + ",\n" + generateBlockEnd(1) + generateFloatProp("BoundsRadius", collisionShape.BoundsRadius);
-		}
-		return generateBlockStart("CollisionShape", collisionShape.Name) + generateNodeProps(collisionShape) + middle + generateBlockEnd();
-	}
-	function generateFaceFX$1(model) {
-		if (model.Version < 900 || !model.FaceFX) return "";
-		return model.FaceFX.map(generateFaceFXChunk).join("");
-	}
-	function generateFaceFXChunk(faceFX) {
-		return generateBlockStart("FaceFX", faceFX.Name) + generateWrappedStringProp("Path", faceFX.Path) + generateBlockEnd();
-	}
-	function generateBindPose(model) {
-		if (model.Version < 900 || !model.BindPoses) return "";
-		return model.BindPoses.map(generateBindPoseChunk).join("");
-	}
-	function generateBindPoseChunk(bindPose) {
-		const middle = generateBlockStart("Matrices", bindPose.Matrices.length, 1) + bindPose.Matrices.map((item) => {
-			return generateTab(2) + generateArray(item) + ",";
-		}).join("\n") + "\n" + generateBlockEnd(1);
-		return generateBlockStart("BindPose") + middle + generateBlockEnd();
-	}
-	function generateParticleEmitterPopcorn(model) {
-		if (model.Version < 900 || !model.ParticleEmitterPopcorns) return "";
-		return model.ParticleEmitterPopcorns.map(generateParticleEmitterPopcornChunk).join("");
-	}
-	function generateParticleEmitterPopcornChunk(emitter) {
-		return generateBlockStart("ParticleEmitterPopcorn", emitter.Name) + generateNodeProps(emitter) + (emitter.Flags & ParticleEmitterPopcornFlags.Unshaded ? generateBooleanProp("Unshaded") : "") + (emitter.Flags & ParticleEmitterPopcornFlags.SortPrimsFarZ ? generateBooleanProp("SortPrimsFarZ") : "") + (emitter.Flags & ParticleEmitterPopcornFlags.Unfogged ? generateBooleanProp("Unfogged") : "") + generateAnimVectorProp("LifeSpan", emitter.LifeSpan, null) + generateAnimVectorProp("EmissionRate", emitter.EmissionRate, 0) + generateAnimVectorProp("Speed", emitter.Speed, 0) + generateColorProp("Color", emitter.Color, true) + generateAnimVectorProp("Alpha", emitter.Alpha, 1) + generateIntPropIfNotEmpty("ReplaceableId", emitter.ReplaceableId, 0, null) + generateWrappedStringProp("Path", emitter.Path, false) + generateWrappedStringProp("AnimVisibilityGuide", emitter.AnimVisibilityGuide, false) + generateAnimVectorProp("Visibility", emitter.Visibility) + generateBlockEnd();
-	}
-	var generators$1 = [
-		generateVersion$1,
-		generateModel,
-		generateSequences$1,
-		generateGlobalSequences$1,
-		generateTextures$1,
-		generateMaterials$1,
-		generateTextureAnims$1,
-		generateGeosets$1,
-		generateGeosetAnims$1,
-		generateBones$1,
-		generateLights$1,
-		generateHelpers$1,
-		generateAttachments$1,
-		generatePivotPoints$1,
-		generateParticleEmitters$1,
-		generateParticleEmitters2$1,
-		generateRibbonEmitters$1,
-		generateEventObjects$1,
-		generateCameras$1,
-		generateCollisionShapes$1,
-		generateFaceFX$1,
-		generateBindPose,
-		generateParticleEmitterPopcorn
-	];
-	function generate(model) {
-		let res = "";
-		for (const generator of generators$1) res += generator(model);
-		return res;
-	}
-	//#endregion
-	//#region mdx/generate.ts
-	var BIG_ENDIAN = true;
-	var NONE = -1;
-	var Stream = class {
-		constructor(arrayBuffer) {
-			this.ab = arrayBuffer;
-			this.uint = new Uint8Array(this.ab);
-			this.view = new DataView(this.ab);
-			this.pos = 0;
-		}
-		keyword(keyword) {
-			this.uint[this.pos] = keyword.charCodeAt(0);
-			this.uint[this.pos + 1] = keyword.charCodeAt(1);
-			this.uint[this.pos + 2] = keyword.charCodeAt(2);
-			this.uint[this.pos + 3] = keyword.charCodeAt(3);
-			this.pos += 4;
-		}
-		uint8(num) {
-			this.view.setUint8(this.pos, num);
-			this.pos += 1;
-		}
-		uint16(num) {
-			this.view.setUint16(this.pos, num, BIG_ENDIAN);
-			this.pos += 2;
-		}
-		int32(num) {
-			this.view.setInt32(this.pos, num, BIG_ENDIAN);
-			this.pos += 4;
-		}
-		uint32(num) {
-			this.view.setUint32(this.pos, num, BIG_ENDIAN);
-			this.pos += 4;
-		}
-		float32(num) {
-			this.view.setFloat32(this.pos, num, BIG_ENDIAN);
-			this.pos += 4;
-		}
-		float32Array(arr) {
-			for (let i = 0; i < arr.length; ++i) this.float32(arr[i]);
-		}
-		uint8Array(arr) {
-			for (let i = 0; i < arr.length; ++i) this.uint8(arr[i]);
-		}
-		uint16Array(arr) {
-			for (let i = 0; i < arr.length; ++i) this.uint16(arr[i]);
-		}
-		int32Array(arr) {
-			for (let i = 0; i < arr.length; ++i) this.int32(arr[i]);
-		}
-		uint32Array(arr) {
-			for (let i = 0; i < arr.length; ++i) this.uint32(arr[i]);
-		}
-		str(str, len) {
-			for (let i = 0; i < len; ++i, ++this.pos) this.uint[this.pos] = i < str.length ? str.charCodeAt(i) : 0;
-		}
-		animVector(animVector, type) {
-			const isInt = type === AnimVectorType.INT1;
-			this.int32(animVector.Keys.length);
-			this.int32(animVector.LineType);
-			this.int32(animVector.GlobalSeqId !== null ? animVector.GlobalSeqId : NONE);
-			for (const keyFrame of animVector.Keys) {
-				this.int32(keyFrame.Frame);
-				if (isInt) this.int32Array(keyFrame.Vector);
-				else this.float32Array(keyFrame.Vector);
-				if (animVector.LineType === LineType.Hermite || animVector.LineType === LineType.Bezier) if (isInt) {
-					this.int32Array(keyFrame.InTan);
-					this.int32Array(keyFrame.OutTan);
-				} else {
-					this.float32Array(keyFrame.InTan);
-					this.float32Array(keyFrame.OutTan);
-				}
-			}
-		}
-	};
-	function generateExtent(obj, stream) {
-		stream.float32(obj.BoundsRadius || 0);
-		for (const key of ["MinimumExtent", "MaximumExtent"]) stream.float32Array(obj[key]);
-	}
-	var AnimVectorType = /* @__PURE__ */ function(AnimVectorType) {
-		AnimVectorType[AnimVectorType["INT1"] = 0] = "INT1";
-		AnimVectorType[AnimVectorType["FLOAT1"] = 1] = "FLOAT1";
-		AnimVectorType[AnimVectorType["FLOAT3"] = 2] = "FLOAT3";
-		AnimVectorType[AnimVectorType["FLOAT4"] = 3] = "FLOAT4";
-		return AnimVectorType;
-	}(AnimVectorType || {});
-	var animVectorSize = {
-		[AnimVectorType.INT1]: 1,
-		[AnimVectorType.FLOAT1]: 1,
-		[AnimVectorType.FLOAT3]: 3,
-		[AnimVectorType.FLOAT4]: 4
-	};
-	function byteLengthAnimVector(animVector, type) {
-		return 12 + animVector.Keys.length * (4 + 4 * animVectorSize[type] * (animVector.LineType === LineType.Hermite || animVector.LineType === LineType.Bezier ? 3 : 1));
-	}
-	function sum(arr) {
-		return arr.reduce((a, b) => {
-			return a + b;
-		}, 0);
-	}
-	function byteLengthVersion() {
-		return 12;
-	}
-	function generateVersion(model, stream) {
-		stream.keyword("VERS");
-		stream.int32(4);
-		stream.int32(model.Version);
-	}
-	var MODEL_NAME_LENGTH = 336;
-	function byteLengthModelInfo() {
-		return 8 + MODEL_NAME_LENGTH + 4 + 28 + 4;
-	}
-	function generateModelInfo(model, stream) {
-		stream.keyword("MODL");
-		stream.int32(byteLengthModelInfo() - 8);
-		stream.str(model.Info.Name, MODEL_NAME_LENGTH);
-		stream.int32(0);
-		generateExtent(model.Info, stream);
-		stream.int32(model.Info.BlendTime);
-	}
-	var MODEL_SEQUENCE_NAME_LENGTH = 80;
-	function byteLengthSequence() {
-		return MODEL_SEQUENCE_NAME_LENGTH + 8 + 4 + 4 + 4 + 4 + 28;
-	}
-	function byteLengthSequences(model) {
-		if (!model.Sequences.length) return 0;
-		return 8 + sum(model.Sequences.map(byteLengthSequence));
-	}
-	function generateSequences(model, stream) {
-		if (!model.Sequences.length) return;
-		stream.keyword("SEQS");
-		stream.int32(byteLengthSequences(model) - 8);
-		for (const sequence of model.Sequences) {
-			stream.str(sequence.Name, MODEL_SEQUENCE_NAME_LENGTH);
-			stream.int32(sequence.Interval[0]);
-			stream.int32(sequence.Interval[1]);
-			stream.float32(sequence.MoveSpeed);
-			stream.int32(sequence.NonLooping ? 1 : 0);
-			stream.float32(sequence.Rarity);
-			stream.int32(0);
-			generateExtent(sequence, stream);
-		}
-	}
-	function byteLengthGlobalSequences(model) {
-		if (!model.GlobalSequences || !model.GlobalSequences.length) return 0;
-		return 8 + 4 * model.GlobalSequences.length;
-	}
-	function generateGlobalSequences(model, stream) {
-		if (!model.GlobalSequences || !model.GlobalSequences.length) return;
-		stream.keyword("GLBS");
-		stream.int32(model.GlobalSequences.length * 4);
-		for (const duration of model.GlobalSequences) stream.int32(duration);
-	}
-	function byteLengthLayer(model, layer) {
-		return 28 + (model.Version >= 900 ? 4 : 0) + (model.Version >= 1e3 ? 20 : 0) + (model.Version >= 1100 ? 8 + LAYER_TEXTURE_ID_MAP.reduce((acc, name) => {
-			return acc + (typeof layer[name] !== "undefined" ? 8 + (typeof layer[name] === "object" ? 4 + byteLengthAnimVector(layer[name], AnimVectorType.INT1) : 0) : 0);
-		}, 0) : 0) + (layer.Alpha !== null && typeof layer.Alpha !== "number" ? 4 + byteLengthAnimVector(layer.Alpha, AnimVectorType.FLOAT1) : 0) + (model.Version < 1100 && layer.TextureID !== null && typeof layer.TextureID !== "number" ? 4 + byteLengthAnimVector(layer.TextureID, AnimVectorType.INT1) : 0) + (model.Version >= 900 && layer.EmissiveGain !== void 0 && layer.EmissiveGain !== null && typeof layer.EmissiveGain !== "number" ? 4 + byteLengthAnimVector(layer.EmissiveGain, AnimVectorType.FLOAT1) : 0) + (model.Version >= 1e3 && layer.FresnelColor !== void 0 && layer.FresnelColor !== null && !(layer.FresnelColor instanceof Float32Array) ? 4 + byteLengthAnimVector(layer.FresnelColor, AnimVectorType.FLOAT3) : 0) + (model.Version >= 1e3 && layer.FresnelOpacity !== void 0 && layer.FresnelOpacity !== null && typeof layer.FresnelOpacity !== "number" ? 4 + byteLengthAnimVector(layer.FresnelOpacity, AnimVectorType.FLOAT1) : 0) + (model.Version >= 1e3 && layer.FresnelTeamColor !== void 0 && layer.FresnelTeamColor !== null && typeof layer.FresnelTeamColor !== "number" ? 4 + byteLengthAnimVector(layer.FresnelTeamColor, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthMaterial(model, material) {
-		return 20 + (model.Version >= 900 && model.Version < 1100 ? 80 : 0) + sum(material.Layers.map((layer) => byteLengthLayer(model, layer)));
-	}
-	function byteLengthMaterials(model) {
-		if (!model.Materials.length) return 0;
-		return 8 + sum(model.Materials.map((material) => byteLengthMaterial(model, material)));
-	}
-	function generateMaterials(model, stream) {
-		if (!model.Materials.length) return;
-		stream.keyword("MTLS");
-		stream.int32(byteLengthMaterials(model) - 8);
-		for (const material of model.Materials) {
-			stream.int32(byteLengthMaterial(model, material));
-			stream.int32(material.PriorityPlane);
-			stream.int32(material.RenderMode);
-			if (model.Version >= 900 && model.Version < 1100) stream.str(material.Shader || "", 80);
-			stream.keyword("LAYS");
-			stream.int32(material.Layers.length);
-			for (const layer of material.Layers) {
-				stream.int32(byteLengthLayer(model, layer));
-				stream.int32(layer.FilterMode);
-				stream.int32(layer.Shading);
-				stream.int32(model.Version < 1100 && typeof layer.TextureID === "number" ? layer.TextureID : 0);
-				stream.int32(layer.TVertexAnimId !== null ? layer.TVertexAnimId : NONE);
-				stream.int32(layer.CoordId);
-				stream.float32(typeof layer.Alpha === "number" ? layer.Alpha : 1);
-				if (model.Version >= 900) {
-					stream.float32(typeof layer.EmissiveGain === "number" ? layer.EmissiveGain : 1);
-					if (model.Version >= 1e3) {
-						stream.float32Array(layer.FresnelColor instanceof Float32Array ? layer.FresnelColor : new Float32Array([
-							1,
-							1,
-							1
-						]));
-						stream.float32(typeof layer.FresnelOpacity === "number" ? layer.FresnelOpacity : 0);
-						stream.float32(typeof layer.FresnelTeamColor === "number" ? layer.FresnelTeamColor : 0);
-					}
-				}
-				if (model.Version >= 1100) {
-					stream.int32(layer.ShaderTypeId || 0);
-					const textures = LAYER_TEXTURE_ID_MAP.filter((name) => layer[name] !== void 0).length;
-					stream.int32(textures);
-					for (let i = 0; i < LAYER_TEXTURE_ID_MAP.length; ++i) {
-						const id = layer[LAYER_TEXTURE_ID_MAP[i]];
-						if (id === void 0) continue;
-						stream.int32(typeof id === "number" ? id : 0);
-						stream.int32(typeof id === "number" ? i : 0);
-						if (typeof id === "object") {
-							stream.keyword("KMTF");
-							stream.animVector(id, AnimVectorType.INT1);
-						}
-					}
-				}
-				if (layer.Alpha && typeof layer.Alpha !== "number") {
-					stream.keyword("KMTA");
-					stream.animVector(layer.Alpha, AnimVectorType.FLOAT1);
-				}
-				if (model.Version < 1100 && layer.TextureID && typeof layer.TextureID !== "number") {
-					stream.keyword("KMTF");
-					stream.animVector(layer.TextureID, AnimVectorType.INT1);
-				}
-				if (model.Version >= 900 && layer.EmissiveGain && typeof layer.EmissiveGain !== "number") {
-					stream.keyword("KMTE");
-					stream.animVector(layer.EmissiveGain, AnimVectorType.FLOAT1);
-				}
-				if (model.Version >= 1e3 && layer.FresnelColor && !(layer.FresnelColor instanceof Float32Array)) {
-					stream.keyword("KFC3");
-					stream.animVector(layer.FresnelColor, AnimVectorType.FLOAT3);
-				}
-				if (model.Version >= 1e3 && layer.FresnelOpacity && typeof layer.FresnelOpacity !== "number") {
-					stream.keyword("KFCA");
-					stream.animVector(layer.FresnelOpacity, AnimVectorType.FLOAT1);
-				}
-				if (model.Version >= 1e3 && layer.FresnelTeamColor && typeof layer.FresnelTeamColor !== "number") {
-					stream.keyword("KFTC");
-					stream.animVector(layer.FresnelTeamColor, AnimVectorType.FLOAT1);
-				}
-			}
-		}
-	}
-	var MODEL_TEXTURE_PATH_LENGTH = 256;
-	function byteLengthTexture() {
-		return 4 + MODEL_TEXTURE_PATH_LENGTH + 4 + 4;
-	}
-	function byteLengthTextures(model) {
-		if (!model.Textures.length) return 0;
-		return 8 + sum(model.Textures.map((_texture) => byteLengthTexture()));
-	}
-	function generateTextures(model, stream) {
-		if (!model.Textures.length) return;
-		stream.keyword("TEXS");
-		stream.int32(byteLengthTextures(model) - 8);
-		for (const texture of model.Textures) {
-			stream.int32(texture.ReplaceableId);
-			stream.str(texture.Image, MODEL_TEXTURE_PATH_LENGTH);
-			stream.int32(0);
-			stream.int32(texture.Flags);
-		}
-	}
-	function byteLengthTextureAnim(anim) {
-		return 4 + (anim.Translation ? 4 + byteLengthAnimVector(anim.Translation, AnimVectorType.FLOAT3) : 0) + (anim.Rotation ? 4 + byteLengthAnimVector(anim.Rotation, AnimVectorType.FLOAT4) : 0) + (anim.Scaling ? 4 + byteLengthAnimVector(anim.Scaling, AnimVectorType.FLOAT3) : 0);
-	}
-	function byteLengthTextureAnims(model) {
-		if (!model.TextureAnims || !model.TextureAnims.length) return 0;
-		return 8 + sum(model.TextureAnims.map((anim) => byteLengthTextureAnim(anim)));
-	}
-	function generateTextureAnims(model, stream) {
-		if (!model.TextureAnims || !model.TextureAnims.length) return;
-		stream.keyword("TXAN");
-		stream.int32(byteLengthTextureAnims(model) - 8);
-		for (const anim of model.TextureAnims) {
-			stream.int32(byteLengthTextureAnim(anim));
-			if (anim.Translation) {
-				stream.keyword("KTAT");
-				stream.animVector(anim.Translation, AnimVectorType.FLOAT3);
-			}
-			if (anim.Rotation) {
-				stream.keyword("KTAR");
-				stream.animVector(anim.Rotation, AnimVectorType.FLOAT4);
-			}
-			if (anim.Scaling) {
-				stream.keyword("KTAS");
-				stream.animVector(anim.Scaling, AnimVectorType.FLOAT3);
-			}
-		}
-	}
-	function byteLengthGeoset(model, geoset) {
-		return 12 + 4 * geoset.Vertices.length + 4 + 4 + 4 * geoset.Normals.length + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 2 * geoset.Faces.length + 4 + 4 + geoset.VertexGroup.length + 4 + 4 + 4 * geoset.Groups.length + 4 + 4 + 4 * geoset.TotalGroupsCount + 4 + 4 + 4 + (model.Version >= 900 ? 84 : 0) + (model.Version >= 900 && geoset.Tangents?.length ? 8 + 4 * geoset.Tangents.length : 0) + (model.Version >= 900 && geoset.SkinWeights?.length ? 8 + geoset.SkinWeights.length : 0) + 28 + 4 + 28 * geoset.Anims.length + 4 + 4 + sum(geoset.TVertices.map((tvertices) => 8 + 4 * tvertices.length));
-	}
-	function byteLengthGeosets(model) {
-		if (!model.Geosets.length) return 0;
-		return 8 + sum(model.Geosets.map((geoset) => byteLengthGeoset(model, geoset)));
-	}
-	function generateGeosets(model, stream) {
-		if (!model.Geosets.length) return;
-		stream.keyword("GEOS");
-		stream.int32(byteLengthGeosets(model) - 8);
-		for (const geoset of model.Geosets) {
-			stream.int32(byteLengthGeoset(model, geoset));
-			stream.keyword("VRTX");
-			stream.int32(geoset.Vertices.length / 3);
-			stream.float32Array(geoset.Vertices);
-			stream.keyword("NRMS");
-			stream.int32(geoset.Normals.length / 3);
-			stream.float32Array(geoset.Normals);
-			stream.keyword("PTYP");
-			stream.int32(1);
-			stream.int32(4);
-			stream.keyword("PCNT");
-			stream.int32(1);
-			stream.int32(geoset.Faces.length);
-			stream.keyword("PVTX");
-			stream.int32(geoset.Faces.length);
-			stream.uint16Array(geoset.Faces);
-			stream.keyword("GNDX");
-			stream.int32(geoset.VertexGroup.length);
-			stream.uint8Array(geoset.VertexGroup);
-			stream.keyword("MTGC");
-			stream.int32(geoset.Groups.length);
-			for (let i = 0; i < geoset.Groups.length; ++i) stream.int32(geoset.Groups[i].length);
-			stream.keyword("MATS");
-			stream.int32(geoset.TotalGroupsCount);
-			for (const group of geoset.Groups) for (const index of group) stream.int32(index);
-			stream.int32(geoset.MaterialID);
-			stream.int32(geoset.SelectionGroup);
-			stream.int32(geoset.Unselectable ? 4 : 0);
-			if (model.Version >= 900) {
-				stream.int32(typeof geoset.LevelOfDetail === "number" ? geoset.LevelOfDetail : -1);
-				stream.str(geoset.Name || "", 80);
-			}
-			generateExtent(geoset, stream);
-			stream.int32(geoset.Anims.length);
-			for (const anim of geoset.Anims) generateExtent(anim, stream);
-			if (model.Version >= 900) {
-				if (geoset.Tangents && geoset.Tangents.length) {
-					stream.keyword("TANG");
-					stream.int32(geoset.Tangents.length / 4);
-					stream.float32Array(geoset.Tangents);
-				}
-				if (geoset.SkinWeights && geoset.SkinWeights.length) {
-					stream.keyword("SKIN");
-					stream.int32(geoset.SkinWeights.length);
-					stream.uint8Array(geoset.SkinWeights);
-				}
-			}
-			stream.keyword("UVAS");
-			stream.int32(geoset.TVertices.length);
-			for (const tvertices of geoset.TVertices) {
-				stream.keyword("UVBS");
-				stream.int32(tvertices.length / 2);
-				stream.float32Array(tvertices);
-			}
-		}
-	}
-	function byteLengthGeosetAnim(anim) {
-		return 28 + (typeof anim.Alpha !== "number" ? 4 + byteLengthAnimVector(anim.Alpha, AnimVectorType.FLOAT1) : 0) + (anim.Color && !(anim.Color instanceof Float32Array) ? 4 + byteLengthAnimVector(anim.Color, AnimVectorType.FLOAT3) : 0);
-	}
-	function byteLengthGeosetAnims(model) {
-		if (!model.GeosetAnims.length) return 0;
-		return 8 + sum(model.GeosetAnims.map((anim) => byteLengthGeosetAnim(anim)));
-	}
-	function generateGeosetAnims(model, stream) {
-		if (!model.GeosetAnims.length) return;
-		stream.keyword("GEOA");
-		stream.int32(byteLengthGeosetAnims(model) - 8);
-		for (const anim of model.GeosetAnims) {
-			stream.int32(byteLengthGeosetAnim(anim));
-			stream.float32(typeof anim.Alpha === "number" ? anim.Alpha : 1);
-			stream.int32(anim.Flags);
-			if (anim.Color && anim.Color instanceof Float32Array) {
-				stream.float32(anim.Color[0]);
-				stream.float32(anim.Color[1]);
-				stream.float32(anim.Color[2]);
-			} else {
-				stream.float32(1);
-				stream.float32(1);
-				stream.float32(1);
-			}
-			stream.int32(anim.GeosetId !== null ? anim.GeosetId : NONE);
-			if (anim.Alpha !== null && typeof anim.Alpha !== "number") {
-				stream.keyword("KGAO");
-				stream.animVector(anim.Alpha, AnimVectorType.FLOAT1);
-			}
-			if (anim.Color && !(anim.Color instanceof Float32Array)) {
-				stream.keyword("KGAC");
-				stream.animVector(anim.Color, AnimVectorType.FLOAT3);
-			}
-		}
-	}
-	var MODEL_NODE_NAME_LENGTH = 80;
-	function byteLengthNode(node) {
-		return 4 + MODEL_NODE_NAME_LENGTH + 4 + 4 + 4 + (node.Translation ? 4 + byteLengthAnimVector(node.Translation, AnimVectorType.FLOAT3) : 0) + (node.Rotation ? 4 + byteLengthAnimVector(node.Rotation, AnimVectorType.FLOAT4) : 0) + (node.Scaling ? 4 + byteLengthAnimVector(node.Scaling, AnimVectorType.FLOAT3) : 0);
-	}
-	function byteLengthBone(bone) {
-		return byteLengthNode(bone) + 4 + 4;
-	}
-	function byteLengthBones(model) {
-		if (!model.Bones.length) return 0;
-		return 8 + sum(model.Bones.map(byteLengthBone));
-	}
-	function generateNode(node, stream) {
-		stream.int32(byteLengthNode(node));
-		stream.str(node.Name, MODEL_NODE_NAME_LENGTH);
-		stream.int32(node.ObjectId !== null ? node.ObjectId : NONE);
-		stream.int32(node.Parent !== null ? node.Parent : NONE);
-		stream.int32(node.Flags);
-		if (node.Translation) {
-			stream.keyword("KGTR");
-			stream.animVector(node.Translation, AnimVectorType.FLOAT3);
-		}
-		if (node.Rotation) {
-			stream.keyword("KGRT");
-			stream.animVector(node.Rotation, AnimVectorType.FLOAT4);
-		}
-		if (node.Scaling) {
-			stream.keyword("KGSC");
-			stream.animVector(node.Scaling, AnimVectorType.FLOAT3);
-		}
-	}
-	function generateBones(model, stream) {
-		if (!model.Bones.length) return;
-		stream.keyword("BONE");
-		stream.int32(byteLengthBones(model) - 8);
-		for (const bone of model.Bones) {
-			generateNode(bone, stream);
-			stream.int32(bone.GeosetId !== null ? bone.GeosetId : NONE);
-			stream.int32(bone.GeosetAnimId !== null ? bone.GeosetAnimId : NONE);
-		}
-	}
-	function byteLengthLight(light) {
-		return 4 + byteLengthNode(light) + 4 + 4 + 4 + 12 + 4 + 12 + 4 + (light.Visibility ? 4 + byteLengthAnimVector(light.Visibility, AnimVectorType.FLOAT1) : 0) + (light.Color && !(light.Color instanceof Float32Array) ? 4 + byteLengthAnimVector(light.Color, AnimVectorType.FLOAT3) : 0) + (light.Intensity && typeof light.Intensity !== "number" ? 4 + byteLengthAnimVector(light.Intensity, AnimVectorType.FLOAT1) : 0) + (light.AttenuationStart && typeof light.AttenuationStart !== "number" ? 4 + byteLengthAnimVector(light.AttenuationStart, AnimVectorType.FLOAT1) : 0) + (light.AttenuationEnd && typeof light.AttenuationEnd !== "number" ? 4 + byteLengthAnimVector(light.AttenuationEnd, AnimVectorType.FLOAT1) : 0) + (light.AmbColor && !(light.AmbColor instanceof Float32Array) ? 4 + byteLengthAnimVector(light.AmbColor, AnimVectorType.FLOAT3) : 0) + (light.AmbIntensity && typeof light.AmbIntensity !== "number" ? 4 + byteLengthAnimVector(light.AmbIntensity, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthLights(model) {
-		if (!model.Lights.length) return 0;
-		return 8 + sum(model.Lights.map(byteLengthLight));
-	}
-	function generateLights(model, stream) {
-		if (!model.Lights.length) return;
-		stream.keyword("LITE");
-		stream.int32(byteLengthLights(model) - 8);
-		for (const light of model.Lights) {
-			stream.int32(byteLengthLight(light));
-			generateNode(light, stream);
-			stream.int32(light.LightType);
-			stream.float32(typeof light.AttenuationStart === "number" ? light.AttenuationStart : 0);
-			stream.float32(typeof light.AttenuationEnd === "number" ? light.AttenuationEnd : 0);
-			if (light.Color instanceof Float32Array) {
-				stream.float32(light.Color[0]);
-				stream.float32(light.Color[1]);
-				stream.float32(light.Color[2]);
-			} else {
-				stream.float32(1);
-				stream.float32(1);
-				stream.float32(1);
-			}
-			stream.float32(typeof light.Intensity === "number" ? light.Intensity : 0);
-			if (light.AmbColor instanceof Float32Array) {
-				stream.float32(light.AmbColor[0]);
-				stream.float32(light.AmbColor[1]);
-				stream.float32(light.AmbColor[2]);
-			} else {
-				stream.float32(1);
-				stream.float32(1);
-				stream.float32(1);
-			}
-			stream.float32(typeof light.AmbIntensity === "number" ? light.AmbIntensity : 0);
-			if (light.Intensity && typeof light.Intensity !== "number") {
-				stream.keyword("KLAI");
-				stream.animVector(light.Intensity, AnimVectorType.FLOAT1);
-			}
-			if (light.Visibility) {
-				stream.keyword("KLAV");
-				stream.animVector(light.Visibility, AnimVectorType.FLOAT1);
-			}
-			if (light.Color && !(light.Color instanceof Float32Array)) {
-				stream.keyword("KLAC");
-				stream.animVector(light.Color, AnimVectorType.FLOAT3);
-			}
-			if (light.AmbColor && !(light.AmbColor instanceof Float32Array)) {
-				stream.keyword("KLBC");
-				stream.animVector(light.AmbColor, AnimVectorType.FLOAT3);
-			}
-			if (light.AmbIntensity && typeof light.AmbIntensity !== "number") {
-				stream.keyword("KLBI");
-				stream.animVector(light.AmbIntensity, AnimVectorType.FLOAT1);
-			}
-			if (light.AttenuationStart && typeof light.AttenuationStart !== "number") {
-				stream.keyword("KLAS");
-				stream.animVector(light.AttenuationStart, AnimVectorType.INT1);
-			}
-			if (light.AttenuationEnd && typeof light.AttenuationEnd !== "number") {
-				stream.keyword("KLAE");
-				stream.animVector(light.AttenuationEnd, AnimVectorType.INT1);
-			}
-		}
-	}
-	function byteLengthHelpers(model) {
-		if (model.Helpers.length === 0) return 0;
-		return 8 + sum(model.Helpers.map(byteLengthNode));
-	}
-	function generateHelpers(model, stream) {
-		if (model.Helpers.length === 0) return;
-		stream.keyword("HELP");
-		stream.int32(byteLengthHelpers(model) - 8);
-		for (const helper of model.Helpers) generateNode(helper, stream);
-	}
-	var MODEL_ATTACHMENT_PATH_LENGTH = 256;
-	function byteLengthAttachment(attachment) {
-		return 4 + byteLengthNode(attachment) + MODEL_ATTACHMENT_PATH_LENGTH + 4 + 4 + (attachment.Visibility ? 4 + byteLengthAnimVector(attachment.Visibility, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthAttachments(model) {
-		if (model.Attachments.length === 0) return 0;
-		return 8 + sum(model.Attachments.map(byteLengthAttachment));
-	}
-	function generateAttachments(model, stream) {
-		if (model.Attachments.length === 0) return;
-		stream.keyword("ATCH");
-		stream.int32(byteLengthAttachments(model) - 8);
-		for (const attachment of model.Attachments) {
-			stream.int32(byteLengthAttachment(attachment));
-			generateNode(attachment, stream);
-			stream.str(attachment.Path || "", MODEL_ATTACHMENT_PATH_LENGTH);
-			stream.int32(0);
-			stream.int32(attachment.AttachmentID);
-			if (attachment.Visibility) {
-				stream.keyword("KATV");
-				stream.animVector(attachment.Visibility, AnimVectorType.FLOAT1);
-			}
-		}
-	}
-	function byteLengthPivotPoints(model) {
-		if (!model.PivotPoints.length) return 0;
-		return 8 + 12 * model.PivotPoints.length;
-	}
-	function generatePivotPoints(model, stream) {
-		if (!model.PivotPoints.length) return;
-		stream.keyword("PIVT");
-		stream.int32(model.PivotPoints.length * 4 * 3);
-		for (const point of model.PivotPoints) stream.float32Array(point);
-	}
-	var MODEL_PARTICLE_EMITTER_PATH_LENGTH = 256;
-	function byteLengthParticleEmitter(emitter) {
-		return 4 + byteLengthNode(emitter) + 4 + 4 + 4 + 4 + MODEL_PARTICLE_EMITTER_PATH_LENGTH + 4 + 4 + 4 + (emitter.Visibility && typeof emitter.Visibility !== "number" ? 4 + byteLengthAnimVector(emitter.Visibility, AnimVectorType.FLOAT1) : 0) + (emitter.EmissionRate && typeof emitter.EmissionRate !== "number" ? 4 + byteLengthAnimVector(emitter.EmissionRate, AnimVectorType.FLOAT1) : 0) + (emitter.Gravity && typeof emitter.Gravity !== "number" ? 4 + byteLengthAnimVector(emitter.Gravity, AnimVectorType.FLOAT1) : 0) + (emitter.Longitude && typeof emitter.Longitude !== "number" ? 4 + byteLengthAnimVector(emitter.Longitude, AnimVectorType.FLOAT1) : 0) + (emitter.Latitude && typeof emitter.Latitude !== "number" ? 4 + byteLengthAnimVector(emitter.Latitude, AnimVectorType.FLOAT1) : 0) + (emitter.LifeSpan && typeof emitter.LifeSpan !== "number" ? 4 + byteLengthAnimVector(emitter.LifeSpan, AnimVectorType.FLOAT1) : 0) + (emitter.InitVelocity && typeof emitter.InitVelocity !== "number" ? 4 + byteLengthAnimVector(emitter.InitVelocity, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthParticleEmitters(model) {
-		if (!model.ParticleEmitters.length) return 0;
-		return 8 + sum(model.ParticleEmitters.map(byteLengthParticleEmitter));
-	}
-	function generateParticleEmitters(model, stream) {
-		if (!model.ParticleEmitters.length) return;
-		stream.keyword("PREM");
-		stream.int32(byteLengthParticleEmitters(model) - 8);
-		for (const emitter of model.ParticleEmitters) {
-			stream.int32(byteLengthParticleEmitter(emitter));
-			generateNode(emitter, stream);
-			stream.float32(typeof emitter.EmissionRate === "number" ? emitter.EmissionRate : 0);
-			stream.float32(typeof emitter.Gravity === "number" ? emitter.Gravity : 0);
-			stream.float32(typeof emitter.Longitude === "number" ? emitter.Longitude : 0);
-			stream.float32(typeof emitter.Latitude === "number" ? emitter.Latitude : 0);
-			stream.str(emitter.Path, MODEL_PARTICLE_EMITTER_PATH_LENGTH);
-			stream.int32(0);
-			stream.float32(typeof emitter.LifeSpan === "number" ? emitter.LifeSpan : 0);
-			stream.float32(typeof emitter.InitVelocity === "number" ? emitter.InitVelocity : 0);
-			if (emitter.Visibility && typeof emitter.Visibility !== "number") {
-				stream.keyword("KPEV");
-				stream.animVector(emitter.Visibility, AnimVectorType.FLOAT1);
-			}
-			if (emitter.EmissionRate && typeof emitter.EmissionRate !== "number") {
-				stream.keyword("KPEE");
-				stream.animVector(emitter.EmissionRate, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Gravity && typeof emitter.Gravity !== "number") {
-				stream.keyword("KPEG");
-				stream.animVector(emitter.Gravity, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Longitude && typeof emitter.Longitude !== "number") {
-				stream.keyword("KPLN");
-				stream.animVector(emitter.Longitude, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Latitude && typeof emitter.Latitude !== "number") {
-				stream.keyword("KPLT");
-				stream.animVector(emitter.Latitude, AnimVectorType.FLOAT1);
-			}
-			if (emitter.LifeSpan && typeof emitter.LifeSpan !== "number") {
-				stream.keyword("KPEL");
-				stream.animVector(emitter.LifeSpan, AnimVectorType.FLOAT1);
-			}
-			if (emitter.InitVelocity && typeof emitter.InitVelocity !== "number") {
-				stream.keyword("KPES");
-				stream.animVector(emitter.InitVelocity, AnimVectorType.FLOAT1);
-			}
-		}
-	}
-	function byteLengthParticleEmitter2(emitter) {
-		return 4 + byteLengthNode(emitter) + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + 36 + 3 + 12 + 12 + 12 + 12 + 12 + 4 + 4 + 4 + 4 + (emitter.Visibility && typeof emitter.Visibility !== "number" ? 4 + byteLengthAnimVector(emitter.Visibility, AnimVectorType.FLOAT1) : 0) + (emitter.EmissionRate && typeof emitter.EmissionRate !== "number" ? 4 + byteLengthAnimVector(emitter.EmissionRate, AnimVectorType.FLOAT1) : 0) + (emitter.Width && typeof emitter.Width !== "number" ? 4 + byteLengthAnimVector(emitter.Width, AnimVectorType.FLOAT1) : 0) + (emitter.Length && typeof emitter.Length !== "number" ? 4 + byteLengthAnimVector(emitter.Length, AnimVectorType.FLOAT1) : 0) + (emitter.Speed && typeof emitter.Speed !== "number" ? 4 + byteLengthAnimVector(emitter.Speed, AnimVectorType.FLOAT1) : 0) + (emitter.Latitude && typeof emitter.Latitude !== "number" ? 4 + byteLengthAnimVector(emitter.Latitude, AnimVectorType.FLOAT1) : 0) + (emitter.Gravity && typeof emitter.Gravity !== "number" ? 4 + byteLengthAnimVector(emitter.Gravity, AnimVectorType.FLOAT1) : 0) + (emitter.Variation && typeof emitter.Variation !== "number" ? 4 + byteLengthAnimVector(emitter.Variation, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthParticleEmitters2(model) {
-		if (!model.ParticleEmitters2.length) return 0;
-		return 8 + sum(model.ParticleEmitters2.map(byteLengthParticleEmitter2));
-	}
-	function generateParticleEmitters2(model, stream) {
-		if (!model.ParticleEmitters2.length) return;
-		stream.keyword("PRE2");
-		stream.int32(byteLengthParticleEmitters2(model) - 8);
-		for (const emitter of model.ParticleEmitters2) {
-			stream.int32(byteLengthParticleEmitter2(emitter));
-			generateNode(emitter, stream);
-			stream.float32(typeof emitter.Speed === "number" ? emitter.Speed : 0);
-			stream.float32(typeof emitter.Variation === "number" ? emitter.Variation : 0);
-			stream.float32(typeof emitter.Latitude === "number" ? emitter.Latitude : 0);
-			stream.float32(typeof emitter.Gravity === "number" ? emitter.Gravity : 0);
-			stream.float32(emitter.LifeSpan);
-			stream.float32(typeof emitter.EmissionRate === "number" ? emitter.EmissionRate : 0);
-			stream.float32(typeof emitter.Width === "number" ? emitter.Width : 0);
-			stream.float32(typeof emitter.Length === "number" ? emitter.Length : 0);
-			stream.int32(emitter.FilterMode);
-			stream.int32(emitter.Rows);
-			stream.int32(emitter.Columns);
-			if (emitter.FrameFlags & ParticleEmitter2FramesFlags.Head && emitter.FrameFlags & ParticleEmitter2FramesFlags.Tail) stream.int32(2);
-			else if (emitter.FrameFlags & ParticleEmitter2FramesFlags.Tail) stream.int32(1);
-			else if (emitter.FrameFlags & ParticleEmitter2FramesFlags.Head) stream.int32(0);
-			stream.float32(emitter.TailLength);
-			stream.float32(emitter.Time);
-			for (let i = 0; i < 3; ++i) for (let j = 0; j < 3; ++j) stream.float32(emitter.SegmentColor[i][j]);
-			for (let i = 0; i < 3; ++i) stream.uint8(emitter.Alpha[i]);
-			for (let i = 0; i < 3; ++i) stream.float32(emitter.ParticleScaling[i]);
-			for (const part of [
-				"LifeSpanUVAnim",
-				"DecayUVAnim",
-				"TailUVAnim",
-				"TailDecayUVAnim"
-			]) for (let i = 0; i < 3; ++i) stream.int32(emitter[part][i]);
-			stream.int32(emitter.TextureID !== null ? emitter.TextureID : NONE);
-			stream.int32(emitter.Squirt ? 1 : 0);
-			stream.int32(emitter.PriorityPlane);
-			stream.int32(emitter.ReplaceableId);
-			if (emitter.Speed && typeof emitter.Speed !== "number") {
-				stream.keyword("KP2S");
-				stream.animVector(emitter.Speed, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Latitude && typeof emitter.Latitude !== "number") {
-				stream.keyword("KP2L");
-				stream.animVector(emitter.Latitude, AnimVectorType.FLOAT1);
-			}
-			if (emitter.EmissionRate && typeof emitter.EmissionRate !== "number") {
-				stream.keyword("KP2E");
-				stream.animVector(emitter.EmissionRate, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Visibility && typeof emitter.Visibility !== "number") {
-				stream.keyword("KP2V");
-				stream.animVector(emitter.Visibility, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Length && typeof emitter.Length !== "number") {
-				stream.keyword("KP2N");
-				stream.animVector(emitter.Length, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Width && typeof emitter.Width !== "number") {
-				stream.keyword("KP2W");
-				stream.animVector(emitter.Width, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Gravity && typeof emitter.Gravity !== "number") {
-				stream.keyword("KP2G");
-				stream.animVector(emitter.Gravity, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Variation && typeof emitter.Variation !== "number") {
-				stream.keyword("KP2R");
-				stream.animVector(emitter.Variation, AnimVectorType.FLOAT1);
-			}
-		}
-	}
-	function byteLengthRibbonEmitter(emitter) {
-		return 4 + byteLengthNode(emitter) + 4 + 4 + 4 + 12 + 4 + 4 + 4 + 4 + 4 + 4 + 4 + (emitter.Visibility ? 4 + byteLengthAnimVector(emitter.Visibility, AnimVectorType.FLOAT1) : 0) + (typeof emitter.HeightAbove !== "number" ? 4 + byteLengthAnimVector(emitter.HeightAbove, AnimVectorType.FLOAT1) : 0) + (typeof emitter.HeightBelow !== "number" ? 4 + byteLengthAnimVector(emitter.HeightBelow, AnimVectorType.FLOAT1) : 0) + (typeof emitter.Alpha !== "number" ? 4 + byteLengthAnimVector(emitter.Alpha, AnimVectorType.FLOAT1) : 0) + (typeof emitter.TextureSlot !== "number" ? 4 + byteLengthAnimVector(emitter.TextureSlot, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthRibbonEmitters(model) {
-		if (!model.RibbonEmitters.length) return 0;
-		return 8 + sum(model.RibbonEmitters.map(byteLengthRibbonEmitter));
-	}
-	function generateRibbonEmitters(model, stream) {
-		if (!model.RibbonEmitters.length) return;
-		stream.keyword("RIBB");
-		stream.int32(byteLengthRibbonEmitters(model) - 8);
-		for (const emitter of model.RibbonEmitters) {
-			stream.int32(byteLengthRibbonEmitter(emitter));
-			generateNode(emitter, stream);
-			stream.float32(typeof emitter.HeightAbove === "number" ? emitter.HeightAbove : 0);
-			stream.float32(typeof emitter.HeightBelow === "number" ? emitter.HeightBelow : 0);
-			stream.float32(typeof emitter.Alpha === "number" ? emitter.Alpha : 0);
-			if (emitter.Color) stream.float32Array(emitter.Color);
-			else {
-				stream.float32(1);
-				stream.float32(1);
-				stream.float32(1);
-			}
-			stream.float32(emitter.LifeSpan);
-			stream.int32(typeof emitter.TextureSlot === "number" ? emitter.TextureSlot : 0);
-			stream.int32(emitter.EmissionRate);
-			stream.int32(emitter.Rows);
-			stream.int32(emitter.Columns);
-			stream.int32(emitter.MaterialID);
-			stream.float32(emitter.Gravity);
-			if (emitter.Visibility) {
-				stream.keyword("KRVS");
-				stream.animVector(emitter.Visibility, AnimVectorType.FLOAT1);
-			}
-			if (typeof emitter.HeightAbove !== "number") {
-				stream.keyword("KRHA");
-				stream.animVector(emitter.HeightAbove, AnimVectorType.FLOAT1);
-			}
-			if (typeof emitter.HeightBelow !== "number") {
-				stream.keyword("KRHB");
-				stream.animVector(emitter.HeightBelow, AnimVectorType.FLOAT1);
-			}
-			if (typeof emitter.Alpha !== "number") {
-				stream.keyword("KRAL");
-				stream.animVector(emitter.Alpha, AnimVectorType.FLOAT1);
-			}
-			if (typeof emitter.TextureSlot !== "number") {
-				stream.keyword("KRTX");
-				stream.animVector(emitter.TextureSlot, AnimVectorType.INT1);
-			}
-		}
-	}
-	var MODEL_CAMERA_NAME_LENGTH = 80;
-	function byteLengthCamera(camera) {
-		return 4 + MODEL_CAMERA_NAME_LENGTH + 12 + 4 + 4 + 4 + 12 + (camera.Translation ? 4 + byteLengthAnimVector(camera.Translation, AnimVectorType.FLOAT3) : 0) + (camera.TargetTranslation ? 4 + byteLengthAnimVector(camera.TargetTranslation, AnimVectorType.FLOAT3) : 0) + (camera.Rotation ? 4 + byteLengthAnimVector(camera.Rotation, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthCameras(model) {
-		if (!model.Cameras.length) return 0;
-		return 8 + sum(model.Cameras.map(byteLengthCamera));
-	}
-	function generateCameras(model, stream) {
-		if (!model.Cameras.length) return;
-		stream.keyword("CAMS");
-		stream.int32(byteLengthCameras(model) - 8);
-		for (const camera of model.Cameras) {
-			stream.int32(byteLengthCamera(camera));
-			stream.str(camera.Name, MODEL_CAMERA_NAME_LENGTH);
-			stream.float32Array(camera.Position);
-			stream.float32(camera.FieldOfView);
-			stream.float32(camera.FarClip);
-			stream.float32(camera.NearClip);
-			stream.float32Array(camera.TargetPosition);
-			if (camera.Translation) {
-				stream.keyword("KCTR");
-				stream.animVector(camera.Translation, AnimVectorType.FLOAT3);
-			}
-			if (camera.Rotation) {
-				stream.keyword("KCRL");
-				stream.animVector(camera.Rotation, AnimVectorType.FLOAT1);
-			}
-			if (camera.TargetTranslation) {
-				stream.keyword("KTTR");
-				stream.animVector(camera.TargetTranslation, AnimVectorType.FLOAT3);
-			}
-		}
-	}
-	function byteLengthEventObject(eventObject) {
-		return byteLengthNode(eventObject) + 4 + 4 + 4 + 4 * eventObject.EventTrack.length;
-	}
-	function byteLengthEventObjects(model) {
-		if (model.EventObjects.length === 0) return 0;
-		return 8 + sum(model.EventObjects.map(byteLengthEventObject));
-	}
-	function generateEventObjects(model, stream) {
-		if (model.EventObjects.length === 0) return;
-		stream.keyword("EVTS");
-		stream.int32(byteLengthEventObjects(model) - 8);
-		for (const eventObject of model.EventObjects) {
-			generateNode(eventObject, stream);
-			stream.keyword("KEVT");
-			stream.int32(eventObject.EventTrack.length);
-			stream.int32(NONE);
-			stream.uint32Array(eventObject.EventTrack);
-		}
-	}
-	function byteLengthCollisionShape(collisionShape) {
-		return byteLengthNode(collisionShape) + 4 + (collisionShape.Shape === CollisionShapeType.Box ? 6 : 3) * 4 + (collisionShape.Shape === CollisionShapeType.Sphere ? 4 : 0);
-	}
-	function byteLengthCollisionShapes(model) {
-		if (model.CollisionShapes.length === 0) return 0;
-		return 8 + sum(model.CollisionShapes.map(byteLengthCollisionShape));
-	}
-	function generateCollisionShapes(model, stream) {
-		if (model.CollisionShapes.length === 0) return;
-		stream.keyword("CLID");
-		stream.int32(byteLengthCollisionShapes(model) - 8);
-		for (const collisionShape of model.CollisionShapes) {
-			generateNode(collisionShape, stream);
-			stream.int32(collisionShape.Shape);
-			stream.float32Array(collisionShape.Vertices);
-			if (collisionShape.Shape === CollisionShapeType.Sphere) stream.float32(collisionShape.BoundsRadius);
-		}
-	}
-	function byteLengthFaceFX(model) {
-		if (model.Version < 900 || !model.FaceFX) return 0;
-		return 8 + 340 * model.FaceFX.length;
-	}
-	function generateFaceFX(model, stream) {
-		if (model.Version < 900 || !model.FaceFX) return;
-		stream.keyword("FAFX");
-		stream.int32(byteLengthFaceFX(model) - 8);
-		for (const faceFx of model.FaceFX) {
-			stream.str(faceFx.Name, 80);
-			stream.str(faceFx.Path, 260);
-		}
-	}
-	function byteLengthBindPoseObject(bindPose) {
-		return 48 * bindPose.Matrices.length;
-	}
-	function byteLengthBindPoses(model) {
-		if (model.Version < 900 || !model.BindPoses) return 0;
-		return 12 + sum(model.BindPoses.map(byteLengthBindPoseObject));
-	}
-	function generateBindPoses(model, stream) {
-		if (model.Version < 900 || !model.BindPoses?.length) return;
-		stream.keyword("BPOS");
-		stream.int32(byteLengthBindPoses(model) - 8);
-		const totalCount = model.BindPoses.reduce((acc, bindPose) => {
-			return acc + bindPose.Matrices.length;
-		}, 0);
-		stream.int32(totalCount);
-		for (const bindPose of model.BindPoses) for (const matrix of bindPose.Matrices) stream.float32Array(matrix);
-	}
-	function byteLengthParticleEmitterPopcorn(emitter) {
-		return 4 + byteLengthNode(emitter) + 4 + 4 + 4 + 12 + 4 + 4 + 260 + 260 + (emitter.Alpha && typeof emitter.Alpha !== "number" ? 4 + byteLengthAnimVector(emitter.Alpha, AnimVectorType.FLOAT1) : 0) + (emitter.Visibility && typeof emitter.Visibility !== "number" ? 4 + byteLengthAnimVector(emitter.Visibility, AnimVectorType.FLOAT1) : 0) + (emitter.EmissionRate && typeof emitter.EmissionRate !== "number" ? 4 + byteLengthAnimVector(emitter.EmissionRate, AnimVectorType.FLOAT1) : 0) + (emitter.Color && !(emitter.Color instanceof Float32Array) ? 4 + byteLengthAnimVector(emitter.Color, AnimVectorType.FLOAT3) : 0) + (emitter.LifeSpan && typeof emitter.LifeSpan !== "number" ? 4 + byteLengthAnimVector(emitter.LifeSpan, AnimVectorType.FLOAT1) : 0) + (emitter.Speed && typeof emitter.Speed !== "number" ? 4 + byteLengthAnimVector(emitter.Speed, AnimVectorType.FLOAT1) : 0);
-	}
-	function byteLengthParticleEmitterPopcorns(model) {
-		if (model.Version < 900 || !model.ParticleEmitterPopcorns?.length) return 0;
-		return 8 + sum(model.ParticleEmitterPopcorns.map(byteLengthParticleEmitterPopcorn));
-	}
-	function generateParticleEmitterPopcorns(model, stream) {
-		if (model.Version < 900 || !model.ParticleEmitterPopcorns?.length) return;
-		stream.keyword("CORN");
-		stream.int32(byteLengthParticleEmitterPopcorns(model) - 8);
-		for (const emitter of model.ParticleEmitterPopcorns) {
-			stream.int32(byteLengthParticleEmitterPopcorn(emitter));
-			generateNode(emitter, stream);
-			stream.float32(typeof emitter.LifeSpan === "number" ? emitter.LifeSpan : 0);
-			stream.float32(typeof emitter.EmissionRate === "number" ? emitter.EmissionRate : 1);
-			stream.float32(typeof emitter.Speed === "number" ? emitter.Speed : 0);
-			if (emitter.Color instanceof Float32Array) {
-				stream.float32(emitter.Color[0]);
-				stream.float32(emitter.Color[1]);
-				stream.float32(emitter.Color[2]);
-			} else {
-				stream.float32(1);
-				stream.float32(1);
-				stream.float32(1);
-			}
-			stream.float32(typeof emitter.Alpha === "number" ? emitter.Alpha : 1);
-			stream.int32(typeof emitter.ReplaceableId === "number" ? emitter.ReplaceableId : 0);
-			stream.str(emitter.Path, 260);
-			stream.str(emitter.AnimVisibilityGuide, 260);
-			if (emitter.Alpha && typeof emitter.Alpha !== "number") {
-				stream.keyword("KPPA");
-				stream.animVector(emitter.Alpha, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Color && !(emitter.Color instanceof Float32Array)) {
-				stream.keyword("KPPC");
-				stream.animVector(emitter.Color, AnimVectorType.FLOAT3);
-			}
-			if (emitter.EmissionRate && typeof emitter.EmissionRate !== "number") {
-				stream.keyword("KPPE");
-				stream.animVector(emitter.EmissionRate, AnimVectorType.FLOAT1);
-			}
-			if (emitter.LifeSpan && typeof emitter.LifeSpan !== "number") {
-				stream.keyword("KPPL");
-				stream.animVector(emitter.LifeSpan, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Speed && typeof emitter.Speed !== "number") {
-				stream.keyword("KPPS");
-				stream.animVector(emitter.Speed, AnimVectorType.FLOAT1);
-			}
-			if (emitter.Visibility && typeof emitter.Visibility !== "number") {
-				stream.keyword("KPPV");
-				stream.animVector(emitter.Visibility, AnimVectorType.FLOAT1);
-			}
-		}
-	}
-	var byteLength = [
-		byteLengthVersion,
-		byteLengthModelInfo,
-		byteLengthSequences,
-		byteLengthGlobalSequences,
-		byteLengthMaterials,
-		byteLengthTextures,
-		byteLengthTextureAnims,
-		byteLengthGeosets,
-		byteLengthGeosetAnims,
-		byteLengthBones,
-		byteLengthLights,
-		byteLengthHelpers,
-		byteLengthAttachments,
-		byteLengthPivotPoints,
-		byteLengthParticleEmitters,
-		byteLengthParticleEmitters2,
-		byteLengthParticleEmitterPopcorns,
-		byteLengthRibbonEmitters,
-		byteLengthCameras,
-		byteLengthEventObjects,
-		byteLengthCollisionShapes,
-		byteLengthFaceFX,
-		byteLengthBindPoses
-	];
-	var generators = [
-		generateVersion,
-		generateModelInfo,
-		generateSequences,
-		generateGlobalSequences,
-		generateMaterials,
-		generateTextures,
-		generateTextureAnims,
-		generateGeosets,
-		generateGeosetAnims,
-		generateBones,
-		generateLights,
-		generateHelpers,
-		generateAttachments,
-		generatePivotPoints,
-		generateParticleEmitters,
-		generateParticleEmitters2,
-		generateParticleEmitterPopcorns,
-		generateRibbonEmitters,
-		generateCameras,
-		generateEventObjects,
-		generateCollisionShapes,
-		generateFaceFX,
-		generateBindPoses
-	];
-	function generate$1(model) {
-		let totalLength = 4;
-		for (const lenFunc of byteLength) totalLength += lenFunc(model);
-		const res = new ArrayBuffer(totalLength);
-		const stream = new Stream(res);
-		stream.keyword("MDLX");
-		for (const generator of generators) generator(model, stream);
-		return res;
-	}
-	//#endregion
-	//#region blp/blpimage.ts
-	var blpimage_exports = /* @__PURE__ */ __exportAll({
-		BLPContent: () => BLPContent,
-		BLPType: () => BLPType
-	});
-	var BLPType = /* @__PURE__ */ function(BLPType) {
-		BLPType[BLPType["BLP0"] = 0] = "BLP0";
-		BLPType[BLPType["BLP1"] = 1] = "BLP1";
-		BLPType[BLPType["BLP2"] = 2] = "BLP2";
-		return BLPType;
-	}({});
-	var BLPContent = /* @__PURE__ */ function(BLPContent) {
-		BLPContent[BLPContent["JPEG"] = 0] = "JPEG";
-		BLPContent[BLPContent["Direct"] = 1] = "Direct";
-		return BLPContent;
-	}({});
-	//#endregion
-	//#region third_party/decoder.js
-	var JpegImage = (function jpegImage() {
-		"use strict";
-		var dctZigZag = new Int32Array([
-			0,
-			1,
-			8,
-			16,
-			9,
-			2,
-			3,
-			10,
-			17,
-			24,
-			32,
-			25,
-			18,
-			11,
-			4,
-			5,
-			12,
-			19,
-			26,
-			33,
-			40,
-			48,
-			41,
-			34,
-			27,
-			20,
-			13,
-			6,
-			7,
-			14,
-			21,
-			28,
-			35,
-			42,
-			49,
-			56,
-			57,
-			50,
-			43,
-			36,
-			29,
-			22,
-			15,
-			23,
-			30,
-			37,
-			44,
-			51,
-			58,
-			59,
-			52,
-			45,
-			38,
-			31,
-			39,
-			46,
-			53,
-			60,
-			61,
-			54,
-			47,
-			55,
-			62,
-			63
-		]);
-		var dctCos1 = 4017;
-		var dctSin1 = 799;
-		var dctCos3 = 3406;
-		var dctSin3 = 2276;
-		var dctCos6 = 1567;
-		var dctSin6 = 3784;
-		var dctSqrt2 = 5793;
-		var dctSqrt1d2 = 2896;
-		function constructor() {}
-		function buildHuffmanTable(codeLengths, values) {
-			var k = 0, code = [], i, j, length = 16;
-			while (length > 0 && !codeLengths[length - 1]) length--;
-			code.push({
-				children: [],
-				index: 0
-			});
-			var p = code[0], q;
-			for (i = 0; i < length; i++) {
-				for (j = 0; j < codeLengths[i]; j++) {
-					p = code.pop();
-					p.children[p.index] = values[k];
-					while (p.index > 0) p = code.pop();
-					p.index++;
-					code.push(p);
-					while (code.length <= i) {
-						code.push(q = {
-							children: [],
-							index: 0
-						});
-						p.children[p.index] = q.children;
-						p = q;
-					}
-					k++;
-				}
-				if (i + 1 < length) {
-					code.push(q = {
-						children: [],
-						index: 0
-					});
-					p.children[p.index] = q.children;
-					p = q;
-				}
-			}
-			return code[0].children;
-		}
-		function getBlockBufferOffset(component, row, col) {
-			return 64 * ((component.blocksPerLine + 1) * row + col);
-		}
-		function decodeScan(data, offset, frame, components, resetInterval, spectralStart, spectralEnd, successivePrev, successive) {
-			frame.precision;
-			frame.samplesPerLine;
-			frame.scanLines;
-			var mcusPerLine = frame.mcusPerLine;
-			var progressive = frame.progressive;
-			frame.maxH;
-			frame.maxV;
-			var startOffset = offset, bitsData = 0, bitsCount = 0;
-			function readBit() {
-				if (bitsCount > 0) {
-					bitsCount--;
-					return bitsData >> bitsCount & 1;
-				}
-				bitsData = data[offset++];
-				if (bitsData == 255) {
-					var nextByte = data[offset++];
-					if (nextByte) throw "unexpected marker: " + (bitsData << 8 | nextByte).toString(16);
-				}
-				bitsCount = 7;
-				return bitsData >>> 7;
-			}
-			function decodeHuffman(tree) {
-				var node = tree;
-				var bit;
-				while ((bit = readBit()) !== null) {
-					node = node[bit];
-					if (typeof node === "number") return node;
-					if (typeof node !== "object") throw "invalid huffman sequence";
-				}
-				return null;
-			}
-			function receive(length) {
-				var n = 0;
-				while (length > 0) {
-					var bit = readBit();
-					if (bit === null) return;
-					n = n << 1 | bit;
-					length--;
-				}
-				return n;
-			}
-			function receiveAndExtend(length) {
-				var n = receive(length);
-				if (n >= 1 << length - 1) return n;
-				return n + (-1 << length) + 1;
-			}
-			function decodeBaseline(component, offset) {
-				var t = decodeHuffman(component.huffmanTableDC);
-				var diff = t === 0 ? 0 : receiveAndExtend(t);
-				component.blockData[offset] = component.pred += diff;
-				var k = 1;
-				while (k < 64) {
-					var rs = decodeHuffman(component.huffmanTableAC);
-					var s = rs & 15, r = rs >> 4;
-					if (s === 0) {
-						if (r < 15) break;
-						k += 16;
-						continue;
-					}
-					k += r;
-					var z = dctZigZag[k];
-					component.blockData[offset + z] = receiveAndExtend(s);
-					k++;
-				}
-			}
-			function decodeDCFirst(component, offset) {
-				var t = decodeHuffman(component.huffmanTableDC);
-				var diff = t === 0 ? 0 : receiveAndExtend(t) << successive;
-				component.blockData[offset] = component.pred += diff;
-			}
-			function decodeDCSuccessive(component, offset) {
-				component.blockData[offset] |= readBit() << successive;
-			}
-			var eobrun = 0;
-			function decodeACFirst(component, offset) {
-				if (eobrun > 0) {
-					eobrun--;
-					return;
-				}
-				var k = spectralStart, e = spectralEnd;
-				while (k <= e) {
-					var rs = decodeHuffman(component.huffmanTableAC);
-					var s = rs & 15, r = rs >> 4;
-					if (s === 0) {
-						if (r < 15) {
-							eobrun = receive(r) + (1 << r) - 1;
-							break;
-						}
-						k += 16;
-						continue;
-					}
-					k += r;
-					var z = dctZigZag[k];
-					component.blockData[offset + z] = receiveAndExtend(s) * (1 << successive);
-					k++;
-				}
-			}
-			var successiveACState = 0, successiveACNextValue;
-			function decodeACSuccessive(component, offset) {
-				var k = spectralStart, e = spectralEnd, r = 0;
-				while (k <= e) {
-					var z = dctZigZag[k];
-					switch (successiveACState) {
-						case 0:
-							var rs = decodeHuffman(component.huffmanTableAC);
-							var s = rs & 15, r = rs >> 4;
-							if (s === 0) if (r < 15) {
-								eobrun = receive(r) + (1 << r);
-								successiveACState = 4;
-							} else {
-								r = 16;
-								successiveACState = 1;
-							}
-							else {
-								if (s !== 1) throw "invalid ACn encoding";
-								successiveACNextValue = receiveAndExtend(s);
-								successiveACState = r ? 2 : 3;
-							}
-							continue;
-						case 1:
-						case 2:
-							if (component.blockData[offset + z]) component.blockData[offset + z] += readBit() << successive;
-							else {
-								r--;
-								if (r === 0) successiveACState = successiveACState == 2 ? 3 : 0;
-							}
-							break;
-						case 3:
-							if (component.blockData[offset + z]) component.blockData[offset + z] += readBit() << successive;
-							else {
-								component.blockData[offset + z] = successiveACNextValue << successive;
-								successiveACState = 0;
-							}
-							break;
-						case 4:
-							if (component.blockData[offset + z]) component.blockData[offset + z] += readBit() << successive;
-							break;
-					}
-					k++;
-				}
-				if (successiveACState === 4) {
-					eobrun--;
-					if (eobrun === 0) successiveACState = 0;
-				}
-			}
-			function decodeMcu(component, decode, mcu, row, col) {
-				var mcuRow = mcu / mcusPerLine | 0;
-				var mcuCol = mcu % mcusPerLine;
-				decode(component, getBlockBufferOffset(component, mcuRow * component.v + row, mcuCol * component.h + col));
-			}
-			function decodeBlock(component, decode, mcu) {
-				decode(component, getBlockBufferOffset(component, mcu / component.blocksPerLine | 0, mcu % component.blocksPerLine));
-			}
-			var componentsLength = components.length;
-			var component, i, j, k, n;
-			var decodeFn;
-			if (progressive) if (spectralStart === 0) decodeFn = successivePrev === 0 ? decodeDCFirst : decodeDCSuccessive;
-			else decodeFn = successivePrev === 0 ? decodeACFirst : decodeACSuccessive;
-			else decodeFn = decodeBaseline;
-			var mcu = 0, marker;
-			var mcuExpected;
-			if (componentsLength == 1) mcuExpected = components[0].blocksPerLine * components[0].blocksPerColumn;
-			else mcuExpected = mcusPerLine * frame.mcusPerColumn;
-			if (!resetInterval) resetInterval = mcuExpected;
-			var h, v;
-			while (mcu < mcuExpected) {
-				for (i = 0; i < componentsLength; i++) components[i].pred = 0;
-				eobrun = 0;
-				if (componentsLength == 1) {
-					component = components[0];
-					for (n = 0; n < resetInterval; n++) {
-						decodeBlock(component, decodeFn, mcu);
-						mcu++;
-					}
-				} else for (n = 0; n < resetInterval; n++) {
-					for (i = 0; i < componentsLength; i++) {
-						component = components[i];
-						h = component.h;
-						v = component.v;
-						for (j = 0; j < v; j++) for (k = 0; k < h; k++) decodeMcu(component, decodeFn, mcu, j, k);
-					}
-					mcu++;
-				}
-				bitsCount = 0;
-				marker = data[offset] << 8 | data[offset + 1];
-				if (marker <= 65280) throw "marker was not found";
-				if (marker >= 65488 && marker <= 65495) offset += 2;
-				else break;
-			}
-			return offset - startOffset;
-		}
-		function quantizeAndInverse(component, blockBufferOffset, p) {
-			var qt = component.quantizationTable;
-			var v0, v1, v2, v3, v4, v5, v6, v7, t;
-			var i;
-			for (i = 0; i < 64; i++) p[i] = component.blockData[blockBufferOffset + i] * qt[i];
-			for (i = 0; i < 8; ++i) {
-				var row = 8 * i;
-				if (p[1 + row] == 0 && p[2 + row] == 0 && p[3 + row] == 0 && p[4 + row] == 0 && p[5 + row] == 0 && p[6 + row] == 0 && p[7 + row] == 0) {
-					t = dctSqrt2 * p[0 + row] + 512 >> 10;
-					p[0 + row] = t;
-					p[1 + row] = t;
-					p[2 + row] = t;
-					p[3 + row] = t;
-					p[4 + row] = t;
-					p[5 + row] = t;
-					p[6 + row] = t;
-					p[7 + row] = t;
-					continue;
-				}
-				v0 = dctSqrt2 * p[0 + row] + 128 >> 8;
-				v1 = dctSqrt2 * p[4 + row] + 128 >> 8;
-				v2 = p[2 + row];
-				v3 = p[6 + row];
-				v4 = dctSqrt1d2 * (p[1 + row] - p[7 + row]) + 128 >> 8;
-				v7 = dctSqrt1d2 * (p[1 + row] + p[7 + row]) + 128 >> 8;
-				v5 = p[3 + row] << 4;
-				v6 = p[5 + row] << 4;
-				t = v0 - v1 + 1 >> 1;
-				v0 = v0 + v1 + 1 >> 1;
-				v1 = t;
-				t = v2 * dctSin6 + v3 * dctCos6 + 128 >> 8;
-				v2 = v2 * dctCos6 - v3 * dctSin6 + 128 >> 8;
-				v3 = t;
-				t = v4 - v6 + 1 >> 1;
-				v4 = v4 + v6 + 1 >> 1;
-				v6 = t;
-				t = v7 + v5 + 1 >> 1;
-				v5 = v7 - v5 + 1 >> 1;
-				v7 = t;
-				t = v0 - v3 + 1 >> 1;
-				v0 = v0 + v3 + 1 >> 1;
-				v3 = t;
-				t = v1 - v2 + 1 >> 1;
-				v1 = v1 + v2 + 1 >> 1;
-				v2 = t;
-				t = v4 * dctSin3 + v7 * dctCos3 + 2048 >> 12;
-				v4 = v4 * dctCos3 - v7 * dctSin3 + 2048 >> 12;
-				v7 = t;
-				t = v5 * dctSin1 + v6 * dctCos1 + 2048 >> 12;
-				v5 = v5 * dctCos1 - v6 * dctSin1 + 2048 >> 12;
-				v6 = t;
-				p[0 + row] = v0 + v7;
-				p[7 + row] = v0 - v7;
-				p[1 + row] = v1 + v6;
-				p[6 + row] = v1 - v6;
-				p[2 + row] = v2 + v5;
-				p[5 + row] = v2 - v5;
-				p[3 + row] = v3 + v4;
-				p[4 + row] = v3 - v4;
-			}
-			for (i = 0; i < 8; ++i) {
-				var col = i;
-				if (p[8 + col] == 0 && p[16 + col] == 0 && p[24 + col] == 0 && p[32 + col] == 0 && p[40 + col] == 0 && p[48 + col] == 0 && p[56 + col] == 0) {
-					t = dctSqrt2 * p[i + 0] + 8192 >> 14;
-					p[0 + col] = t;
-					p[8 + col] = t;
-					p[16 + col] = t;
-					p[24 + col] = t;
-					p[32 + col] = t;
-					p[40 + col] = t;
-					p[48 + col] = t;
-					p[56 + col] = t;
-					continue;
-				}
-				v0 = dctSqrt2 * p[0 + col] + 2048 >> 12;
-				v1 = dctSqrt2 * p[32 + col] + 2048 >> 12;
-				v2 = p[16 + col];
-				v3 = p[48 + col];
-				v4 = dctSqrt1d2 * (p[8 + col] - p[56 + col]) + 2048 >> 12;
-				v7 = dctSqrt1d2 * (p[8 + col] + p[56 + col]) + 2048 >> 12;
-				v5 = p[24 + col];
-				v6 = p[40 + col];
-				t = v0 - v1 + 1 >> 1;
-				v0 = v0 + v1 + 1 >> 1;
-				v1 = t;
-				t = v2 * dctSin6 + v3 * dctCos6 + 2048 >> 12;
-				v2 = v2 * dctCos6 - v3 * dctSin6 + 2048 >> 12;
-				v3 = t;
-				t = v4 - v6 + 1 >> 1;
-				v4 = v4 + v6 + 1 >> 1;
-				v6 = t;
-				t = v7 + v5 + 1 >> 1;
-				v5 = v7 - v5 + 1 >> 1;
-				v7 = t;
-				t = v0 - v3 + 1 >> 1;
-				v0 = v0 + v3 + 1 >> 1;
-				v3 = t;
-				t = v1 - v2 + 1 >> 1;
-				v1 = v1 + v2 + 1 >> 1;
-				v2 = t;
-				t = v4 * dctSin3 + v7 * dctCos3 + 2048 >> 12;
-				v4 = v4 * dctCos3 - v7 * dctSin3 + 2048 >> 12;
-				v7 = t;
-				t = v5 * dctSin1 + v6 * dctCos1 + 2048 >> 12;
-				v5 = v5 * dctCos1 - v6 * dctSin1 + 2048 >> 12;
-				v6 = t;
-				p[0 + col] = v0 + v7;
-				p[56 + col] = v0 - v7;
-				p[8 + col] = v1 + v6;
-				p[48 + col] = v1 - v6;
-				p[16 + col] = v2 + v5;
-				p[40 + col] = v2 - v5;
-				p[24 + col] = v3 + v4;
-				p[32 + col] = v3 - v4;
-			}
-			for (i = 0; i < 64; ++i) {
-				var index = blockBufferOffset + i;
-				var q = p[i];
-				q = q <= -2056 ? 0 : q >= 2024 ? 255 : q + 2056 >> 4;
-				component.blockData[index] = q;
-			}
-		}
-		function buildComponentData(frame, component) {
-			var blocksPerLine = component.blocksPerLine;
-			var blocksPerColumn = component.blocksPerColumn;
-			blocksPerLine << 3;
-			var computationBuffer = new Int32Array(64);
-			for (var blockRow = 0; blockRow < blocksPerColumn; blockRow++) for (var blockCol = 0; blockCol < blocksPerLine; blockCol++) quantizeAndInverse(component, getBlockBufferOffset(component, blockRow, blockCol), computationBuffer);
-			return component.blockData;
-		}
-		function clampToUint8(a) {
-			return a <= 0 ? 0 : a >= 255 ? 255 : a | 0;
-		}
-		constructor.prototype = {
-			load: function load(path) {
-				var xhr = new XMLHttpRequest();
-				xhr.open("GET", path, true);
-				xhr.responseType = "arraybuffer";
-				xhr.onload = (function() {
-					var data = new Uint8Array(xhr.response || xhr.mozResponseArrayBuffer);
-					this.parse(data);
-					if (this.onload) this.onload();
-				}).bind(this);
-				xhr.send(null);
-			},
-			loadFromBuffer: function loadFromBuffer(arrayBuffer) {
-				this.parse(arrayBuffer);
-				if (this.onload) this.onload();
-			},
-			parse: function parse(data) {
-				function readUint16() {
-					var value = data[offset] << 8 | data[offset + 1];
-					offset += 2;
-					return value;
-				}
-				function readDataBlock() {
-					var length = readUint16();
-					var array = data.subarray(offset, offset + length - 2);
-					offset += array.length;
-					return array;
-				}
-				function prepareComponents(frame) {
-					var mcusPerLine = Math.ceil(frame.samplesPerLine / 8 / frame.maxH);
-					var mcusPerColumn = Math.ceil(frame.scanLines / 8 / frame.maxV);
-					for (var i = 0; i < frame.components.length; i++) {
-						component = frame.components[i];
-						var blocksPerLine = Math.ceil(Math.ceil(frame.samplesPerLine / 8) * component.h / frame.maxH);
-						var blocksPerColumn = Math.ceil(Math.ceil(frame.scanLines / 8) * component.v / frame.maxV);
-						var blocksPerLineForMcu = mcusPerLine * component.h;
-						var blocksBufferSize = 64 * (mcusPerColumn * component.v) * (blocksPerLineForMcu + 1);
-						component.blockData = new Int16Array(blocksBufferSize);
-						component.blocksPerLine = blocksPerLine;
-						component.blocksPerColumn = blocksPerColumn;
-					}
-					frame.mcusPerLine = mcusPerLine;
-					frame.mcusPerColumn = mcusPerColumn;
-				}
-				var offset = 0;
-				data.length;
-				var jfif = null;
-				var adobe = null;
-				var frame, resetInterval;
-				var quantizationTables = [];
-				var huffmanTablesAC = [], huffmanTablesDC = [];
-				var fileMarker = readUint16();
-				if (fileMarker != 65496) throw "SOI not found";
-				fileMarker = readUint16();
-				while (fileMarker != 65497) {
-					var i, j, l;
-					switch (fileMarker) {
-						case 65504:
-						case 65505:
-						case 65506:
-						case 65507:
-						case 65508:
-						case 65509:
-						case 65510:
-						case 65511:
-						case 65512:
-						case 65513:
-						case 65514:
-						case 65515:
-						case 65516:
-						case 65517:
-						case 65518:
-						case 65519:
-						case 65534:
-							var appData = readDataBlock();
-							if (fileMarker === 65504) {
-								if (appData[0] === 74 && appData[1] === 70 && appData[2] === 73 && appData[3] === 70 && appData[4] === 0) jfif = {
-									version: {
-										major: appData[5],
-										minor: appData[6]
-									},
-									densityUnits: appData[7],
-									xDensity: appData[8] << 8 | appData[9],
-									yDensity: appData[10] << 8 | appData[11],
-									thumbWidth: appData[12],
-									thumbHeight: appData[13],
-									thumbData: appData.subarray(14, 14 + 3 * appData[12] * appData[13])
-								};
-							}
-							if (fileMarker === 65518) {
-								if (appData[0] === 65 && appData[1] === 100 && appData[2] === 111 && appData[3] === 98 && appData[4] === 101 && appData[5] === 0) adobe = {
-									version: appData[6],
-									flags0: appData[7] << 8 | appData[8],
-									flags1: appData[9] << 8 | appData[10],
-									transformCode: appData[11]
-								};
-							}
-							break;
-						case 65499:
-							var quantizationTablesEnd = readUint16() + offset - 2;
-							while (offset < quantizationTablesEnd) {
-								var quantizationTableSpec = data[offset++];
-								var tableData = new Int32Array(64);
-								if (quantizationTableSpec >> 4 === 0) for (j = 0; j < 64; j++) {
-									var z = dctZigZag[j];
-									tableData[z] = data[offset++];
-								}
-								else if (quantizationTableSpec >> 4 === 1) for (j = 0; j < 64; j++) {
-									var z = dctZigZag[j];
-									tableData[z] = readUint16();
-								}
-								else throw "DQT: invalid table spec";
-								quantizationTables[quantizationTableSpec & 15] = tableData;
-							}
-							break;
-						case 65472:
-						case 65473:
-						case 65474:
-							if (frame) throw "Only single frame JPEGs supported";
-							readUint16();
-							frame = {};
-							frame.extended = fileMarker === 65473;
-							frame.progressive = fileMarker === 65474;
-							frame.precision = data[offset++];
-							frame.scanLines = readUint16();
-							frame.samplesPerLine = readUint16();
-							frame.components = [];
-							frame.componentIds = {};
-							var componentsCount = data[offset++], componentId;
-							var maxH = 0, maxV = 0;
-							for (i = 0; i < componentsCount; i++) {
-								componentId = data[offset];
-								var h = data[offset + 1] >> 4;
-								var v = data[offset + 1] & 15;
-								if (maxH < h) maxH = h;
-								if (maxV < v) maxV = v;
-								var qId = data[offset + 2];
-								var l = frame.components.push({
-									h,
-									v,
-									quantizationTable: quantizationTables[qId]
-								});
-								frame.componentIds[componentId] = l - 1;
-								offset += 3;
-							}
-							frame.maxH = maxH;
-							frame.maxV = maxV;
-							prepareComponents(frame);
-							break;
-						case 65476:
-							var huffmanLength = readUint16();
-							for (i = 2; i < huffmanLength;) {
-								var huffmanTableSpec = data[offset++];
-								var codeLengths = new Uint8Array(16);
-								var codeLengthSum = 0;
-								for (j = 0; j < 16; j++, offset++) codeLengthSum += codeLengths[j] = data[offset];
-								var huffmanValues = new Uint8Array(codeLengthSum);
-								for (j = 0; j < codeLengthSum; j++, offset++) huffmanValues[j] = data[offset];
-								i += 17 + codeLengthSum;
-								(huffmanTableSpec >> 4 === 0 ? huffmanTablesDC : huffmanTablesAC)[huffmanTableSpec & 15] = buildHuffmanTable(codeLengths, huffmanValues);
-							}
-							break;
-						case 65501:
-							readUint16();
-							resetInterval = readUint16();
-							break;
-						case 65498:
-							readUint16();
-							var selectorsCount = data[offset++];
-							var components = [], component;
-							for (i = 0; i < selectorsCount; i++) {
-								var componentIndex = frame.componentIds[data[offset++]];
-								component = frame.components[componentIndex];
-								var tableSpec = data[offset++];
-								component.huffmanTableDC = huffmanTablesDC[tableSpec >> 4];
-								component.huffmanTableAC = huffmanTablesAC[tableSpec & 15];
-								components.push(component);
-							}
-							var spectralStart = data[offset++];
-							var spectralEnd = data[offset++];
-							var successiveApproximation = data[offset++];
-							var processed = decodeScan(data, offset, frame, components, resetInterval, spectralStart, spectralEnd, successiveApproximation >> 4, successiveApproximation & 15);
-							offset += processed;
-							break;
-						default:
-							if (data[offset - 3] == 255 && data[offset - 2] >= 192 && data[offset - 2] <= 254) {
-								offset -= 3;
-								break;
-							}
-							throw "unknown JPEG marker " + fileMarker.toString(16);
-					}
-					fileMarker = readUint16();
-				}
-				this.width = frame.samplesPerLine;
-				this.height = frame.scanLines;
-				this.jfif = jfif;
-				this.adobe = adobe;
-				this.components = [];
-				for (var i = 0; i < frame.components.length; i++) {
-					var component = frame.components[i];
-					this.components.push({
-						output: buildComponentData(frame, component),
-						scaleX: component.h / frame.maxH,
-						scaleY: component.v / frame.maxV,
-						blocksPerLine: component.blocksPerLine,
-						blocksPerColumn: component.blocksPerColumn
-					});
-				}
-			},
-			getData: function getData(imageData, width, height) {
-				var scaleX = this.width / width, scaleY = this.height / height;
-				var component, componentScaleX, componentScaleY;
-				var x, y, i;
-				var offset = 0;
-				var numComponents = this.components.length;
-				width * height * numComponents;
-				var data = imageData.data;
-				var lineData = new Uint8Array((this.components[0].blocksPerLine << 3) * this.components[0].blocksPerColumn * 8);
-				for (i = 0; i < numComponents; i++) {
-					component = this.components[i < 3 ? 2 - i : i];
-					var blocksPerLine = component.blocksPerLine;
-					var blocksPerColumn = component.blocksPerColumn;
-					var samplesPerLine = blocksPerLine << 3, j, k;
-					var lineOffset = 0;
-					for (var blockRow = 0; blockRow < blocksPerColumn; blockRow++) {
-						var scanLine = blockRow << 3;
-						for (var blockCol = 0; blockCol < blocksPerLine; blockCol++) {
-							var bufferOffset = getBlockBufferOffset(component, blockRow, blockCol);
-							var offset = 0, sample = blockCol << 3;
-							for (j = 0; j < 8; j++) {
-								var lineOffset = (scanLine + j) * samplesPerLine;
-								for (k = 0; k < 8; k++) lineData[lineOffset + sample + k] = component.output[bufferOffset + offset++];
-							}
-						}
-					}
-					componentScaleX = component.scaleX * scaleX;
-					componentScaleY = component.scaleY * scaleY;
-					offset = i;
-					var cx, cy;
-					var index;
-					for (y = 0; y < height; y++) for (x = 0; x < width; x++) {
-						cy = 0 | y * componentScaleY;
-						cx = 0 | x * componentScaleX;
-						index = cy * samplesPerLine + cx;
-						data[offset] = lineData[index];
-						offset += numComponents;
-					}
-				}
-				return data;
-			},
-			copyToImageData: function copyToImageData(imageData) {
-				var width = imageData.width, height = imageData.height;
-				var imageDataBytes = width * height * 4;
-				var imageDataArray = imageData.data;
-				var data = this.getData(width, height);
-				var i = 0, j = 0, k0, k1;
-				var Y, K, C, M, R, G, B;
-				switch (this.components.length) {
-					case 1:
-						while (j < imageDataBytes) {
-							Y = data[i++];
-							imageDataArray[j++] = Y;
-							imageDataArray[j++] = Y;
-							imageDataArray[j++] = Y;
-							imageDataArray[j++] = 255;
-						}
-						break;
-					case 3:
-						while (j < imageDataBytes) {
-							R = data[i++];
-							G = data[i++];
-							B = data[i++];
-							imageDataArray[j++] = R;
-							imageDataArray[j++] = G;
-							imageDataArray[j++] = B;
-							imageDataArray[j++] = 255;
-						}
-						break;
-					case 4:
-						while (j < imageDataBytes) {
-							C = data[i++];
-							M = data[i++];
-							Y = data[i++];
-							K = data[i++];
-							k0 = 255 - K;
-							k1 = k0 / 255;
-							R = clampToUint8(k0 - C * k1);
-							G = clampToUint8(k0 - M * k1);
-							B = clampToUint8(k0 - Y * k1);
-							imageDataArray[j++] = R;
-							imageDataArray[j++] = G;
-							imageDataArray[j++] = B;
-							imageDataArray[j++] = 255;
-						}
-						break;
-					default: throw "Unsupported color mode";
-				}
-			}
-		};
-		return constructor;
-	})();
-	function decode$1(data) {
-		const jpegImage = new JpegImage();
-		jpegImage.loadFromBuffer(data);
-		var imageData;
-		if (typeof ImageData !== "undefined") imageData = new ImageData(jpegImage.width, jpegImage.height);
-		else imageData = {
-			width: jpegImage.width,
-			height: jpegImage.height,
-			data: new Uint8ClampedArray(jpegImage.width * jpegImage.height * 4)
-		};
-		jpegImage.getData(imageData, jpegImage.width, jpegImage.height);
-		return imageData;
-	}
-	//#endregion
-	//#region blp/decode.ts
-	function keyword(view, offset) {
-		return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
-	}
-	function uint32(view, offset) {
-		return view.getUint32(offset * 4, true);
-	}
-	function bitVal(data, bitCount, index) {
-		const byte = data[Math.floor(index * bitCount / 8)], valsPerByte = 8 / bitCount;
-		return byte >> valsPerByte - index % valsPerByte - 1 & (1 << bitCount) - 1;
-	}
-	function createImageData(width, height) {
-		if (typeof ImageData !== "undefined") return new ImageData(width, height);
-		else return {
-			width,
-			height,
-			data: new Uint8ClampedArray(width * height * 4),
-			colorSpace: "srgb"
-		};
-	}
-	function decode(arrayBuffer) {
-		const view = new DataView(arrayBuffer);
-		const image = {
-			type: BLPType.BLP1,
-			width: 0,
-			height: 0,
-			content: BLPContent.JPEG,
-			alphaBits: 0,
-			mipmaps: [],
-			data: arrayBuffer
-		};
-		const type = keyword(view, 0);
-		if (type === "BLP0" || type === "BLP2") throw new Error("BLP0/BLP2 not supported");
-		if (type !== "BLP1") throw new Error("Not a blp image");
-		image.content = uint32(view, 1);
-		if (image.content !== BLPContent.JPEG && image.content !== BLPContent.Direct) throw new Error("Unknown BLP content");
-		image.alphaBits = uint32(view, 2);
-		image.width = uint32(view, 3);
-		image.height = uint32(view, 4);
-		for (let i = 0; i < 16; ++i) {
-			const mipmap = {
-				offset: uint32(view, 7 + i),
-				size: uint32(view, 23 + i)
-			};
-			if (mipmap.size > 0) image.mipmaps.push(mipmap);
-			else break;
-		}
-		return image;
-	}
-	function getImageData(blp, mipmapLevel) {
-		const view = new DataView(blp.data), uint8Data = new Uint8Array(blp.data), mipmap = blp.mipmaps[mipmapLevel];
-		if (blp.content === BLPContent.JPEG) {
-			const headerSize = uint32(view, 39), data = new Uint8Array(headerSize + mipmap.size);
-			data.set(uint8Data.subarray(160, 160 + headerSize));
-			data.set(uint8Data.subarray(mipmap.offset, mipmap.offset + mipmap.size), headerSize);
-			return decode$1(data);
-		} else {
-			const palette = new Uint8Array(blp.data, 156, 256 * 4), width = blp.width / (1 << mipmapLevel), height = blp.height / (1 << mipmapLevel), size = width * height, alphaData = new Uint8Array(blp.data, mipmap.offset + size, Math.ceil(size * blp.alphaBits / 8)), imageData = createImageData(width, height), valPerAlphaBit = 255 / ((1 << blp.alphaBits) - 1);
-			for (let i = 0; i < size; ++i) {
-				const paletteIndex = view.getUint8(mipmap.offset + i) * 4;
-				imageData.data[i * 4] = palette[paletteIndex + 2];
-				imageData.data[i * 4 + 1] = palette[paletteIndex + 1];
-				imageData.data[i * 4 + 2] = palette[paletteIndex];
-				if (blp.alphaBits > 0) imageData.data[i * 4 + 3] = bitVal(alphaData, blp.alphaBits, i) * valPerAlphaBit;
-				else imageData.data[i * 4 + 3] = 255;
-			}
-			return imageData;
-		}
-	}
-	var ARRAY_TYPE = typeof Float32Array !== "undefined" ? Float32Array : Array;
-	Math.PI / 180;
-	if (!Math.hypot) Math.hypot = function() {
-		var y = 0, i = arguments.length;
-		while (i--) y += arguments[i] * arguments[i];
-		return Math.sqrt(y);
-	};
-	//#endregion
-	//#region node_modules/gl-matrix/esm/mat3.js
-	/**
-	* 3x3 Matrix
-	* @module mat3
-	*/
-	/**
-	* Creates a new identity mat3
-	*
-	* @returns {mat3} a new 3x3 matrix
-	*/
-	function create$4() {
-		var out = new ARRAY_TYPE(9);
-		if (ARRAY_TYPE != Float32Array) {
-			out[1] = 0;
-			out[2] = 0;
-			out[3] = 0;
-			out[5] = 0;
-			out[6] = 0;
-			out[7] = 0;
-		}
-		out[0] = 1;
-		out[4] = 1;
-		out[8] = 1;
-		return out;
-	}
-	/**
-	* Set the components of a mat3 to the given values
-	*
-	* @param {mat3} out the receiving matrix
-	* @param {Number} m00 Component in column 0, row 0 position (index 0)
-	* @param {Number} m01 Component in column 0, row 1 position (index 1)
-	* @param {Number} m02 Component in column 0, row 2 position (index 2)
-	* @param {Number} m10 Component in column 1, row 0 position (index 3)
-	* @param {Number} m11 Component in column 1, row 1 position (index 4)
-	* @param {Number} m12 Component in column 1, row 2 position (index 5)
-	* @param {Number} m20 Component in column 2, row 0 position (index 6)
-	* @param {Number} m21 Component in column 2, row 1 position (index 7)
-	* @param {Number} m22 Component in column 2, row 2 position (index 8)
-	* @returns {mat3} out
-	*/
-	function set$3(out, m00, m01, m02, m10, m11, m12, m20, m21, m22) {
-		out[0] = m00;
-		out[1] = m01;
-		out[2] = m02;
-		out[3] = m10;
-		out[4] = m11;
-		out[5] = m12;
-		out[6] = m20;
-		out[7] = m21;
-		out[8] = m22;
-		return out;
-	}
-	//#endregion
-	//#region node_modules/gl-matrix/esm/mat4.js
-	/**
-	* 4x4 Matrix<br>Format: column-major, when typed out it looks like row-major<br>The matrices are being post multiplied.
-	* @module mat4
-	*/
-	/**
-	* Creates a new identity mat4
-	*
-	* @returns {mat4} a new 4x4 matrix
-	*/
-	function create$3() {
-		var out = new ARRAY_TYPE(16);
-		if (ARRAY_TYPE != Float32Array) {
-			out[1] = 0;
-			out[2] = 0;
-			out[3] = 0;
-			out[4] = 0;
-			out[6] = 0;
-			out[7] = 0;
-			out[8] = 0;
-			out[9] = 0;
-			out[11] = 0;
-			out[12] = 0;
-			out[13] = 0;
-			out[14] = 0;
-		}
-		out[0] = 1;
-		out[5] = 1;
-		out[10] = 1;
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Set a mat4 to the identity matrix
-	*
-	* @param {mat4} out the receiving matrix
-	* @returns {mat4} out
-	*/
-	function identity(out) {
-		out[0] = 1;
-		out[1] = 0;
-		out[2] = 0;
-		out[3] = 0;
-		out[4] = 0;
-		out[5] = 1;
-		out[6] = 0;
-		out[7] = 0;
-		out[8] = 0;
-		out[9] = 0;
-		out[10] = 1;
-		out[11] = 0;
-		out[12] = 0;
-		out[13] = 0;
-		out[14] = 0;
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Multiplies two mat4s
-	*
-	* @param {mat4} out the receiving matrix
-	* @param {ReadonlyMat4} a the first operand
-	* @param {ReadonlyMat4} b the second operand
-	* @returns {mat4} out
-	*/
-	function multiply(out, a, b) {
-		var a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
-		var a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
-		var a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
-		var a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
-		var b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
-		out[0] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
-		out[1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
-		out[2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
-		out[3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
-		b0 = b[4];
-		b1 = b[5];
-		b2 = b[6];
-		b3 = b[7];
-		out[4] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
-		out[5] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
-		out[6] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
-		out[7] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
-		b0 = b[8];
-		b1 = b[9];
-		b2 = b[10];
-		b3 = b[11];
-		out[8] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
-		out[9] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
-		out[10] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
-		out[11] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
-		b0 = b[12];
-		b1 = b[13];
-		b2 = b[14];
-		b3 = b[15];
-		out[12] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
-		out[13] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
-		out[14] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
-		out[15] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
-		return out;
-	}
-	/**
-	* Creates a matrix from a vector translation
-	* This is equivalent to (but much faster than):
-	*
-	*     mat4.identity(dest);
-	*     mat4.translate(dest, dest, vec);
-	*
-	* @param {mat4} out mat4 receiving operation result
-	* @param {ReadonlyVec3} v Translation vector
-	* @returns {mat4} out
-	*/
-	function fromTranslation(out, v) {
-		out[0] = 1;
-		out[1] = 0;
-		out[2] = 0;
-		out[3] = 0;
-		out[4] = 0;
-		out[5] = 1;
-		out[6] = 0;
-		out[7] = 0;
-		out[8] = 0;
-		out[9] = 0;
-		out[10] = 1;
-		out[11] = 0;
-		out[12] = v[0];
-		out[13] = v[1];
-		out[14] = v[2];
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Returns the scaling factor component of a transformation
-	*  matrix. If a matrix is built with fromRotationTranslationScale
-	*  with a normalized Quaternion paramter, the returned vector will be
-	*  the same as the scaling vector
-	*  originally supplied.
-	* @param  {vec3} out Vector to receive scaling factor component
-	* @param  {ReadonlyMat4} mat Matrix to be decomposed (input)
-	* @return {vec3} out
-	*/
-	function getScaling(out, mat) {
-		var m11 = mat[0];
-		var m12 = mat[1];
-		var m13 = mat[2];
-		var m21 = mat[4];
-		var m22 = mat[5];
-		var m23 = mat[6];
-		var m31 = mat[8];
-		var m32 = mat[9];
-		var m33 = mat[10];
-		out[0] = Math.hypot(m11, m12, m13);
-		out[1] = Math.hypot(m21, m22, m23);
-		out[2] = Math.hypot(m31, m32, m33);
-		return out;
-	}
-	/**
-	* Returns a quaternion representing the rotational component
-	*  of a transformation matrix. If a matrix is built with
-	*  fromRotationTranslation, the returned quaternion will be the
-	*  same as the quaternion originally supplied.
-	* @param {quat} out Quaternion to receive the rotation component
-	* @param {ReadonlyMat4} mat Matrix to be decomposed (input)
-	* @return {quat} out
-	*/
-	function getRotation(out, mat) {
-		var scaling = new ARRAY_TYPE(3);
-		getScaling(scaling, mat);
-		var is1 = 1 / scaling[0];
-		var is2 = 1 / scaling[1];
-		var is3 = 1 / scaling[2];
-		var sm11 = mat[0] * is1;
-		var sm12 = mat[1] * is2;
-		var sm13 = mat[2] * is3;
-		var sm21 = mat[4] * is1;
-		var sm22 = mat[5] * is2;
-		var sm23 = mat[6] * is3;
-		var sm31 = mat[8] * is1;
-		var sm32 = mat[9] * is2;
-		var sm33 = mat[10] * is3;
-		var trace = sm11 + sm22 + sm33;
-		var S = 0;
-		if (trace > 0) {
-			S = Math.sqrt(trace + 1) * 2;
-			out[3] = .25 * S;
-			out[0] = (sm23 - sm32) / S;
-			out[1] = (sm31 - sm13) / S;
-			out[2] = (sm12 - sm21) / S;
-		} else if (sm11 > sm22 && sm11 > sm33) {
-			S = Math.sqrt(1 + sm11 - sm22 - sm33) * 2;
-			out[3] = (sm23 - sm32) / S;
-			out[0] = .25 * S;
-			out[1] = (sm12 + sm21) / S;
-			out[2] = (sm31 + sm13) / S;
-		} else if (sm22 > sm33) {
-			S = Math.sqrt(1 + sm22 - sm11 - sm33) * 2;
-			out[3] = (sm31 - sm13) / S;
-			out[0] = (sm12 + sm21) / S;
-			out[1] = .25 * S;
-			out[2] = (sm23 + sm32) / S;
-		} else {
-			S = Math.sqrt(1 + sm33 - sm11 - sm22) * 2;
-			out[3] = (sm12 - sm21) / S;
-			out[0] = (sm31 + sm13) / S;
-			out[1] = (sm23 + sm32) / S;
-			out[2] = .25 * S;
-		}
-		return out;
-	}
-	/**
-	* Creates a matrix from a quaternion rotation, vector translation and vector scale
-	* This is equivalent to (but much faster than):
-	*
-	*     mat4.identity(dest);
-	*     mat4.translate(dest, vec);
-	*     let quatMat = mat4.create();
-	*     quat4.toMat4(quat, quatMat);
-	*     mat4.multiply(dest, quatMat);
-	*     mat4.scale(dest, scale)
-	*
-	* @param {mat4} out mat4 receiving operation result
-	* @param {quat4} q Rotation quaternion
-	* @param {ReadonlyVec3} v Translation vector
-	* @param {ReadonlyVec3} s Scaling vector
-	* @returns {mat4} out
-	*/
-	function fromRotationTranslationScale(out, q, v, s) {
-		var x = q[0], y = q[1], z = q[2], w = q[3];
-		var x2 = x + x;
-		var y2 = y + y;
-		var z2 = z + z;
-		var xx = x * x2;
-		var xy = x * y2;
-		var xz = x * z2;
-		var yy = y * y2;
-		var yz = y * z2;
-		var zz = z * z2;
-		var wx = w * x2;
-		var wy = w * y2;
-		var wz = w * z2;
-		var sx = s[0];
-		var sy = s[1];
-		var sz = s[2];
-		out[0] = (1 - (yy + zz)) * sx;
-		out[1] = (xy + wz) * sx;
-		out[2] = (xz - wy) * sx;
-		out[3] = 0;
-		out[4] = (xy - wz) * sy;
-		out[5] = (1 - (xx + zz)) * sy;
-		out[6] = (yz + wx) * sy;
-		out[7] = 0;
-		out[8] = (xz + wy) * sz;
-		out[9] = (yz - wx) * sz;
-		out[10] = (1 - (xx + yy)) * sz;
-		out[11] = 0;
-		out[12] = v[0];
-		out[13] = v[1];
-		out[14] = v[2];
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Creates a matrix from a quaternion rotation, vector translation and vector scale, rotating and scaling around the given origin
-	* This is equivalent to (but much faster than):
-	*
-	*     mat4.identity(dest);
-	*     mat4.translate(dest, vec);
-	*     mat4.translate(dest, origin);
-	*     let quatMat = mat4.create();
-	*     quat4.toMat4(quat, quatMat);
-	*     mat4.multiply(dest, quatMat);
-	*     mat4.scale(dest, scale)
-	*     mat4.translate(dest, negativeOrigin);
-	*
-	* @param {mat4} out mat4 receiving operation result
-	* @param {quat4} q Rotation quaternion
-	* @param {ReadonlyVec3} v Translation vector
-	* @param {ReadonlyVec3} s Scaling vector
-	* @param {ReadonlyVec3} o The origin vector around which to scale and rotate
-	* @returns {mat4} out
-	*/
-	function fromRotationTranslationScaleOrigin(out, q, v, s, o) {
-		var x = q[0], y = q[1], z = q[2], w = q[3];
-		var x2 = x + x;
-		var y2 = y + y;
-		var z2 = z + z;
-		var xx = x * x2;
-		var xy = x * y2;
-		var xz = x * z2;
-		var yy = y * y2;
-		var yz = y * z2;
-		var zz = z * z2;
-		var wx = w * x2;
-		var wy = w * y2;
-		var wz = w * z2;
-		var sx = s[0];
-		var sy = s[1];
-		var sz = s[2];
-		var ox = o[0];
-		var oy = o[1];
-		var oz = o[2];
-		var out0 = (1 - (yy + zz)) * sx;
-		var out1 = (xy + wz) * sx;
-		var out2 = (xz - wy) * sx;
-		var out4 = (xy - wz) * sy;
-		var out5 = (1 - (xx + zz)) * sy;
-		var out6 = (yz + wx) * sy;
-		var out8 = (xz + wy) * sz;
-		var out9 = (yz - wx) * sz;
-		var out10 = (1 - (xx + yy)) * sz;
-		out[0] = out0;
-		out[1] = out1;
-		out[2] = out2;
-		out[3] = 0;
-		out[4] = out4;
-		out[5] = out5;
-		out[6] = out6;
-		out[7] = 0;
-		out[8] = out8;
-		out[9] = out9;
-		out[10] = out10;
-		out[11] = 0;
-		out[12] = v[0] + ox - (out0 * ox + out4 * oy + out8 * oz);
-		out[13] = v[1] + oy - (out1 * ox + out5 * oy + out9 * oz);
-		out[14] = v[2] + oz - (out2 * ox + out6 * oy + out10 * oz);
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Generates a perspective projection matrix with the given bounds.
-	* Passing null/undefined/no value for far will generate infinite projection matrix.
-	*
-	* @param {mat4} out mat4 frustum matrix will be written into
-	* @param {number} fovy Vertical field of view in radians
-	* @param {number} aspect Aspect ratio. typically viewport width/height
-	* @param {number} near Near bound of the frustum
-	* @param {number} far Far bound of the frustum, can be null or Infinity
-	* @returns {mat4} out
-	*/
-	function perspective(out, fovy, aspect, near, far) {
-		var f = 1 / Math.tan(fovy / 2), nf;
-		out[0] = f / aspect;
-		out[1] = 0;
-		out[2] = 0;
-		out[3] = 0;
-		out[4] = 0;
-		out[5] = f;
-		out[6] = 0;
-		out[7] = 0;
-		out[8] = 0;
-		out[9] = 0;
-		out[11] = -1;
-		out[12] = 0;
-		out[13] = 0;
-		out[15] = 0;
-		if (far != null && far !== Infinity) {
-			nf = 1 / (near - far);
-			out[10] = (far + near) * nf;
-			out[14] = 2 * far * near * nf;
-		} else {
-			out[10] = -1;
-			out[14] = -2 * near;
-		}
-		return out;
-	}
-	/**
-	* Generates a look-at matrix with the given eye position, focal point, and up axis.
-	* If you want a matrix that actually makes an object look at another object, you should use targetTo instead.
-	*
-	* @param {mat4} out mat4 frustum matrix will be written into
-	* @param {ReadonlyVec3} eye Position of the viewer
-	* @param {ReadonlyVec3} center Point the viewer is looking at
-	* @param {ReadonlyVec3} up vec3 pointing up
-	* @returns {mat4} out
-	*/
-	function lookAt(out, eye, center, up) {
-		var x0, x1, x2, y0, y1, y2, z0, z1, z2, len;
-		var eyex = eye[0];
-		var eyey = eye[1];
-		var eyez = eye[2];
-		var upx = up[0];
-		var upy = up[1];
-		var upz = up[2];
-		var centerx = center[0];
-		var centery = center[1];
-		var centerz = center[2];
-		if (Math.abs(eyex - centerx) < 1e-6 && Math.abs(eyey - centery) < 1e-6 && Math.abs(eyez - centerz) < 1e-6) return identity(out);
-		z0 = eyex - centerx;
-		z1 = eyey - centery;
-		z2 = eyez - centerz;
-		len = 1 / Math.hypot(z0, z1, z2);
-		z0 *= len;
-		z1 *= len;
-		z2 *= len;
-		x0 = upy * z2 - upz * z1;
-		x1 = upz * z0 - upx * z2;
-		x2 = upx * z1 - upy * z0;
-		len = Math.hypot(x0, x1, x2);
-		if (!len) {
-			x0 = 0;
-			x1 = 0;
-			x2 = 0;
-		} else {
-			len = 1 / len;
-			x0 *= len;
-			x1 *= len;
-			x2 *= len;
-		}
-		y0 = z1 * x2 - z2 * x1;
-		y1 = z2 * x0 - z0 * x2;
-		y2 = z0 * x1 - z1 * x0;
-		len = Math.hypot(y0, y1, y2);
-		if (!len) {
-			y0 = 0;
-			y1 = 0;
-			y2 = 0;
-		} else {
-			len = 1 / len;
-			y0 *= len;
-			y1 *= len;
-			y2 *= len;
-		}
-		out[0] = x0;
-		out[1] = y0;
-		out[2] = z0;
-		out[3] = 0;
-		out[4] = x1;
-		out[5] = y1;
-		out[6] = z1;
-		out[7] = 0;
-		out[8] = x2;
-		out[9] = y2;
-		out[10] = z2;
-		out[11] = 0;
-		out[12] = -(x0 * eyex + x1 * eyey + x2 * eyez);
-		out[13] = -(y0 * eyex + y1 * eyey + y2 * eyez);
-		out[14] = -(z0 * eyex + z1 * eyey + z2 * eyez);
-		out[15] = 1;
-		return out;
-	}
-	/**
-	* Alias for {@link mat4.multiply}
-	* @function
-	*/
-	var mul = multiply;
-	//#endregion
-	//#region node_modules/gl-matrix/esm/vec3.js
-	/**
-	* 3 Dimensional Vector
-	* @module vec3
-	*/
-	/**
-	* Creates a new, empty vec3
-	*
-	* @returns {vec3} a new 3D vector
-	*/
-	function create$2() {
-		var out = new ARRAY_TYPE(3);
-		if (ARRAY_TYPE != Float32Array) {
-			out[0] = 0;
-			out[1] = 0;
-			out[2] = 0;
-		}
-		return out;
-	}
-	/**
-	* Creates a new vec3 initialized with values from an existing vector
-	*
-	* @param {ReadonlyVec3} a vector to clone
-	* @returns {vec3} a new 3D vector
-	*/
-	function clone$2(a) {
-		var out = new ARRAY_TYPE(3);
-		out[0] = a[0];
-		out[1] = a[1];
-		out[2] = a[2];
-		return out;
-	}
-	/**
-	* Calculates the length of a vec3
-	*
-	* @param {ReadonlyVec3} a vector to calculate length of
-	* @returns {Number} length of a
-	*/
-	function length$2(a) {
-		var x = a[0];
-		var y = a[1];
-		var z = a[2];
-		return Math.hypot(x, y, z);
-	}
-	/**
-	* Creates a new vec3 initialized with the given values
-	*
-	* @param {Number} x X component
-	* @param {Number} y Y component
-	* @param {Number} z Z component
-	* @returns {vec3} a new 3D vector
-	*/
-	function fromValues$2(x, y, z) {
-		var out = new ARRAY_TYPE(3);
-		out[0] = x;
-		out[1] = y;
-		out[2] = z;
-		return out;
-	}
-	/**
-	* Copy the values from one vec3 to another
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the source vector
-	* @returns {vec3} out
-	*/
-	function copy$2(out, a) {
-		out[0] = a[0];
-		out[1] = a[1];
-		out[2] = a[2];
-		return out;
-	}
-	/**
-	* Set the components of a vec3 to the given values
-	*
-	* @param {vec3} out the receiving vector
-	* @param {Number} x X component
-	* @param {Number} y Y component
-	* @param {Number} z Z component
-	* @returns {vec3} out
-	*/
-	function set$2(out, x, y, z) {
-		out[0] = x;
-		out[1] = y;
-		out[2] = z;
-		return out;
-	}
-	/**
-	* Adds two vec3's
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @returns {vec3} out
-	*/
-	function add$2(out, a, b) {
-		out[0] = a[0] + b[0];
-		out[1] = a[1] + b[1];
-		out[2] = a[2] + b[2];
-		return out;
-	}
-	/**
-	* Subtracts vector b from vector a
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @returns {vec3} out
-	*/
-	function subtract(out, a, b) {
-		out[0] = a[0] - b[0];
-		out[1] = a[1] - b[1];
-		out[2] = a[2] - b[2];
-		return out;
-	}
-	/**
-	* Scales a vec3 by a scalar number
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the vector to scale
-	* @param {Number} b amount to scale the vector by
-	* @returns {vec3} out
-	*/
-	function scale$2(out, a, b) {
-		out[0] = a[0] * b;
-		out[1] = a[1] * b;
-		out[2] = a[2] * b;
-		return out;
-	}
-	/**
-	* Normalize a vec3
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a vector to normalize
-	* @returns {vec3} out
-	*/
-	function normalize$2(out, a) {
-		var x = a[0];
-		var y = a[1];
-		var z = a[2];
-		var len = x * x + y * y + z * z;
-		if (len > 0) len = 1 / Math.sqrt(len);
-		out[0] = a[0] * len;
-		out[1] = a[1] * len;
-		out[2] = a[2] * len;
-		return out;
-	}
-	/**
-	* Calculates the dot product of two vec3's
-	*
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @returns {Number} dot product of a and b
-	*/
-	function dot$2(a, b) {
-		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-	}
-	/**
-	* Computes the cross product of two vec3's
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @returns {vec3} out
-	*/
-	function cross(out, a, b) {
-		var ax = a[0], ay = a[1], az = a[2];
-		var bx = b[0], by = b[1], bz = b[2];
-		out[0] = ay * bz - az * by;
-		out[1] = az * bx - ax * bz;
-		out[2] = ax * by - ay * bx;
-		return out;
-	}
-	/**
-	* Performs a linear interpolation between two vec3's
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {vec3} out
-	*/
-	function lerp$3(out, a, b, t) {
-		var ax = a[0];
-		var ay = a[1];
-		var az = a[2];
-		out[0] = ax + t * (b[0] - ax);
-		out[1] = ay + t * (b[1] - ay);
-		out[2] = az + t * (b[2] - az);
-		return out;
-	}
-	/**
-	* Performs a hermite interpolation with two control points
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @param {ReadonlyVec3} c the third operand
-	* @param {ReadonlyVec3} d the fourth operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {vec3} out
-	*/
-	function hermite$1(out, a, b, c, d, t) {
-		var factorTimes2 = t * t;
-		var factor1 = factorTimes2 * (2 * t - 3) + 1;
-		var factor2 = factorTimes2 * (t - 2) + t;
-		var factor3 = factorTimes2 * (t - 1);
-		var factor4 = factorTimes2 * (3 - 2 * t);
-		out[0] = a[0] * factor1 + b[0] * factor2 + c[0] * factor3 + d[0] * factor4;
-		out[1] = a[1] * factor1 + b[1] * factor2 + c[1] * factor3 + d[1] * factor4;
-		out[2] = a[2] * factor1 + b[2] * factor2 + c[2] * factor3 + d[2] * factor4;
-		return out;
-	}
-	/**
-	* Performs a bezier interpolation with two control points
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the first operand
-	* @param {ReadonlyVec3} b the second operand
-	* @param {ReadonlyVec3} c the third operand
-	* @param {ReadonlyVec3} d the fourth operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {vec3} out
-	*/
-	function bezier$1(out, a, b, c, d, t) {
-		var inverseFactor = 1 - t;
-		var inverseFactorTimesTwo = inverseFactor * inverseFactor;
-		var factorTimes2 = t * t;
-		var factor1 = inverseFactorTimesTwo * inverseFactor;
-		var factor2 = 3 * t * inverseFactorTimesTwo;
-		var factor3 = 3 * factorTimes2 * inverseFactor;
-		var factor4 = factorTimes2 * t;
-		out[0] = a[0] * factor1 + b[0] * factor2 + c[0] * factor3 + d[0] * factor4;
-		out[1] = a[1] * factor1 + b[1] * factor2 + c[1] * factor3 + d[1] * factor4;
-		out[2] = a[2] * factor1 + b[2] * factor2 + c[2] * factor3 + d[2] * factor4;
-		return out;
-	}
-	/**
-	* Transforms the vec3 with a mat4.
-	* 4th vector component is implicitly '1'
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the vector to transform
-	* @param {ReadonlyMat4} m matrix to transform with
-	* @returns {vec3} out
-	*/
-	function transformMat4(out, a, m) {
-		var x = a[0], y = a[1], z = a[2];
-		var w = m[3] * x + m[7] * y + m[11] * z + m[15];
-		w = w || 1;
-		out[0] = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
-		out[1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
-		out[2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) / w;
-		return out;
-	}
-	/**
-	* Transforms the vec3 with a quat
-	* Can also be used for dual quaternions. (Multiply it with the real part)
-	*
-	* @param {vec3} out the receiving vector
-	* @param {ReadonlyVec3} a the vector to transform
-	* @param {ReadonlyQuat} q quaternion to transform with
-	* @returns {vec3} out
-	*/
-	function transformQuat(out, a, q) {
-		var qx = q[0], qy = q[1], qz = q[2], qw = q[3];
-		var x = a[0], y = a[1], z = a[2];
-		var uvx = qy * z - qz * y, uvy = qz * x - qx * z, uvz = qx * y - qy * x;
-		var uuvx = qy * uvz - qz * uvy, uuvy = qz * uvx - qx * uvz, uuvz = qx * uvy - qy * uvx;
-		var w2 = qw * 2;
-		uvx *= w2;
-		uvy *= w2;
-		uvz *= w2;
-		uuvx *= 2;
-		uuvy *= 2;
-		uuvz *= 2;
-		out[0] = x + uvx + uuvx;
-		out[1] = y + uvy + uuvy;
-		out[2] = z + uvz + uuvz;
-		return out;
-	}
-	/**
-	* Rotate a 3D vector around the y-axis
-	* @param {vec3} out The receiving vec3
-	* @param {ReadonlyVec3} a The vec3 point to rotate
-	* @param {ReadonlyVec3} b The origin of the rotation
-	* @param {Number} rad The angle of rotation in radians
-	* @returns {vec3} out
-	*/
-	function rotateY(out, a, b, rad) {
-		var p = [], r = [];
-		p[0] = a[0] - b[0];
-		p[1] = a[1] - b[1];
-		p[2] = a[2] - b[2];
-		r[0] = p[2] * Math.sin(rad) + p[0] * Math.cos(rad);
-		r[1] = p[1];
-		r[2] = p[2] * Math.cos(rad) - p[0] * Math.sin(rad);
-		out[0] = r[0] + b[0];
-		out[1] = r[1] + b[1];
-		out[2] = r[2] + b[2];
-		return out;
-	}
-	/**
-	* Rotate a 3D vector around the z-axis
-	* @param {vec3} out The receiving vec3
-	* @param {ReadonlyVec3} a The vec3 point to rotate
-	* @param {ReadonlyVec3} b The origin of the rotation
-	* @param {Number} rad The angle of rotation in radians
-	* @returns {vec3} out
-	*/
-	function rotateZ(out, a, b, rad) {
-		var p = [], r = [];
-		p[0] = a[0] - b[0];
-		p[1] = a[1] - b[1];
-		p[2] = a[2] - b[2];
-		r[0] = p[0] * Math.cos(rad) - p[1] * Math.sin(rad);
-		r[1] = p[0] * Math.sin(rad) + p[1] * Math.cos(rad);
-		r[2] = p[2];
-		out[0] = r[0] + b[0];
-		out[1] = r[1] + b[1];
-		out[2] = r[2] + b[2];
-		return out;
-	}
-	/**
-	* Alias for {@link vec3.subtract}
-	* @function
-	*/
-	var sub = subtract;
-	/**
-	* Alias for {@link vec3.length}
-	* @function
-	*/
-	var len = length$2;
-	(function() {
-		var vec = create$2();
-		return function(a, stride, offset, count, fn, arg) {
-			var i, l;
-			if (!stride) stride = 3;
-			if (!offset) offset = 0;
-			if (count) l = Math.min(count * stride + offset, a.length);
-			else l = a.length;
-			for (i = offset; i < l; i += stride) {
-				vec[0] = a[i];
-				vec[1] = a[i + 1];
-				vec[2] = a[i + 2];
-				fn(vec, vec, arg);
-				a[i] = vec[0];
-				a[i + 1] = vec[1];
-				a[i + 2] = vec[2];
-			}
-			return a;
-		};
-	})();
-	//#endregion
-	//#region node_modules/gl-matrix/esm/vec4.js
-	/**
-	* 4 Dimensional Vector
-	* @module vec4
-	*/
-	/**
-	* Creates a new, empty vec4
-	*
-	* @returns {vec4} a new 4D vector
-	*/
-	function create$1() {
-		var out = new ARRAY_TYPE(4);
-		if (ARRAY_TYPE != Float32Array) {
-			out[0] = 0;
-			out[1] = 0;
-			out[2] = 0;
-			out[3] = 0;
-		}
-		return out;
-	}
-	/**
-	* Creates a new vec4 initialized with the given values
-	*
-	* @param {Number} x X component
-	* @param {Number} y Y component
-	* @param {Number} z Z component
-	* @param {Number} w W component
-	* @returns {vec4} a new 4D vector
-	*/
-	function fromValues$1(x, y, z, w) {
-		var out = new ARRAY_TYPE(4);
-		out[0] = x;
-		out[1] = y;
-		out[2] = z;
-		out[3] = w;
-		return out;
-	}
-	/**
-	* Copy the values from one vec4 to another
-	*
-	* @param {vec4} out the receiving vector
-	* @param {ReadonlyVec4} a the source vector
-	* @returns {vec4} out
-	*/
-	function copy$1(out, a) {
-		out[0] = a[0];
-		out[1] = a[1];
-		out[2] = a[2];
-		out[3] = a[3];
-		return out;
-	}
-	/**
-	* Normalize a vec4
-	*
-	* @param {vec4} out the receiving vector
-	* @param {ReadonlyVec4} a vector to normalize
-	* @returns {vec4} out
-	*/
-	function normalize$1(out, a) {
-		var x = a[0];
-		var y = a[1];
-		var z = a[2];
-		var w = a[3];
-		var len = x * x + y * y + z * z + w * w;
-		if (len > 0) len = 1 / Math.sqrt(len);
-		out[0] = x * len;
-		out[1] = y * len;
-		out[2] = z * len;
-		out[3] = w * len;
-		return out;
-	}
-	/**
-	* Performs a linear interpolation between two vec4's
-	*
-	* @param {vec4} out the receiving vector
-	* @param {ReadonlyVec4} a the first operand
-	* @param {ReadonlyVec4} b the second operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {vec4} out
-	*/
-	function lerp$2(out, a, b, t) {
-		var ax = a[0];
-		var ay = a[1];
-		var az = a[2];
-		var aw = a[3];
-		out[0] = ax + t * (b[0] - ax);
-		out[1] = ay + t * (b[1] - ay);
-		out[2] = az + t * (b[2] - az);
-		out[3] = aw + t * (b[3] - aw);
-		return out;
-	}
-	(function() {
-		var vec = create$1();
-		return function(a, stride, offset, count, fn, arg) {
-			var i, l;
-			if (!stride) stride = 4;
-			if (!offset) offset = 0;
-			if (count) l = Math.min(count * stride + offset, a.length);
-			else l = a.length;
-			for (i = offset; i < l; i += stride) {
-				vec[0] = a[i];
-				vec[1] = a[i + 1];
-				vec[2] = a[i + 2];
-				vec[3] = a[i + 3];
-				fn(vec, vec, arg);
-				a[i] = vec[0];
-				a[i + 1] = vec[1];
-				a[i + 2] = vec[2];
-				a[i + 3] = vec[3];
-			}
-			return a;
-		};
-	})();
-	//#endregion
-	//#region node_modules/gl-matrix/esm/quat.js
-	/**
-	* Quaternion
-	* @module quat
-	*/
-	/**
-	* Creates a new identity quat
-	*
-	* @returns {quat} a new quaternion
-	*/
-	function create() {
-		var out = new ARRAY_TYPE(4);
-		if (ARRAY_TYPE != Float32Array) {
-			out[0] = 0;
-			out[1] = 0;
-			out[2] = 0;
-		}
-		out[3] = 1;
-		return out;
-	}
-	/**
-	* Sets a quat from the given angle and rotation axis,
-	* then returns it.
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyVec3} axis the axis around which to rotate
-	* @param {Number} rad the angle in radians
-	* @returns {quat} out
-	**/
-	function setAxisAngle(out, axis, rad) {
-		rad = rad * .5;
-		var s = Math.sin(rad);
-		out[0] = s * axis[0];
-		out[1] = s * axis[1];
-		out[2] = s * axis[2];
-		out[3] = Math.cos(rad);
-		return out;
-	}
-	/**
-	* Performs a spherical linear interpolation between two quat
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyQuat} a the first operand
-	* @param {ReadonlyQuat} b the second operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {quat} out
-	*/
-	function slerp(out, a, b, t) {
-		var ax = a[0], ay = a[1], az = a[2], aw = a[3];
-		var bx = b[0], by = b[1], bz = b[2], bw = b[3];
-		var omega, cosom = ax * bx + ay * by + az * bz + aw * bw, sinom, scale0, scale1;
-		if (cosom < 0) {
-			cosom = -cosom;
-			bx = -bx;
-			by = -by;
-			bz = -bz;
-			bw = -bw;
-		}
-		if (1 - cosom > 1e-6) {
-			omega = Math.acos(cosom);
-			sinom = Math.sin(omega);
-			scale0 = Math.sin((1 - t) * omega) / sinom;
-			scale1 = Math.sin(t * omega) / sinom;
-		} else {
-			scale0 = 1 - t;
-			scale1 = t;
-		}
-		out[0] = scale0 * ax + scale1 * bx;
-		out[1] = scale0 * ay + scale1 * by;
-		out[2] = scale0 * az + scale1 * bz;
-		out[3] = scale0 * aw + scale1 * bw;
-		return out;
-	}
-	/**
-	* Calculates the inverse of a quat
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyQuat} a quat to calculate inverse of
-	* @returns {quat} out
-	*/
-	function invert(out, a) {
-		var a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
-		var dot = a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
-		var invDot = dot ? 1 / dot : 0;
-		out[0] = -a0 * invDot;
-		out[1] = -a1 * invDot;
-		out[2] = -a2 * invDot;
-		out[3] = a3 * invDot;
-		return out;
-	}
-	/**
-	* Creates a quaternion from the given 3x3 rotation matrix.
-	*
-	* NOTE: The resultant quaternion is not normalized, so you should be sure
-	* to renormalize the quaternion yourself where necessary.
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyMat3} m rotation matrix
-	* @returns {quat} out
-	* @function
-	*/
-	function fromMat3(out, m) {
-		var fTrace = m[0] + m[4] + m[8];
-		var fRoot;
-		if (fTrace > 0) {
-			fRoot = Math.sqrt(fTrace + 1);
-			out[3] = .5 * fRoot;
-			fRoot = .5 / fRoot;
-			out[0] = (m[5] - m[7]) * fRoot;
-			out[1] = (m[6] - m[2]) * fRoot;
-			out[2] = (m[1] - m[3]) * fRoot;
-		} else {
-			var i = 0;
-			if (m[4] > m[0]) i = 1;
-			if (m[8] > m[i * 3 + i]) i = 2;
-			var j = (i + 1) % 3;
-			var k = (i + 2) % 3;
-			fRoot = Math.sqrt(m[i * 3 + i] - m[j * 3 + j] - m[k * 3 + k] + 1);
-			out[i] = .5 * fRoot;
-			fRoot = .5 / fRoot;
-			out[3] = (m[j * 3 + k] - m[k * 3 + j]) * fRoot;
-			out[j] = (m[j * 3 + i] + m[i * 3 + j]) * fRoot;
-			out[k] = (m[k * 3 + i] + m[i * 3 + k]) * fRoot;
-		}
-		return out;
-	}
-	/**
-	* Creates a new quat initialized with the given values
-	*
-	* @param {Number} x X component
-	* @param {Number} y Y component
-	* @param {Number} z Z component
-	* @param {Number} w W component
-	* @returns {quat} a new quaternion
-	* @function
-	*/
-	var fromValues = fromValues$1;
-	/**
-	* Copy the values from one quat to another
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyQuat} a the source quaternion
-	* @returns {quat} out
-	* @function
-	*/
-	var copy = copy$1;
-	/**
-	* Normalize a quat
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyQuat} a quaternion to normalize
-	* @returns {quat} out
-	* @function
-	*/
-	var normalize = normalize$1;
-	/**
-	* Sets a quaternion to represent the shortest rotation from one
-	* vector to another.
-	*
-	* Both vectors are assumed to be unit length.
-	*
-	* @param {quat} out the receiving quaternion.
-	* @param {ReadonlyVec3} a the initial vector
-	* @param {ReadonlyVec3} b the destination vector
-	* @returns {quat} out
-	*/
-	var rotationTo = function() {
-		var tmpvec3 = create$2();
-		var xUnitVec3 = fromValues$2(1, 0, 0);
-		var yUnitVec3 = fromValues$2(0, 1, 0);
-		return function(out, a, b) {
-			var dot = dot$2(a, b);
-			if (dot < -.999999) {
-				cross(tmpvec3, xUnitVec3, a);
-				if (len(tmpvec3) < 1e-6) cross(tmpvec3, yUnitVec3, a);
-				normalize$2(tmpvec3, tmpvec3);
-				setAxisAngle(out, tmpvec3, Math.PI);
-				return out;
-			} else if (dot > .999999) {
-				out[0] = 0;
-				out[1] = 0;
-				out[2] = 0;
-				out[3] = 1;
-				return out;
-			} else {
-				cross(tmpvec3, a, b);
-				out[0] = tmpvec3[0];
-				out[1] = tmpvec3[1];
-				out[2] = tmpvec3[2];
-				out[3] = 1 + dot;
-				return normalize(out, out);
-			}
-		};
-	}();
-	/**
-	* Performs a spherical linear interpolation with two control points
-	*
-	* @param {quat} out the receiving quaternion
-	* @param {ReadonlyQuat} a the first operand
-	* @param {ReadonlyQuat} b the second operand
-	* @param {ReadonlyQuat} c the third operand
-	* @param {ReadonlyQuat} d the fourth operand
-	* @param {Number} t interpolation amount, in the range [0-1], between the two inputs
-	* @returns {quat} out
-	*/
-	var sqlerp = function() {
-		var temp1 = create();
-		var temp2 = create();
-		return function(out, a, b, c, d, t) {
-			slerp(temp1, a, d, t);
-			slerp(temp2, b, c, t);
-			slerp(out, temp1, temp2, 2 * t * (1 - t));
-			return out;
-		};
-	}();
-	(function() {
-		var matr = create$4();
-		return function(out, view, right, up) {
-			matr[0] = right[0];
-			matr[3] = right[1];
-			matr[6] = right[2];
-			matr[1] = up[0];
-			matr[4] = up[1];
-			matr[7] = up[2];
-			matr[2] = -view[0];
-			matr[5] = -view[1];
-			matr[8] = -view[2];
-			return normalize(out, fromMat3(out, matr));
-		};
-	})();
-	//#endregion
-	//#region renderer/interp.ts
-	var findKeyframesRes = {
-		frame: 0,
-		left: null,
-		right: null
-	};
-	function lerp(left, right, t) {
-		return left * (1 - t) + right * t;
-	}
-	function bezier(left, outTan, inTan, right, t) {
-		const inverseFactor = 1 - t, inverseFactorTimesTwo = inverseFactor * inverseFactor, factorTimes2 = t * t, factor1 = inverseFactorTimesTwo * inverseFactor, factor2 = 3 * t * inverseFactorTimesTwo, factor3 = 3 * factorTimes2 * inverseFactor, factor4 = factorTimes2 * t;
-		return left * factor1 + outTan * factor2 + inTan * factor3 + right * factor4;
-	}
-	function hermite(left, outTan, inTan, right, t) {
-		const factorTimes2 = t * t, factor1 = factorTimes2 * (2 * t - 3) + 1, factor2 = factorTimes2 * (t - 2) + t, factor3 = factorTimes2 * (t - 1), factor4 = factorTimes2 * (3 - 2 * t);
-		return left * factor1 + outTan * factor2 + inTan * factor3 + right * factor4;
-	}
-	function findKeyframes(animVector, frame, from, to) {
-		if (!animVector) return null;
-		const array = animVector.Keys;
-		let first = 0;
-		let count = array.length;
-		if (count === 0) return null;
-		if (array[0].Frame > to) return null;
-		else if (array[count - 1].Frame < from) return null;
-		while (count > 0) {
-			const step = count >> 1;
-			if (array[first + step].Frame <= frame) {
-				first = first + step + 1;
-				count -= step + 1;
-			} else count = step;
-		}
-		if (first === array.length || array[first].Frame > to) if (first > 0 && array[first - 1].Frame >= from) {
-			findKeyframesRes.frame = frame;
-			findKeyframesRes.left = array[first - 1];
-			findKeyframesRes.right = array[first - 1];
-			return findKeyframesRes;
-		} else return null;
-		if (first === 0 || array[first - 1].Frame < from) if (array[first].Frame <= to) {
-			findKeyframesRes.frame = frame;
-			findKeyframesRes.left = array[first];
-			findKeyframesRes.right = array[first];
-			return findKeyframesRes;
-		} else return null;
-		findKeyframesRes.frame = frame;
-		findKeyframesRes.left = array[first - 1];
-		findKeyframesRes.right = array[first];
-		return findKeyframesRes;
-	}
-	function interpNum(frame, left, right, lineType) {
-		if (left.Frame === right.Frame) return left.Vector[0];
-		const t = (frame - left.Frame) / (right.Frame - left.Frame);
-		if (lineType === LineType.DontInterp) return left.Vector[0];
-		else if (lineType === LineType.Bezier) return bezier(left.Vector[0], left.OutTan[0], right.InTan[0], right.Vector[0], t);
-		else if (lineType === LineType.Hermite) return hermite(left.Vector[0], left.OutTan[0], right.InTan[0], right.Vector[0], t);
-		else return lerp(left.Vector[0], right.Vector[0], t);
-	}
-	function interpVec3(out, frame, left, right, lineType) {
-		if (left.Frame === right.Frame) return left.Vector;
-		const t = (frame - left.Frame) / (right.Frame - left.Frame);
-		if (lineType === LineType.DontInterp) return left.Vector;
-		else if (lineType === LineType.Bezier) return bezier$1(out, left.Vector, left.OutTan, right.InTan, right.Vector, t);
-		else if (lineType === LineType.Hermite) return hermite$1(out, left.Vector, left.OutTan, right.InTan, right.Vector, t);
-		else return lerp$3(out, left.Vector, right.Vector, t);
-	}
-	function interpQuat(out, frame, left, right, lineType) {
-		if (left.Frame === right.Frame) return left.Vector;
-		const t = (frame - left.Frame) / (right.Frame - left.Frame);
-		if (lineType === LineType.DontInterp) return left.Vector;
-		else if (lineType === LineType.Hermite || lineType === LineType.Bezier) return sqlerp(out, left.Vector, left.OutTan, right.InTan, right.Vector, t);
-		else return slerp(out, left.Vector, right.Vector, t);
-	}
-	//#endregion
-	//#region renderer/modelInterp.ts
-	var findLocalFrameRes = {
-		frame: 0,
-		from: 0,
-		to: 0
-	};
-	var ModelInterp = class {
-		static maxAnimVectorVal(vector) {
-			if (typeof vector === "number") return vector;
-			let max = vector.Keys[0].Vector[0];
-			for (let i = 1; i < vector.Keys.length; ++i) if (vector.Keys[i].Vector[0] > max) max = vector.Keys[i].Vector[0];
-			return max;
-		}
-		constructor(rendererData) {
-			this.rendererData = rendererData;
-		}
-		num(animVector) {
-			const res = this.findKeyframes(animVector);
-			if (!res) return null;
-			return interpNum(res.frame, res.left, res.right, animVector.LineType);
-		}
-		vec3(out, animVector) {
-			const res = this.findKeyframes(animVector);
-			if (!res) return null;
-			return interpVec3(out, res.frame, res.left, res.right, animVector.LineType);
-		}
-		quat(out, animVector) {
-			const res = this.findKeyframes(animVector);
-			if (!res) return null;
-			return interpQuat(out, res.frame, res.left, res.right, animVector.LineType);
-		}
-		animVectorVal(vector, defaultVal) {
-			let res;
-			if (typeof vector === "number") res = vector;
-			else {
-				res = this.num(vector);
-				if (res === null) res = defaultVal;
-			}
-			return res;
-		}
-		findKeyframes(animVector) {
-			if (!animVector) return null;
-			const { frame, from, to } = this.findLocalFrame(animVector);
-			return findKeyframes(animVector, frame, from, to);
-		}
-		findLocalFrame(animVector) {
-			if (typeof animVector.GlobalSeqId === "number") {
-				findLocalFrameRes.frame = this.rendererData.globalSequencesFrames[animVector.GlobalSeqId];
-				findLocalFrameRes.from = 0;
-				findLocalFrameRes.to = this.rendererData.model.GlobalSequences[animVector.GlobalSeqId];
-			} else {
-				findLocalFrameRes.frame = this.rendererData.frame;
-				findLocalFrameRes.from = this.rendererData.animationInfo.Interval[0];
-				findLocalFrameRes.to = this.rendererData.animationInfo.Interval[1];
-			}
-			return findLocalFrameRes;
-		}
-	};
-	//#endregion
-	//#region renderer/shaders/webgl/particles.vs.glsl?raw
-	var particles_vs_default = "attribute vec3 aVertexPosition;\nattribute vec2 aTextureCoord;\nattribute vec4 aColor;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec2 vTextureCoord;\nvarying vec4 vColor;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n    vColor = aColor;\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgl/particles.fs.glsl?raw
-	var particles_fs_default = "precision mediump float;\n\nvarying vec2 vTextureCoord;\nvarying vec4 vColor;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    vec2 coords = vec2(vTextureCoord.s, vTextureCoord.t);\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, coords);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(coords - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n    gl_FragColor *= vColor;\n\n    if (gl_FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/particles.wgsl?raw
-	var particles_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    replaceableType: u32,\n    discardAlphaLevel: f32,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformSampler: sampler;\n@group(1) @binding(2) var fsUniformTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) textureCoord: vec2f,\n    @location(2) color: vec4f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) textureCoord: vec2f,\n    @location(1) color: vec4f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n    out.color = in.color;\n    return out;\n}\n\nfn hypot(z: vec2f) -> f32 {\n    var t: f32 = 0;\n    var x: f32 = abs(z.x);\n    let y: f32 = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    if (z.x == 0.0 && z.y == 0.0) {\n        return 0.0;\n    }\n    return x * sqrt(1.0 + t * t);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    let texCoord: vec2f = in.textureCoord;\n    var color: vec4f = vec4f(0.0);\n\n    if (fsUniforms.replaceableType == 0) {\n        color = textureSample(fsUniformTexture, fsUniformSampler, texCoord);\n    } else if (fsUniforms.replaceableType == 1) {\n        color = vec4f(fsUniforms.replaceableColor, 1.0);\n    } else if (fsUniforms.replaceableType == 2) {\n        let dist: f32 = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        let truncateDist: f32 = clamp(1. - dist * 1.4, 0., 1.);\n        let alpha: f32 = sin(truncateDist);\n        color = vec4f(fsUniforms.replaceableColor * alpha, 1.0);\n    }\n\n    color *= in.color;\n\n    // hand-made alpha-test\n    if (color.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    return color;\n}\n";
-	//#endregion
-	//#region renderer/particles.ts
-	var rotateCenter = fromValues$2(0, 0, 0);
-	var firstColor = create$1();
-	var secondColor = create$1();
-	var color = create$1();
-	var tailPos = create$2();
-	var tailCross = create$2();
-	var DISCARD_ALPHA_KEY_LEVEL = .83;
-	var DISCARD_MODULATE_LEVEL = .01;
-	var ParticlesController = class {
-		constructor(interp, rendererData) {
-			this.shaderProgramLocations = {
-				vertexPositionAttribute: null,
-				textureCoordAttribute: null,
-				colorAttribute: null,
-				pMatrixUniform: null,
-				mvMatrixUniform: null,
-				samplerUniform: null,
-				replaceableColorUniform: null,
-				replaceableTypeUniform: null,
-				discardAlphaLevelUniform: null
-			};
-			this.particleStorage = [];
-			this.interp = interp;
-			this.rendererData = rendererData;
-			this.emitters = [];
-			if (rendererData.model.ParticleEmitters2.length) {
-				this.particleBaseVectors = [
-					create$2(),
-					create$2(),
-					create$2(),
-					create$2()
-				];
-				for (let i = 0; i < rendererData.model.ParticleEmitters2.length; ++i) {
-					const particleEmitter = rendererData.model.ParticleEmitters2[i];
-					const emitter = {
-						index: i,
-						emission: 0,
-						squirtFrame: 0,
-						particles: [],
-						props: particleEmitter,
-						capacity: 0,
-						baseCapacity: 0,
-						type: particleEmitter.FrameFlags,
-						tailVertices: null,
-						tailVertexBuffer: null,
-						tailVertexGPUBuffer: null,
-						headVertices: null,
-						headVertexBuffer: null,
-						headVertexGPUBuffer: null,
-						tailTexCoords: null,
-						tailTexCoordBuffer: null,
-						tailTexCoordGPUBuffer: null,
-						headTexCoords: null,
-						headTexCoordBuffer: null,
-						headTexCoordGPUBuffer: null,
-						colors: null,
-						colorBuffer: null,
-						colorGPUBuffer: null,
-						indices: null,
-						indexBuffer: null,
-						indexGPUBuffer: null,
-						fsUniformsBuffer: null
-					};
-					emitter.baseCapacity = Math.ceil(ModelInterp.maxAnimVectorVal(emitter.props.EmissionRate) * emitter.props.LifeSpan);
-					this.emitters.push(emitter);
-				}
-			}
-		}
-		destroy() {
-			if (this.shaderProgram) {
-				if (this.vertexShader) {
-					this.gl.detachShader(this.shaderProgram, this.vertexShader);
-					this.gl.deleteShader(this.vertexShader);
-					this.vertexShader = null;
-				}
-				if (this.fragmentShader) {
-					this.gl.detachShader(this.shaderProgram, this.fragmentShader);
-					this.gl.deleteShader(this.fragmentShader);
-					this.fragmentShader = null;
-				}
-				this.gl.deleteProgram(this.shaderProgram);
-				this.shaderProgram = null;
-			}
-			this.particleStorage = [];
-			if (this.gpuVSUniformsBuffer) {
-				this.gpuVSUniformsBuffer.destroy();
-				this.gpuVSUniformsBuffer = null;
-			}
-			for (const emitter of this.emitters) {
-				if (emitter.colorGPUBuffer) emitter.colorGPUBuffer.destroy();
-				if (emitter.indexGPUBuffer) emitter.indexGPUBuffer.destroy();
-				if (emitter.headVertexGPUBuffer) emitter.headVertexGPUBuffer.destroy();
-				if (emitter.tailVertexGPUBuffer) emitter.tailVertexGPUBuffer.destroy();
-				if (emitter.headTexCoordGPUBuffer) emitter.headTexCoordGPUBuffer.destroy();
-				if (emitter.tailTexCoordGPUBuffer) emitter.tailTexCoordGPUBuffer.destroy();
-				if (emitter.fsUniformsBuffer) emitter.fsUniformsBuffer.destroy();
-			}
-			this.emitters = [];
-		}
-		initGL(glContext) {
-			this.gl = glContext;
-			this.initShaders();
-		}
-		initGPUDevice(device) {
-			this.device = device;
-			this.gpuShaderModule = device.createShaderModule({
-				label: "particles shader module",
-				code: particles_default
-			});
-			this.vsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "particles vs bind group layout",
-				entries: [{
-					binding: 0,
-					visibility: GPUShaderStage.VERTEX,
-					buffer: {
-						type: "uniform",
-						hasDynamicOffset: false,
-						minBindingSize: 128
-					}
-				}]
-			});
-			this.fsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "particles bind group layout2",
-				entries: [
-					{
-						binding: 0,
-						visibility: GPUShaderStage.FRAGMENT,
-						buffer: {
-							type: "uniform",
-							hasDynamicOffset: false,
-							minBindingSize: 32
-						}
-					},
-					{
-						binding: 1,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 2,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					}
-				]
-			});
-			this.gpuPipelineLayout = this.device.createPipelineLayout({
-				label: "particles pipeline layout",
-				bindGroupLayouts: [this.vsBindGroupLayout, this.fsBindGroupLayout]
-			});
-			const createPipeline = (name, blend, depth) => {
-				return device.createRenderPipeline({
-					label: `particles pipeline ${name}`,
-					layout: this.gpuPipelineLayout,
-					vertex: {
-						module: this.gpuShaderModule,
-						buffers: [
-							{
-								arrayStride: 12,
-								attributes: [{
-									shaderLocation: 0,
-									offset: 0,
-									format: "float32x3"
-								}]
-							},
-							{
-								arrayStride: 8,
-								attributes: [{
-									shaderLocation: 1,
-									offset: 0,
-									format: "float32x2"
-								}]
-							},
-							{
-								arrayStride: 16,
-								attributes: [{
-									shaderLocation: 2,
-									offset: 0,
-									format: "float32x4"
-								}]
-							}
-						]
-					},
-					fragment: {
-						module: this.gpuShaderModule,
-						targets: [{
-							format: navigator.gpu.getPreferredCanvasFormat(),
-							blend
-						}]
-					},
-					depthStencil: depth
-				});
-			};
-			this.gpuPipelines = [
-				createPipeline("blend", {
-					color: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one-minus-src-alpha"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "one",
-						dstFactor: "one-minus-src-alpha"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("additive", {
-					color: {
-						operation: "add",
-						srcFactor: "src",
-						dstFactor: "one"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "src",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("modulate", {
-					color: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "src"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("modulate2x", {
-					color: {
-						operation: "add",
-						srcFactor: "dst",
-						dstFactor: "src"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("alphaKey", {
-					color: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				})
-			];
-			this.gpuVSUniformsBuffer = this.device.createBuffer({
-				label: "particles vs uniforms",
-				size: 128,
-				usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-			});
-			this.gpuVSUniformsBindGroup = this.device.createBindGroup({
-				layout: this.vsBindGroupLayout,
-				entries: [{
-					binding: 0,
-					resource: { buffer: this.gpuVSUniformsBuffer }
-				}]
-			});
-		}
-		initShaders() {
-			const vertex = this.vertexShader = getShader(this.gl, particles_vs_default, this.gl.VERTEX_SHADER);
-			const fragment = this.fragmentShader = getShader(this.gl, particles_fs_default, this.gl.FRAGMENT_SHADER);
-			const shaderProgram = this.shaderProgram = this.gl.createProgram();
-			this.gl.attachShader(shaderProgram, vertex);
-			this.gl.attachShader(shaderProgram, fragment);
-			this.gl.linkProgram(shaderProgram);
-			if (!this.gl.getProgramParameter(shaderProgram, this.gl.LINK_STATUS)) alert("Could not initialise shaders");
-			this.gl.useProgram(shaderProgram);
-			this.shaderProgramLocations.vertexPositionAttribute = this.gl.getAttribLocation(shaderProgram, "aVertexPosition");
-			this.shaderProgramLocations.textureCoordAttribute = this.gl.getAttribLocation(shaderProgram, "aTextureCoord");
-			this.shaderProgramLocations.colorAttribute = this.gl.getAttribLocation(shaderProgram, "aColor");
-			this.shaderProgramLocations.pMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uPMatrix");
-			this.shaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
-			this.shaderProgramLocations.samplerUniform = this.gl.getUniformLocation(shaderProgram, "uSampler");
-			this.shaderProgramLocations.replaceableColorUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableColor");
-			this.shaderProgramLocations.replaceableTypeUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableType");
-			this.shaderProgramLocations.discardAlphaLevelUniform = this.gl.getUniformLocation(shaderProgram, "uDiscardAlphaLevel");
-		}
-		updateParticle(particle, delta) {
-			delta /= 1e3;
-			particle.lifeSpan -= delta;
-			if (particle.lifeSpan <= 0) return;
-			particle.speed[2] -= particle.gravity * delta;
-			particle.pos[0] += particle.speed[0] * delta;
-			particle.pos[1] += particle.speed[1] * delta;
-			particle.pos[2] += particle.speed[2] * delta;
-		}
-		resizeEmitterBuffers(emitter, size) {
-			if (size <= emitter.capacity) return;
-			size = Math.max(size, emitter.baseCapacity);
-			let tailVertices;
-			let headVertices;
-			let tailTexCoords;
-			let headTexCoords;
-			if (emitter.type & ParticleEmitter2FramesFlags.Tail) {
-				tailVertices = new Float32Array(size * 4 * 3);
-				tailTexCoords = new Float32Array(size * 4 * 2);
-			}
-			if (emitter.type & ParticleEmitter2FramesFlags.Head) {
-				headVertices = new Float32Array(size * 4 * 3);
-				headTexCoords = new Float32Array(size * 4 * 2);
-			}
-			const colors = new Float32Array(size * 4 * 4);
-			const indices = new Uint16Array(size * 6);
-			if (emitter.capacity) indices.set(emitter.indices);
-			for (let i = emitter.capacity; i < size; ++i) {
-				indices[i * 6] = i * 4;
-				indices[i * 6 + 1] = i * 4 + 1;
-				indices[i * 6 + 2] = i * 4 + 2;
-				indices[i * 6 + 3] = i * 4 + 2;
-				indices[i * 6 + 4] = i * 4 + 1;
-				indices[i * 6 + 5] = i * 4 + 3;
-			}
-			if (tailVertices) {
-				emitter.tailVertices = tailVertices;
-				emitter.tailTexCoords = tailTexCoords;
-			}
-			if (headVertices) {
-				emitter.headVertices = headVertices;
-				emitter.headTexCoords = headTexCoords;
-			}
-			emitter.colors = colors;
-			emitter.indices = indices;
-			emitter.capacity = size;
-			if (!emitter.indexBuffer) {
-				if (this.gl) {
-					if (emitter.type & ParticleEmitter2FramesFlags.Tail) {
-						emitter.tailVertexBuffer = this.gl.createBuffer();
-						emitter.tailTexCoordBuffer = this.gl.createBuffer();
-					}
-					if (emitter.type & ParticleEmitter2FramesFlags.Head) {
-						emitter.headVertexBuffer = this.gl.createBuffer();
-						emitter.headTexCoordBuffer = this.gl.createBuffer();
-					}
-					emitter.colorBuffer = this.gl.createBuffer();
-					emitter.indexBuffer = this.gl.createBuffer();
-				} else if (this.device) {
-					if (emitter.type & ParticleEmitter2FramesFlags.Tail) {
-						emitter.tailVertexGPUBuffer?.destroy();
-						emitter.tailVertexGPUBuffer = this.device.createBuffer({
-							label: `particles tail vertex buffer ${emitter.index}`,
-							size: tailVertices.byteLength,
-							usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-						});
-						emitter.tailTexCoordGPUBuffer?.destroy();
-						emitter.tailTexCoordGPUBuffer = this.device.createBuffer({
-							label: `particles tail texCoords buffer ${emitter.index}`,
-							size: tailTexCoords.byteLength,
-							usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-						});
-					}
-					if (emitter.type & ParticleEmitter2FramesFlags.Head) {
-						emitter.headVertexGPUBuffer?.destroy();
-						emitter.headVertexGPUBuffer = this.device.createBuffer({
-							label: `particles head vertex buffer ${emitter.index}`,
-							size: headVertices.byteLength,
-							usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-						});
-						emitter.headTexCoordGPUBuffer?.destroy();
-						emitter.headTexCoordGPUBuffer = this.device.createBuffer({
-							label: `particles head texCoords buffer ${emitter.index}`,
-							size: headTexCoords.byteLength,
-							usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-						});
-					}
-					emitter.colorGPUBuffer?.destroy();
-					emitter.colorGPUBuffer = this.device.createBuffer({
-						label: `particles color buffer ${emitter.index}`,
-						size: colors.byteLength,
-						usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-					});
-					emitter.indexGPUBuffer?.destroy();
-					emitter.indexGPUBuffer = this.device.createBuffer({
-						label: `particles index buffer ${emitter.index}`,
-						size: indices.byteLength,
-						usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST
-					});
-				}
-			}
-		}
-		update(delta) {
-			for (const emitter of this.emitters) this.updateEmitter(emitter, delta);
-		}
-		render(mvMatrix, pMatrix) {
-			this.gl.enable(this.gl.CULL_FACE);
-			this.gl.useProgram(this.shaderProgram);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.pMatrixUniform, false, pMatrix);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.mvMatrixUniform, false, mvMatrix);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.colorAttribute);
-			for (const emitter of this.emitters) {
-				if (!emitter.particles.length) continue;
-				this.setLayerProps(emitter);
-				this.setGeneralBuffers(emitter);
-				if (emitter.type & ParticleEmitter2FramesFlags.Tail) this.renderEmitterType(emitter, ParticleEmitter2FramesFlags.Tail);
-				if (emitter.type & ParticleEmitter2FramesFlags.Head) this.renderEmitterType(emitter, ParticleEmitter2FramesFlags.Head);
-			}
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.colorAttribute);
-		}
-		renderGPUEmitterType(pass, emitter, type) {
-			if (type === ParticleEmitter2FramesFlags.Tail) {
-				this.device.queue.writeBuffer(emitter.tailTexCoordGPUBuffer, 0, emitter.tailTexCoords);
-				pass.setVertexBuffer(1, emitter.tailTexCoordGPUBuffer);
-			} else {
-				this.device.queue.writeBuffer(emitter.headTexCoordGPUBuffer, 0, emitter.headTexCoords);
-				pass.setVertexBuffer(1, emitter.headTexCoordGPUBuffer);
-			}
-			if (type === ParticleEmitter2FramesFlags.Tail) {
-				this.device.queue.writeBuffer(emitter.tailVertexGPUBuffer, 0, emitter.tailVertices);
-				pass.setVertexBuffer(0, emitter.tailVertexGPUBuffer);
-			} else {
-				this.device.queue.writeBuffer(emitter.headVertexGPUBuffer, 0, emitter.headVertices);
-				pass.setVertexBuffer(0, emitter.headVertexGPUBuffer);
-			}
-			pass.drawIndexed(emitter.particles.length * 6);
-		}
-		renderGPU(pass, mvMatrix, pMatrix) {
-			const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-			const VSUniformsViews = {
-				mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-				pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-			};
-			VSUniformsViews.mvMatrix.set(mvMatrix);
-			VSUniformsViews.pMatrix.set(pMatrix);
-			this.device.queue.writeBuffer(this.gpuVSUniformsBuffer, 0, VSUniformsValues);
-			pass.setBindGroup(0, this.gpuVSUniformsBindGroup);
-			for (const emitter of this.emitters) {
-				if (!emitter.particles.length) continue;
-				const pipeline = this.gpuPipelines[emitter.props.FilterMode] || this.gpuPipelines[0];
-				pass.setPipeline(pipeline);
-				const textureID = emitter.props.TextureID;
-				const texture = this.rendererData.model.Textures[textureID];
-				const fsUniformsValues = /* @__PURE__ */ new ArrayBuffer(32);
-				const fsUniformsViews = {
-					replaceableColor: new Float32Array(fsUniformsValues, 0, 3),
-					replaceableType: new Uint32Array(fsUniformsValues, 12, 1),
-					discardAlphaLevel: new Float32Array(fsUniformsValues, 16, 1)
-				};
-				fsUniformsViews.replaceableColor.set(this.rendererData.teamColor);
-				fsUniformsViews.replaceableType.set([texture.ReplaceableId || 0]);
-				if (emitter.props.FilterMode === ParticleEmitter2FilterMode.AlphaKey) fsUniformsViews.discardAlphaLevel.set([DISCARD_ALPHA_KEY_LEVEL]);
-				else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate || emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate2x) fsUniformsViews.discardAlphaLevel.set([DISCARD_MODULATE_LEVEL]);
-				else fsUniformsViews.discardAlphaLevel.set([0]);
-				if (!emitter.fsUniformsBuffer) emitter.fsUniformsBuffer = this.device.createBuffer({
-					label: `particles fs uniforms ${emitter.index}`,
-					size: 32,
-					usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-				});
-				this.device.queue.writeBuffer(emitter.fsUniformsBuffer, 0, fsUniformsValues);
-				const fsUniformsBindGroup = this.device.createBindGroup({
-					label: `particles fs uniforms ${emitter.index}`,
-					layout: this.fsBindGroupLayout,
-					entries: [
-						{
-							binding: 0,
-							resource: { buffer: emitter.fsUniformsBuffer }
-						},
-						{
-							binding: 1,
-							resource: this.rendererData.gpuSamplers[textureID]
-						},
-						{
-							binding: 2,
-							resource: (this.rendererData.gpuTextures[texture.Image] || this.rendererData.gpuEmptyTexture).createView()
-						}
-					]
-				});
-				pass.setBindGroup(1, fsUniformsBindGroup);
-				this.device.queue.writeBuffer(emitter.colorGPUBuffer, 0, emitter.colors);
-				this.device.queue.writeBuffer(emitter.indexGPUBuffer, 0, emitter.indices);
-				pass.setVertexBuffer(2, emitter.colorGPUBuffer);
-				pass.setIndexBuffer(emitter.indexGPUBuffer, "uint16");
-				if (emitter.type & ParticleEmitter2FramesFlags.Tail) this.renderGPUEmitterType(pass, emitter, ParticleEmitter2FramesFlags.Tail);
-				if (emitter.type & ParticleEmitter2FramesFlags.Head) this.renderGPUEmitterType(pass, emitter, ParticleEmitter2FramesFlags.Head);
-			}
-		}
-		updateEmitter(emitter, delta) {
-			if (this.interp.animVectorVal(emitter.props.Visibility, 1) > 0) {
-				if (emitter.props.Squirt && typeof emitter.props.EmissionRate !== "number") {
-					const interp = this.interp.findKeyframes(emitter.props.EmissionRate);
-					if (interp && interp.left && interp.left.Frame !== emitter.squirtFrame) {
-						emitter.squirtFrame = interp.left.Frame;
-						if (interp.left.Vector[0] > 0) emitter.emission += interp.left.Vector[0] * 1e3;
-					}
-				} else {
-					const emissionRate = this.interp.animVectorVal(emitter.props.EmissionRate, 0);
-					emitter.emission += emissionRate * delta;
-				}
-				while (emitter.emission >= 1e3) {
-					emitter.emission -= 1e3;
-					emitter.particles.push(this.createParticle(emitter, this.rendererData.nodes[emitter.props.ObjectId].matrix));
-				}
-			}
-			if (emitter.particles.length) {
-				const updatedParticles = [];
-				for (const particle of emitter.particles) {
-					this.updateParticle(particle, delta);
-					if (particle.lifeSpan > 0) updatedParticles.push(particle);
-					else this.particleStorage.push(particle);
-				}
-				emitter.particles = updatedParticles;
-				if (emitter.type & ParticleEmitter2FramesFlags.Head) if (emitter.props.Flags & ParticleEmitter2Flags.XYQuad) {
-					set$2(this.particleBaseVectors[0], -1, 1, 0);
-					set$2(this.particleBaseVectors[1], -1, -1, 0);
-					set$2(this.particleBaseVectors[2], 1, 1, 0);
-					set$2(this.particleBaseVectors[3], 1, -1, 0);
-				} else {
-					set$2(this.particleBaseVectors[0], 0, -1, 1);
-					set$2(this.particleBaseVectors[1], 0, -1, -1);
-					set$2(this.particleBaseVectors[2], 0, 1, 1);
-					set$2(this.particleBaseVectors[3], 0, 1, -1);
-					for (let i = 0; i < 4; ++i) transformQuat(this.particleBaseVectors[i], this.particleBaseVectors[i], this.rendererData.cameraQuat);
-				}
-				this.resizeEmitterBuffers(emitter, emitter.particles.length);
-				for (let i = 0; i < emitter.particles.length; ++i) this.updateParticleBuffers(emitter.particles[i], i, emitter);
-			}
-		}
-		createParticle(emitter, emitterMatrix) {
-			let particle;
-			if (this.particleStorage.length) particle = this.particleStorage.pop();
-			else particle = {
-				emitter: null,
-				pos: create$2(),
-				angle: 0,
-				speed: create$2(),
-				gravity: null,
-				lifeSpan: null
-			};
-			const width = this.interp.animVectorVal(emitter.props.Width, 0);
-			const length = this.interp.animVectorVal(emitter.props.Length, 0);
-			let speedScale = this.interp.animVectorVal(emitter.props.Speed, 0);
-			const variation = this.interp.animVectorVal(emitter.props.Variation, 0);
-			const latitude = degToRad(this.interp.animVectorVal(emitter.props.Latitude, 0));
-			particle.emitter = emitter;
-			particle.pos[0] = emitter.props.PivotPoint[0] + rand(-width, width);
-			particle.pos[1] = emitter.props.PivotPoint[1] + rand(-length, length);
-			particle.pos[2] = emitter.props.PivotPoint[2];
-			transformMat4(particle.pos, particle.pos, emitterMatrix);
-			if (variation > 0) speedScale *= 1 + rand(-variation, variation);
-			set$2(particle.speed, 0, 0, speedScale);
-			particle.angle = rand(0, Math.PI * 2);
-			rotateY(particle.speed, particle.speed, rotateCenter, rand(0, latitude));
-			rotateZ(particle.speed, particle.speed, rotateCenter, particle.angle);
-			if (emitter.props.Flags & ParticleEmitter2Flags.LineEmitter) particle.speed[0] = 0;
-			transformMat4(particle.speed, particle.speed, emitterMatrix);
-			particle.speed[0] -= emitterMatrix[12];
-			particle.speed[1] -= emitterMatrix[13];
-			particle.speed[2] -= emitterMatrix[14];
-			particle.gravity = this.interp.animVectorVal(emitter.props.Gravity, 0);
-			particle.lifeSpan = emitter.props.LifeSpan;
-			return particle;
-		}
-		updateParticleBuffers(particle, index, emitter) {
-			const globalT = 1 - particle.lifeSpan / emitter.props.LifeSpan;
-			const firstHalf = globalT < emitter.props.Time;
-			let t;
-			if (firstHalf) t = globalT / emitter.props.Time;
-			else t = (globalT - emitter.props.Time) / (1 - emitter.props.Time);
-			this.updateParticleVertices(particle, index, emitter, firstHalf, t);
-			this.updateParticleTexCoords(index, emitter, firstHalf, t);
-			this.updateParticleColor(index, emitter, firstHalf, t);
-		}
-		updateParticleVertices(particle, index, emitter, firstHalf, t) {
-			let firstScale;
-			let secondScale;
-			let scale;
-			if (firstHalf) {
-				firstScale = emitter.props.ParticleScaling[0];
-				secondScale = emitter.props.ParticleScaling[1];
-			} else {
-				firstScale = emitter.props.ParticleScaling[1];
-				secondScale = emitter.props.ParticleScaling[2];
-			}
-			scale = lerp(firstScale, secondScale, t);
-			if (emitter.type & ParticleEmitter2FramesFlags.Head) for (let i = 0; i < 4; ++i) {
-				emitter.headVertices[index * 12 + i * 3] = this.particleBaseVectors[i][0] * scale;
-				emitter.headVertices[index * 12 + i * 3 + 1] = this.particleBaseVectors[i][1] * scale;
-				emitter.headVertices[index * 12 + i * 3 + 2] = this.particleBaseVectors[i][2] * scale;
-				if (emitter.props.Flags & ParticleEmitter2Flags.XYQuad) {
-					const x = emitter.headVertices[index * 12 + i * 3];
-					const y = emitter.headVertices[index * 12 + i * 3 + 1];
-					emitter.headVertices[index * 12 + i * 3] = x * Math.cos(particle.angle) - y * Math.sin(particle.angle);
-					emitter.headVertices[index * 12 + i * 3 + 1] = x * Math.sin(particle.angle) + y * Math.cos(particle.angle);
-				}
-			}
-			if (emitter.type & ParticleEmitter2FramesFlags.Tail) {
-				tailPos[0] = -particle.speed[0] * emitter.props.TailLength;
-				tailPos[1] = -particle.speed[1] * emitter.props.TailLength;
-				tailPos[2] = -particle.speed[2] * emitter.props.TailLength;
-				cross(tailCross, particle.speed, this.rendererData.cameraPos);
-				normalize$2(tailCross, tailCross);
-				scale$2(tailCross, tailCross, scale);
-				emitter.tailVertices[index * 12] = tailCross[0];
-				emitter.tailVertices[index * 12 + 1] = tailCross[1];
-				emitter.tailVertices[index * 12 + 2] = tailCross[2];
-				emitter.tailVertices[index * 12 + 3] = -tailCross[0];
-				emitter.tailVertices[index * 12 + 3 + 1] = -tailCross[1];
-				emitter.tailVertices[index * 12 + 3 + 2] = -tailCross[2];
-				emitter.tailVertices[index * 12 + 6] = tailCross[0] + tailPos[0];
-				emitter.tailVertices[index * 12 + 6 + 1] = tailCross[1] + tailPos[1];
-				emitter.tailVertices[index * 12 + 6 + 2] = tailCross[2] + tailPos[2];
-				emitter.tailVertices[index * 12 + 9] = -tailCross[0] + tailPos[0];
-				emitter.tailVertices[index * 12 + 9 + 1] = -tailCross[1] + tailPos[1];
-				emitter.tailVertices[index * 12 + 9 + 2] = -tailCross[2] + tailPos[2];
-			}
-			for (let i = 0; i < 4; ++i) {
-				if (emitter.headVertices) {
-					emitter.headVertices[index * 12 + i * 3] += particle.pos[0];
-					emitter.headVertices[index * 12 + i * 3 + 1] += particle.pos[1];
-					emitter.headVertices[index * 12 + i * 3 + 2] += particle.pos[2];
-				}
-				if (emitter.tailVertices) {
-					emitter.tailVertices[index * 12 + i * 3] += particle.pos[0];
-					emitter.tailVertices[index * 12 + i * 3 + 1] += particle.pos[1];
-					emitter.tailVertices[index * 12 + i * 3 + 2] += particle.pos[2];
-				}
-			}
-		}
-		updateParticleTexCoords(index, emitter, firstHalf, t) {
-			if (emitter.type & ParticleEmitter2FramesFlags.Head) this.updateParticleTexCoordsByType(index, emitter, firstHalf, t, ParticleEmitter2FramesFlags.Head);
-			if (emitter.type & ParticleEmitter2FramesFlags.Tail) this.updateParticleTexCoordsByType(index, emitter, firstHalf, t, ParticleEmitter2FramesFlags.Tail);
-		}
-		updateParticleTexCoordsByType(index, emitter, firstHalf, t, type) {
-			let uvAnim;
-			let texCoords;
-			if (type === ParticleEmitter2FramesFlags.Tail) {
-				uvAnim = firstHalf ? emitter.props.TailUVAnim : emitter.props.TailDecayUVAnim;
-				texCoords = emitter.tailTexCoords;
-			} else {
-				uvAnim = firstHalf ? emitter.props.LifeSpanUVAnim : emitter.props.DecayUVAnim;
-				texCoords = emitter.headTexCoords;
-			}
-			const firstFrame = uvAnim[0];
-			const secondFrame = uvAnim[1];
-			const frame = Math.round(lerp(firstFrame, secondFrame, t));
-			const texCoordX = frame % emitter.props.Columns;
-			const texCoordY = Math.floor(frame / emitter.props.Rows);
-			const cellWidth = 1 / emitter.props.Columns;
-			const cellHeight = 1 / emitter.props.Rows;
-			texCoords[index * 8] = texCoordX * cellWidth;
-			texCoords[index * 8 + 1] = texCoordY * cellHeight;
-			texCoords[index * 8 + 2] = texCoordX * cellWidth;
-			texCoords[index * 8 + 3] = (1 + texCoordY) * cellHeight;
-			texCoords[index * 8 + 4] = (1 + texCoordX) * cellWidth;
-			texCoords[index * 8 + 5] = texCoordY * cellHeight;
-			texCoords[index * 8 + 6] = (1 + texCoordX) * cellWidth;
-			texCoords[index * 8 + 7] = (1 + texCoordY) * cellHeight;
-		}
-		updateParticleColor(index, emitter, firstHalf, t) {
-			if (firstHalf) {
-				firstColor[0] = emitter.props.SegmentColor[0][0];
-				firstColor[1] = emitter.props.SegmentColor[0][1];
-				firstColor[2] = emitter.props.SegmentColor[0][2];
-				firstColor[3] = emitter.props.Alpha[0] / 255;
-				secondColor[0] = emitter.props.SegmentColor[1][0];
-				secondColor[1] = emitter.props.SegmentColor[1][1];
-				secondColor[2] = emitter.props.SegmentColor[1][2];
-				secondColor[3] = emitter.props.Alpha[1] / 255;
-			} else {
-				firstColor[0] = emitter.props.SegmentColor[1][0];
-				firstColor[1] = emitter.props.SegmentColor[1][1];
-				firstColor[2] = emitter.props.SegmentColor[1][2];
-				firstColor[3] = emitter.props.Alpha[1] / 255;
-				secondColor[0] = emitter.props.SegmentColor[2][0];
-				secondColor[1] = emitter.props.SegmentColor[2][1];
-				secondColor[2] = emitter.props.SegmentColor[2][2];
-				secondColor[3] = emitter.props.Alpha[2] / 255;
-			}
-			lerp$2(color, firstColor, secondColor, t);
-			for (let i = 0; i < 4; ++i) {
-				emitter.colors[index * 16 + i * 4] = color[0];
-				emitter.colors[index * 16 + i * 4 + 1] = color[1];
-				emitter.colors[index * 16 + i * 4 + 2] = color[2];
-				emitter.colors[index * 16 + i * 4 + 3] = color[3];
-			}
-		}
-		setLayerProps(emitter) {
-			if (emitter.props.FilterMode === ParticleEmitter2FilterMode.AlphaKey) this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, DISCARD_ALPHA_KEY_LEVEL);
-			else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate || emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate2x) this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, DISCARD_MODULATE_LEVEL);
-			else this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, 0);
-			if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Blend) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(false);
-			} else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Additive) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.AlphaKey) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.ZERO, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (emitter.props.FilterMode === ParticleEmitter2FilterMode.Modulate2x) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.DST_COLOR, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			}
-			const texture = this.rendererData.model.Textures[emitter.props.TextureID];
-			if (texture.Image) {
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[texture.Image]);
-				this.gl.uniform1i(this.shaderProgramLocations.samplerUniform, 0);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, 0);
-			} else if (texture.ReplaceableId === 1 || texture.ReplaceableId === 2) {
-				this.gl.uniform3fv(this.shaderProgramLocations.replaceableColorUniform, this.rendererData.teamColor);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, texture.ReplaceableId);
-			}
-		}
-		setGeneralBuffers(emitter) {
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.colorBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.colors, this.gl.DYNAMIC_DRAW);
-			this.gl.vertexAttribPointer(this.shaderProgramLocations.colorAttribute, 4, this.gl.FLOAT, false, 0, 0);
-			this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, emitter.indexBuffer);
-			this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, emitter.indices, this.gl.DYNAMIC_DRAW);
-		}
-		renderEmitterType(emitter, type) {
-			if (type === ParticleEmitter2FramesFlags.Tail) {
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.tailTexCoordBuffer);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.tailTexCoords, this.gl.DYNAMIC_DRAW);
-			} else {
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.headTexCoordBuffer);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.headTexCoords, this.gl.DYNAMIC_DRAW);
-			}
-			this.gl.vertexAttribPointer(this.shaderProgramLocations.textureCoordAttribute, 2, this.gl.FLOAT, false, 0, 0);
-			if (type === ParticleEmitter2FramesFlags.Tail) {
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.tailVertexBuffer);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.tailVertices, this.gl.DYNAMIC_DRAW);
-			} else {
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.headVertexBuffer);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.headVertices, this.gl.DYNAMIC_DRAW);
-			}
-			this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
-			this.gl.drawElements(this.gl.TRIANGLES, emitter.particles.length * 6, this.gl.UNSIGNED_SHORT, 0);
-		}
-	};
-	//#endregion
-	//#region renderer/shaders/webgl/ribbon.vs.glsl?raw
-	var ribbon_vs_default = "attribute vec3 aVertexPosition;\nattribute vec2 aTextureCoord;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec2 vTextureCoord;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgl/ribbon.fs.glsl?raw
-	var ribbon_fs_default = "precision mediump float;\n\nvarying vec2 vTextureCoord;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\nuniform vec4 uColor;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    vec2 coords = vec2(vTextureCoord.s, vTextureCoord.t);\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, coords);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(coords - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n    gl_FragColor *= uColor;\n\n    if (gl_FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/ribbons.wgsl?raw
-	var ribbons_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    replaceableType: u32,\n    discardAlphaLevel: f32,\n    color: vec4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformSampler: sampler;\n@group(1) @binding(2) var fsUniformTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) textureCoord: vec2f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) textureCoord: vec2f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n    return out;\n}\n\nfn hypot(z: vec2f) -> f32 {\n    var t: f32 = 0;\n    var x: f32 = abs(z.x);\n    let y: f32 = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    if (z.x == 0.0 && z.y == 0.0) {\n        return 0.0;\n    }\n    return x * sqrt(1.0 + t * t);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    let texCoord: vec2f = in.textureCoord;\n    var color: vec4f = vec4f(0.0);\n\n    if (fsUniforms.replaceableType == 0) {\n        color = textureSample(fsUniformTexture, fsUniformSampler, texCoord);\n    } else if (fsUniforms.replaceableType == 1) {\n        color = vec4f(fsUniforms.replaceableColor, 1.0);\n    } else if (fsUniforms.replaceableType == 2) {\n        let dist: f32 = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        let truncateDist: f32 = clamp(1. - dist * 1.4, 0., 1.);\n        let alpha: f32 = sin(truncateDist);\n        color = vec4f(fsUniforms.replaceableColor * alpha, 1.0);\n    }\n\n    color *= fsUniforms.color;\n\n    // hand-made alpha-test\n    if (color.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    return color;\n}\n";
-	//#endregion
-	//#region renderer/ribbons.ts
-	var RibbonsController = class {
-		constructor(interp, rendererData) {
-			this.shaderProgramLocations = {
-				vertexPositionAttribute: null,
-				textureCoordAttribute: null,
-				pMatrixUniform: null,
-				mvMatrixUniform: null,
-				samplerUniform: null,
-				replaceableColorUniform: null,
-				replaceableTypeUniform: null,
-				discardAlphaLevelUniform: null,
-				colorUniform: null
-			};
-			this.interp = interp;
-			this.rendererData = rendererData;
-			this.emitters = [];
-			if (rendererData.model.RibbonEmitters.length) for (let i = 0; i < rendererData.model.RibbonEmitters.length; ++i) {
-				const ribbonEmitter = rendererData.model.RibbonEmitters[i];
-				const emitter = {
-					index: i,
-					emission: 0,
-					props: ribbonEmitter,
-					capacity: 0,
-					baseCapacity: 0,
-					creationTimes: [],
-					vertices: null,
-					vertexBuffer: null,
-					vertexGPUBuffer: null,
-					texCoords: null,
-					texCoordBuffer: null,
-					texCoordGPUBuffer: null,
-					fsUnifrmsPerLayer: []
-				};
-				emitter.baseCapacity = Math.ceil(ModelInterp.maxAnimVectorVal(emitter.props.EmissionRate) * emitter.props.LifeSpan) + 1;
-				this.emitters.push(emitter);
-			}
-		}
-		destroy() {
-			if (this.shaderProgram) {
-				if (this.vertexShader) {
-					this.gl.detachShader(this.shaderProgram, this.vertexShader);
-					this.gl.deleteShader(this.vertexShader);
-					this.vertexShader = null;
-				}
-				if (this.fragmentShader) {
-					this.gl.detachShader(this.shaderProgram, this.fragmentShader);
-					this.gl.deleteShader(this.fragmentShader);
-					this.fragmentShader = null;
-				}
-				this.gl.deleteProgram(this.shaderProgram);
-				this.shaderProgram = null;
-			}
-			if (this.gpuVSUniformsBuffer) {
-				this.gpuVSUniformsBuffer.destroy();
-				this.gpuVSUniformsBuffer = null;
-			}
-			for (const emitter of this.emitters) for (const buffer of emitter.fsUnifrmsPerLayer) buffer.destroy();
-			this.emitters = [];
-		}
-		initGL(glContext) {
-			this.gl = glContext;
-			this.initShaders();
-		}
-		initGPUDevice(device) {
-			this.device = device;
-			this.gpuShaderModule = device.createShaderModule({
-				label: "ribbons shader module",
-				code: ribbons_default
-			});
-			this.vsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "ribbons vs bind group layout",
-				entries: [{
-					binding: 0,
-					visibility: GPUShaderStage.VERTEX,
-					buffer: {
-						type: "uniform",
-						hasDynamicOffset: false,
-						minBindingSize: 128
-					}
-				}]
-			});
-			this.fsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "ribbons bind group layout2",
-				entries: [
-					{
-						binding: 0,
-						visibility: GPUShaderStage.FRAGMENT,
-						buffer: {
-							type: "uniform",
-							hasDynamicOffset: false,
-							minBindingSize: 48
-						}
-					},
-					{
-						binding: 1,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 2,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					}
-				]
-			});
-			this.gpuPipelineLayout = this.device.createPipelineLayout({
-				label: "ribbons pipeline layout",
-				bindGroupLayouts: [this.vsBindGroupLayout, this.fsBindGroupLayout]
-			});
-			const createPipeline = (name, blend, depth) => {
-				return device.createRenderPipeline({
-					label: `ribbons pipeline ${name}`,
-					layout: this.gpuPipelineLayout,
-					vertex: {
-						module: this.gpuShaderModule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}, {
-							arrayStride: 8,
-							attributes: [{
-								shaderLocation: 1,
-								offset: 0,
-								format: "float32x2"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.gpuShaderModule,
-						targets: [{
-							format: navigator.gpu.getPreferredCanvasFormat(),
-							blend
-						}]
-					},
-					depthStencil: depth,
-					primitive: { topology: "triangle-strip" }
-				});
-			};
-			this.gpuPipelines = [
-				createPipeline("none", {
-					color: {
-						operation: "add",
-						srcFactor: "one",
-						dstFactor: "zero"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "one",
-						dstFactor: "zero"
-					}
-				}, {
-					depthWriteEnabled: true,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("transparent", {
-					color: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one-minus-src-alpha"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "one",
-						dstFactor: "one-minus-src-alpha"
-					}
-				}, {
-					depthWriteEnabled: true,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("blend", {
-					color: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one-minus-src-alpha"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "one",
-						dstFactor: "one-minus-src-alpha"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("additive", {
-					color: {
-						operation: "add",
-						srcFactor: "src",
-						dstFactor: "one"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "src",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("addAlpha", {
-					color: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "src-alpha",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("modulate", {
-					color: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "src"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				}),
-				createPipeline("modulate2x", {
-					color: {
-						operation: "add",
-						srcFactor: "dst",
-						dstFactor: "src"
-					},
-					alpha: {
-						operation: "add",
-						srcFactor: "zero",
-						dstFactor: "one"
-					}
-				}, {
-					depthWriteEnabled: false,
-					depthCompare: "less-equal",
-					format: "depth24plus"
-				})
-			];
-			this.gpuVSUniformsBuffer = this.device.createBuffer({
-				label: "ribbons vs uniforms",
-				size: 128,
-				usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-			});
-			this.gpuVSUniformsBindGroup = this.device.createBindGroup({
-				layout: this.vsBindGroupLayout,
-				entries: [{
-					binding: 0,
-					resource: { buffer: this.gpuVSUniformsBuffer }
-				}]
-			});
-		}
-		update(delta) {
-			for (const emitter of this.emitters) this.updateEmitter(emitter, delta);
-		}
-		render(mvMatrix, pMatrix) {
-			this.gl.useProgram(this.shaderProgram);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.pMatrixUniform, false, pMatrix);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.mvMatrixUniform, false, mvMatrix);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-			for (const emitter of this.emitters) {
-				if (emitter.creationTimes.length < 2) continue;
-				this.gl.uniform4f(this.shaderProgramLocations.colorUniform, emitter.props.Color[0], emitter.props.Color[1], emitter.props.Color[2], this.interp.animVectorVal(emitter.props.Alpha, 1));
-				this.setGeneralBuffers(emitter);
-				const materialID = emitter.props.MaterialID;
-				const material = this.rendererData.model.Materials[materialID];
-				for (let j = 0; j < material.Layers.length; ++j) {
-					this.setLayerProps(material.Layers[j], this.rendererData.materialLayerTextureID[materialID][j]);
-					this.renderEmitter(emitter);
-				}
-			}
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-		}
-		renderGPU(pass, mvMatrix, pMatrix) {
-			const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-			const VSUniformsViews = {
-				mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-				pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-			};
-			VSUniformsViews.mvMatrix.set(mvMatrix);
-			VSUniformsViews.pMatrix.set(pMatrix);
-			this.device.queue.writeBuffer(this.gpuVSUniformsBuffer, 0, VSUniformsValues);
-			for (const emitter of this.emitters) {
-				if (emitter.creationTimes.length < 2) continue;
-				this.device.queue.writeBuffer(emitter.vertexGPUBuffer, 0, emitter.vertices);
-				this.device.queue.writeBuffer(emitter.texCoordGPUBuffer, 0, emitter.texCoords);
-				pass.setVertexBuffer(0, emitter.vertexGPUBuffer);
-				pass.setVertexBuffer(1, emitter.texCoordGPUBuffer);
-				pass.setBindGroup(0, this.gpuVSUniformsBindGroup);
-				const materialID = emitter.props.MaterialID;
-				const material = this.rendererData.model.Materials[materialID];
-				for (let j = 0; j < material.Layers.length; ++j) {
-					const textureID = this.rendererData.materialLayerTextureID[materialID][j];
-					const texture = this.rendererData.model.Textures[textureID];
-					const layer = material.Layers[j];
-					const pipeline = this.gpuPipelines[layer.FilterMode] || this.gpuPipelines[0];
-					pass.setPipeline(pipeline);
-					const fsUniformsValues = /* @__PURE__ */ new ArrayBuffer(48);
-					const fsUniformsViews = {
-						replaceableColor: new Float32Array(fsUniformsValues, 0, 3),
-						replaceableType: new Uint32Array(fsUniformsValues, 12, 1),
-						discardAlphaLevel: new Float32Array(fsUniformsValues, 16, 1),
-						color: new Float32Array(fsUniformsValues, 32, 4)
-					};
-					fsUniformsViews.replaceableColor.set(this.rendererData.teamColor);
-					fsUniformsViews.replaceableType.set([texture.ReplaceableId || 0]);
-					fsUniformsViews.discardAlphaLevel.set([layer.FilterMode === FilterMode.Transparent ? .75 : 0]);
-					fsUniformsViews.color.set([
-						emitter.props.Color[0],
-						emitter.props.Color[1],
-						emitter.props.Color[2],
-						this.interp.animVectorVal(emitter.props.Alpha, 1)
-					]);
-					if (!emitter.fsUnifrmsPerLayer[j]) emitter.fsUnifrmsPerLayer[j] = this.device.createBuffer({
-						label: `ribbons fs uniforms ${emitter.index} layer ${j}`,
-						size: 48,
-						usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-					});
-					const fsUniformsBuffer = emitter.fsUnifrmsPerLayer[j];
-					this.device.queue.writeBuffer(fsUniformsBuffer, 0, fsUniformsValues);
-					const fsUniformsBindGroup = this.device.createBindGroup({
-						label: `ribbons fs uniforms ${emitter.index}`,
-						layout: this.fsBindGroupLayout,
-						entries: [
-							{
-								binding: 0,
-								resource: { buffer: fsUniformsBuffer }
-							},
-							{
-								binding: 1,
-								resource: this.rendererData.gpuSamplers[textureID]
-							},
-							{
-								binding: 2,
-								resource: (this.rendererData.gpuTextures[texture.Image] || this.rendererData.gpuEmptyTexture).createView()
-							}
-						]
-					});
-					pass.setBindGroup(1, fsUniformsBindGroup);
-					pass.draw(emitter.creationTimes.length * 2);
-				}
-			}
-		}
-		initShaders() {
-			const vertex = this.vertexShader = getShader(this.gl, ribbon_vs_default, this.gl.VERTEX_SHADER);
-			const fragment = this.fragmentShader = getShader(this.gl, ribbon_fs_default, this.gl.FRAGMENT_SHADER);
-			const shaderProgram = this.shaderProgram = this.gl.createProgram();
-			this.gl.attachShader(shaderProgram, vertex);
-			this.gl.attachShader(shaderProgram, fragment);
-			this.gl.linkProgram(shaderProgram);
-			if (!this.gl.getProgramParameter(shaderProgram, this.gl.LINK_STATUS)) alert("Could not initialise shaders");
-			this.gl.useProgram(shaderProgram);
-			this.shaderProgramLocations.vertexPositionAttribute = this.gl.getAttribLocation(shaderProgram, "aVertexPosition");
-			this.shaderProgramLocations.textureCoordAttribute = this.gl.getAttribLocation(shaderProgram, "aTextureCoord");
-			this.shaderProgramLocations.pMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uPMatrix");
-			this.shaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
-			this.shaderProgramLocations.samplerUniform = this.gl.getUniformLocation(shaderProgram, "uSampler");
-			this.shaderProgramLocations.replaceableColorUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableColor");
-			this.shaderProgramLocations.replaceableTypeUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableType");
-			this.shaderProgramLocations.discardAlphaLevelUniform = this.gl.getUniformLocation(shaderProgram, "uDiscardAlphaLevel");
-			this.shaderProgramLocations.colorUniform = this.gl.getUniformLocation(shaderProgram, "uColor");
-		}
-		resizeEmitterBuffers(emitter, size) {
-			if (size <= emitter.capacity) return;
-			size = Math.min(size, emitter.baseCapacity);
-			const vertices = new Float32Array(size * 2 * 3);
-			const texCoords = new Float32Array(size * 2 * 2);
-			if (emitter.vertices) vertices.set(emitter.vertices);
-			emitter.vertices = vertices;
-			emitter.texCoords = texCoords;
-			emitter.capacity = size;
-			if (this.gl) {
-				if (!emitter.vertexBuffer) {
-					emitter.vertexBuffer = this.gl.createBuffer();
-					emitter.texCoordBuffer = this.gl.createBuffer();
-				}
-			} else if (this.device) {
-				emitter.vertexGPUBuffer?.destroy();
-				emitter.texCoordGPUBuffer?.destroy();
-				emitter.vertexGPUBuffer = this.device.createBuffer({
-					label: `ribbon vertex buffer ${emitter.index}`,
-					size: vertices.byteLength,
-					usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-				});
-				emitter.texCoordGPUBuffer = this.device.createBuffer({
-					label: `ribbon texCoord buffer ${emitter.index}`,
-					size: texCoords.byteLength,
-					usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-				});
-			}
-		}
-		updateEmitter(emitter, delta) {
-			const now = Date.now();
-			if (this.interp.animVectorVal(emitter.props.Visibility, 0) > 0) {
-				const emissionRate = emitter.props.EmissionRate;
-				emitter.emission += emissionRate * delta;
-				if (emitter.emission >= 1e3) {
-					emitter.emission = emitter.emission % 1e3;
-					if (emitter.creationTimes.length + 1 > emitter.capacity) this.resizeEmitterBuffers(emitter, emitter.creationTimes.length + 1);
-					this.appendVertices(emitter);
-					emitter.creationTimes.push(now);
-				}
-			}
-			if (emitter.creationTimes.length) while (emitter.creationTimes[0] + emitter.props.LifeSpan * 1e3 < now) {
-				emitter.creationTimes.shift();
-				for (let i = 0; i + 6 + 5 < emitter.vertices.length; i += 6) {
-					emitter.vertices[i] = emitter.vertices[i + 6];
-					emitter.vertices[i + 1] = emitter.vertices[i + 7];
-					emitter.vertices[i + 2] = emitter.vertices[i + 8];
-					emitter.vertices[i + 3] = emitter.vertices[i + 9];
-					emitter.vertices[i + 4] = emitter.vertices[i + 10];
-					emitter.vertices[i + 5] = emitter.vertices[i + 11];
-				}
-			}
-			if (emitter.creationTimes.length) this.updateEmitterTexCoords(emitter, now);
-		}
-		appendVertices(emitter) {
-			const first = clone$2(emitter.props.PivotPoint);
-			const second = clone$2(emitter.props.PivotPoint);
-			first[1] -= this.interp.animVectorVal(emitter.props.HeightBelow, 0);
-			second[1] += this.interp.animVectorVal(emitter.props.HeightAbove, 0);
-			const emitterMatrix = this.rendererData.nodes[emitter.props.ObjectId].matrix;
-			transformMat4(first, first, emitterMatrix);
-			transformMat4(second, second, emitterMatrix);
-			const currentSize = emitter.creationTimes.length;
-			emitter.vertices[currentSize * 6] = first[0];
-			emitter.vertices[currentSize * 6 + 1] = first[1];
-			emitter.vertices[currentSize * 6 + 2] = first[2];
-			emitter.vertices[currentSize * 6 + 3] = second[0];
-			emitter.vertices[currentSize * 6 + 4] = second[1];
-			emitter.vertices[currentSize * 6 + 5] = second[2];
-		}
-		updateEmitterTexCoords(emitter, now) {
-			for (let i = 0; i < emitter.creationTimes.length; ++i) {
-				let relativePos = (now - emitter.creationTimes[i]) / (emitter.props.LifeSpan * 1e3);
-				const textureSlot = this.interp.animVectorVal(emitter.props.TextureSlot, 0);
-				const texCoordX = textureSlot % emitter.props.Columns;
-				const texCoordY = Math.floor(textureSlot / emitter.props.Rows);
-				const cellWidth = 1 / emitter.props.Columns;
-				const cellHeight = 1 / emitter.props.Rows;
-				relativePos = texCoordX * cellWidth + relativePos * cellWidth;
-				emitter.texCoords[i * 2 * 2] = relativePos;
-				emitter.texCoords[i * 2 * 2 + 1] = texCoordY * cellHeight;
-				emitter.texCoords[i * 2 * 2 + 2] = relativePos;
-				emitter.texCoords[i * 2 * 2 + 3] = (1 + texCoordY) * cellHeight;
-			}
-		}
-		setLayerProps(layer, textureID) {
-			const texture = this.rendererData.model.Textures[textureID];
-			if (layer.Shading & LayerShading.TwoSided) this.gl.disable(this.gl.CULL_FACE);
-			else this.gl.enable(this.gl.CULL_FACE);
-			if (layer.FilterMode === FilterMode.Transparent) this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, .75);
-			else this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, 0);
-			if (layer.FilterMode === FilterMode.None) {
-				this.gl.disable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.depthMask(true);
-			} else if (layer.FilterMode === FilterMode.Transparent) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(true);
-			} else if (layer.FilterMode === FilterMode.Blend) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Additive) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.AddAlpha) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Modulate) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.ZERO, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Modulate2x) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.DST_COLOR, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			}
-			if (texture.Image) {
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[texture.Image]);
-				this.gl.uniform1i(this.shaderProgramLocations.samplerUniform, 0);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, 0);
-			} else if (texture.ReplaceableId === 1 || texture.ReplaceableId === 2) {
-				this.gl.uniform3fv(this.shaderProgramLocations.replaceableColorUniform, this.rendererData.teamColor);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, texture.ReplaceableId);
-			}
-			if (layer.Shading & LayerShading.NoDepthTest) this.gl.disable(this.gl.DEPTH_TEST);
-			if (layer.Shading & LayerShading.NoDepthSet) this.gl.depthMask(false);
-		}
-		setGeneralBuffers(emitter) {
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.texCoordBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.texCoords, this.gl.DYNAMIC_DRAW);
-			this.gl.vertexAttribPointer(this.shaderProgramLocations.textureCoordAttribute, 2, this.gl.FLOAT, false, 0, 0);
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, emitter.vertexBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, emitter.vertices, this.gl.DYNAMIC_DRAW);
-			this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
-		}
-		renderEmitter(emitter) {
-			this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, emitter.creationTimes.length * 2);
-		}
-	};
-	//#endregion
-	//#region renderer/shaders/webgl/sdHardwareSkinning.vs.glsl?raw
-	var sdHardwareSkinning_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aNormal;\nattribute vec2 aTextureCoord;\nattribute vec4 aGroup;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\nuniform mat4 uNodesMatrices[${MAX_NODES}];\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    int count = 1;\n    vec4 sum = uNodesMatrices[int(aGroup[0])] * position;\n\n    if (aGroup[1] < ${MAX_NODES}.) {\n        sum += uNodesMatrices[int(aGroup[1])] * position;\n        count += 1;\n    }\n    if (aGroup[2] < ${MAX_NODES}.) {\n        sum += uNodesMatrices[int(aGroup[2])] * position;\n        count += 1;\n    }\n    if (aGroup[3] < ${MAX_NODES}.) {\n        sum += uNodesMatrices[int(aGroup[3])] * position;\n        count += 1;\n    }\n    sum.xyz /= float(count);\n    sum.w = 1.;\n    position = sum;\n\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n    vNormal = aNormal;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/sdSoftwareSkinning.vs.glsl?raw
-	var sdSoftwareSkinning_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aNormal;\nattribute vec2 aTextureCoord;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n    vNormal = aNormal;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/sd.fs.glsl?raw
-	var sd_fs_default = "precision mediump float;\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\nuniform float uLayerOpacity;\nuniform mat3 uTVertexAnim;\nuniform float uWireframe;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    if (uWireframe > 0.) {\n        gl_FragColor = vec4(1.);\n        return;\n    }\n\n    vec2 texCoord = (uTVertexAnim * vec3(vTextureCoord.s, vTextureCoord.t, 1.)).st;\n\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, texCoord);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n\n    // Test the cutout before scaling opacity, so the visible parts can fade.\n    if (gl_FragColor.a < uDiscardAlphaLevel || uLayerOpacity <= 0.) {\n        discard;\n    }\n    gl_FragColor.a *= uLayerOpacity;\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgl/hdHardwareSkinningOld.vs.glsl?raw
-	var hdHardwareSkinningOld_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aNormal;\nattribute vec2 aTextureCoord;\nattribute vec4 aSkin;\nattribute vec4 aBoneWeight;\nattribute vec4 aTangent;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\nuniform mat4 uNodesMatrices[${MAX_NODES}];\n\nvarying vec3 vNormal;\nvarying vec3 vTangent;\nvarying vec3 vBinormal;\nvarying vec2 vTextureCoord;\nvarying mat3 vTBN;\nvarying vec3 vFragPos;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    mat4 sum;\n\n    // sum += uNodesMatrices[int(aSkin[0])] * 1.;\n    sum += uNodesMatrices[int(aSkin[0])] * aBoneWeight[0];\n    sum += uNodesMatrices[int(aSkin[1])] * aBoneWeight[1];\n    sum += uNodesMatrices[int(aSkin[2])] * aBoneWeight[2];\n    sum += uNodesMatrices[int(aSkin[3])] * aBoneWeight[3];\n\n    mat3 rotation = mat3(sum);\n\n    position = sum * position;\n    position.w = 1.;\n\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n\n    vec3 normal = aNormal;\n    vec3 tangent = aTangent.xyz;\n\n    // https://learnopengl.com/Advanced-Lighting/Normal-Mapping\n    tangent = normalize(tangent - dot(tangent, normal) * normal);\n\n    vec3 binormal = cross(normal, tangent) * aTangent.w;\n\n    normal = normalize(rotation * normal);\n    tangent = normalize(rotation * tangent);\n    binormal = normalize(rotation * binormal);\n\n    vNormal = normal;\n    vTangent = tangent;\n    vBinormal = binormal;\n\n    vTBN = mat3(tangent, binormal, normal);\n\n    vFragPos = position.xyz;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/hdHardwareSkinningNew.vs.glsl?raw
-	var hdHardwareSkinningNew_vs_default = "#version 300 es\nin vec3 aVertexPosition;\nin vec3 aNormal;\nin vec2 aTextureCoord;\nin vec4 aSkin;\nin vec4 aBoneWeight;\nin vec4 aTangent;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\nuniform mat4 uNodesMatrices[${MAX_NODES}];\n\nout vec3 vNormal;\nout vec3 vTangent;\nout vec3 vBinormal;\nout vec2 vTextureCoord;\nout mat3 vTBN;\nout vec3 vFragPos;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    mat4 sum;\n\n    // sum += uNodesMatrices[int(aSkin[0])] * 1.;\n    sum += uNodesMatrices[int(aSkin[0])] * aBoneWeight[0];\n    sum += uNodesMatrices[int(aSkin[1])] * aBoneWeight[1];\n    sum += uNodesMatrices[int(aSkin[2])] * aBoneWeight[2];\n    sum += uNodesMatrices[int(aSkin[3])] * aBoneWeight[3];\n\n    mat3 rotation = mat3(sum);\n\n    position = sum * position;\n    position.w = 1.;\n\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n\n    vec3 normal = aNormal;\n    vec3 tangent = aTangent.xyz;\n\n    // https://learnopengl.com/Advanced-Lighting/Normal-Mapping\n    tangent = normalize(tangent - dot(tangent, normal) * normal);\n\n    vec3 binormal = cross(normal, tangent) * aTangent.w;\n\n    normal = normalize(rotation * normal);\n    tangent = normalize(rotation * tangent);\n    binormal = normalize(rotation * binormal);\n\n    vNormal = normal;\n    vTangent = tangent;\n    vBinormal = binormal;\n\n    vTBN = mat3(tangent, binormal, normal);\n\n    vFragPos = position.xyz;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/hdOld.fs.glsl?raw
-	var hdOld_fs_default = "precision mediump float;\n\nvarying vec2 vTextureCoord;\nvarying vec3 vNormal;\nvarying vec3 vTangent;\nvarying vec3 vBinormal;\nvarying mat3 vTBN;\nvarying vec3 vFragPos;\n\nuniform sampler2D uSampler;\nuniform sampler2D uNormalSampler;\nuniform sampler2D uOrmSampler;\nuniform vec3 uReplaceableColor;\nuniform float uDiscardAlphaLevel;\nuniform mat3 uTVertexAnim;\nuniform vec3 uLightPos;\nuniform vec3 uLightColor;\nuniform vec3 uCameraPos;\nuniform vec3 uShadowParams;\nuniform sampler2D uShadowMapSampler;\nuniform mat4 uShadowMapLightMatrix;\nuniform float uWireframe;\n\nconst float PI = 3.14159265359;\nconst float gamma = 2.2;\n\nfloat distributionGGX(vec3 normal, vec3 halfWay, float roughness) {\n    float a = roughness * roughness;\n    float a2 = a * a;\n    float nDotH = max(dot(normal, halfWay), 0.0);\n    float nDotH2 = nDotH * nDotH;\n\n    float num = a2;\n    float denom = (nDotH2 * (a2 - 1.0) + 1.0);\n    denom = PI * denom * denom;\n\n    return num / denom;\n}\n\nfloat geometrySchlickGGX(float nDotV, float roughness) {\n    float r = roughness + 1.;\n    float k = r * r / 8.;\n    // float k = roughness * roughness / 2.;\n\n    float num = nDotV;\n    float denom = nDotV * (1. - k) + k;\n\n    return num / denom;\n}\n\nfloat geometrySmith(vec3 normal, vec3 viewDir, vec3 lightDir, float roughness) {\n    float nDotV = max(dot(normal, viewDir), .0);\n    float nDotL = max(dot(normal, lightDir), .0);\n    float ggx2  = geometrySchlickGGX(nDotV, roughness);\n    float ggx1  = geometrySchlickGGX(nDotL, roughness);\n\n    return ggx1 * ggx2;\n}\n\nvec3 fresnelSchlick(float lightFactor, vec3 f0) {\n    return f0 + (1. - f0) * pow(clamp(1. - lightFactor, 0., 1.), 5.);\n}\n\nvoid main(void) {\n    if (uWireframe > 0.) {\n        gl_FragColor = vec4(1.);\n        return;\n    }\n\n    vec2 texCoord = (uTVertexAnim * vec3(vTextureCoord.s, vTextureCoord.t, 1.)).st;\n\n    vec4 orm = texture2D(uOrmSampler, texCoord);\n\n    float occlusion = orm.r;\n    float roughness = orm.g;\n    float metallic = orm.b;\n    float teamColorFactor = orm.a;\n\n    vec4 baseColor = texture2D(uSampler, texCoord);\n    vec3 teamColor = baseColor.rgb * uReplaceableColor;\n    baseColor.rgb = mix(baseColor.rgb, teamColor, teamColorFactor);\n    baseColor.rgb = pow(baseColor.rgb, vec3(gamma));\n\n    vec3 normal = texture2D(uNormalSampler, texCoord).rgb;\n    normal = normal * 2.0 - 1.0;\n    normal.x = -normal.x;\n    normal.y = -normal.y;\n    if (!gl_FrontFacing) {\n        normal = -normal;\n    }\n    normal = normalize(vTBN * -normal);\n\n    vec3 viewDir = normalize(uCameraPos - vFragPos);\n    vec3 reflected = reflect(-viewDir, normal);\n\n    vec3 lightDir = normalize(uLightPos - vFragPos);\n    float lightFactor = max(dot(normal, lightDir), .0);\n    vec3 radiance = uLightColor;\n\n    vec3 f0 = vec3(.04);\n    f0 = mix(f0, baseColor.rgb, metallic);\n\n    vec3 totalLight = vec3(0.);\n    vec3 halfWay = normalize(viewDir + lightDir);\n    float ndf = distributionGGX(normal, halfWay, roughness);\n    float g = geometrySmith(normal, viewDir, lightDir, roughness);\n    vec3 f = fresnelSchlick(max(dot(halfWay, viewDir), 0.), f0);\n\n    vec3 kS = f;\n    // vec3 kD = vec3(1.) - kS;\n    vec3 kD = vec3(1.);\n    // kD *= 1.0 - metallic;\n    vec3 num = ndf * g * f;\n    float denom = 4. * max(dot(normal, viewDir), 0.) * max(dot(normal, lightDir), 0.) + .0001;\n    vec3 specular = num / denom;\n\n    totalLight = (kD * baseColor.rgb / PI + specular) * radiance * lightFactor;\n\n    if (uShadowParams[0] > .5) {\n        float shadowBias = uShadowParams[1];\n        float shadowStep = uShadowParams[2];\n        vec4 fragInLightPos = uShadowMapLightMatrix * vec4(vFragPos, 1.);\n        vec3 shadowMapCoord = fragInLightPos.xyz / fragInLightPos.w;\n        shadowMapCoord.xyz = (shadowMapCoord.xyz + 1.0) * .5;\n\n        int passes = 5;\n        float step = 1. / float(passes);\n\n        float lightDepth = texture2D(uShadowMapSampler, shadowMapCoord.xy).r;\n        float lightDepth0 = texture2D(uShadowMapSampler, vec2(shadowMapCoord.x + shadowStep, shadowMapCoord.y)).r;\n        float lightDepth1 = texture2D(uShadowMapSampler, vec2(shadowMapCoord.x, shadowMapCoord.y + shadowStep)).r;\n        float lightDepth2 = texture2D(uShadowMapSampler, vec2(shadowMapCoord.x, shadowMapCoord.y - shadowStep)).r;\n        float lightDepth3 = texture2D(uShadowMapSampler, vec2(shadowMapCoord.x - shadowStep, shadowMapCoord.y)).r;\n        float currentDepth = shadowMapCoord.z;\n\n        float visibility = 0.;\n        if (lightDepth > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth0 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth1 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth2 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth3 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n\n        totalLight *= visibility;\n    }\n\n    vec3 color;\n\n    vec3 ambient = vec3(.03);\n    ambient *= baseColor.rgb * occlusion;\n    color = ambient + totalLight;\n\n    color = color / (vec3(1.) + color);\n    color = pow(color, vec3(1. / gamma));\n\n    gl_FragColor = vec4(color, 1.);\n\n    // hand-made alpha-test\n    if (gl_FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgl/hdNew.fs.glsl?raw
-	var hdNew_fs_default = "#version 300 es\nprecision mediump float;\n\nin vec2 vTextureCoord;\nin vec3 vNormal;\nin vec3 vTangent;\nin vec3 vBinormal;\nin mat3 vTBN;\nin vec3 vFragPos;\n\nout vec4 FragColor;\n\nuniform sampler2D uSampler;\nuniform sampler2D uNormalSampler;\nuniform sampler2D uOrmSampler;\nuniform vec3 uReplaceableColor;\nuniform float uDiscardAlphaLevel;\nuniform mat3 uTVertexAnim;\nuniform vec3 uLightPos;\nuniform vec3 uLightColor;\nuniform vec3 uCameraPos;\nuniform vec3 uShadowParams;\nuniform sampler2D uShadowMapSampler;\nuniform mat4 uShadowMapLightMatrix;\nuniform bool uHasEnv;\nuniform samplerCube uIrradianceMap;\nuniform samplerCube uPrefilteredEnv;\nuniform sampler2D uBRDFLUT;\nuniform float uWireframe;\n\nconst float PI = 3.14159265359;\nconst float gamma = 2.2;\nconst float MAX_REFLECTION_LOD = ${MAX_ENV_MIP_LEVELS};\n\nfloat distributionGGX(vec3 normal, vec3 halfWay, float roughness) {\n    float a = roughness * roughness;\n    float a2 = a * a;\n    float nDotH = max(dot(normal, halfWay), 0.0);\n    float nDotH2 = nDotH * nDotH;\n\n    float num = a2;\n    float denom = (nDotH2 * (a2 - 1.0) + 1.0);\n    denom = PI * denom * denom;\n\n    return num / denom;\n}\n\nfloat geometrySchlickGGX(float nDotV, float roughness) {\n    float r = roughness + 1.;\n    float k = r * r / 8.;\n    // float k = roughness * roughness / 2.;\n\n    float num = nDotV;\n    float denom = nDotV * (1. - k) + k;\n\n    return num / denom;\n}\n\nfloat geometrySmith(vec3 normal, vec3 viewDir, vec3 lightDir, float roughness) {\n    float nDotV = max(dot(normal, viewDir), .0);\n    float nDotL = max(dot(normal, lightDir), .0);\n    float ggx2  = geometrySchlickGGX(nDotV, roughness);\n    float ggx1  = geometrySchlickGGX(nDotL, roughness);\n\n    return ggx1 * ggx2;\n}\n\nvec3 fresnelSchlick(float lightFactor, vec3 f0) {\n    return f0 + (1. - f0) * pow(clamp(1. - lightFactor, 0., 1.), 5.);\n}\n\nvec3 fresnelSchlickRoughness(float lightFactor, vec3 f0, float roughness) {\n    return f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(clamp(1.0 - lightFactor, 0.0, 1.0), 5.0);\n}\n\nvoid main(void) {\n    if (uWireframe > 0.) {\n        FragColor = vec4(1.);\n        return;\n    }\n\n    vec2 texCoord = (uTVertexAnim * vec3(vTextureCoord.s, vTextureCoord.t, 1.)).st;\n\n    vec4 orm = texture(uOrmSampler, texCoord);\n\n    float occlusion = orm.r;\n    float roughness = orm.g;\n    float metallic = orm.b;\n    float teamColorFactor = orm.a;\n\n    vec4 baseColor = texture(uSampler, texCoord);\n    vec3 teamColor = baseColor.rgb * uReplaceableColor;\n    baseColor.rgb = mix(baseColor.rgb, teamColor, teamColorFactor);\n    baseColor.rgb = pow(baseColor.rgb, vec3(gamma));\n\n    vec3 normal = texture(uNormalSampler, texCoord).rgb;\n    normal = normal * 2.0 - 1.0;\n    normal.x = -normal.x;\n    normal.y = -normal.y;\n    if (!gl_FrontFacing) {\n        normal = -normal;\n    }\n    normal = normalize(vTBN * -normal);\n\n    vec3 viewDir = normalize(uCameraPos - vFragPos);\n    vec3 reflected = reflect(-viewDir, normal);\n\n    vec3 lightDir = normalize(uLightPos - vFragPos);\n    float lightFactor = max(dot(normal, lightDir), .0);\n    vec3 radiance = uLightColor;\n\n    vec3 f0 = vec3(.04);\n    f0 = mix(f0, baseColor.rgb, metallic);\n\n    vec3 totalLight = vec3(0.);\n    vec3 halfWay = normalize(viewDir + lightDir);\n    float ndf = distributionGGX(normal, halfWay, roughness);\n    float g = geometrySmith(normal, viewDir, lightDir, roughness);\n    vec3 f = fresnelSchlick(max(dot(halfWay, viewDir), 0.), f0);\n\n    vec3 kS = f;\n    vec3 kD = vec3(1.);// - kS;\n    if (uHasEnv) {\n        kD *= 1.0 - metallic;\n    }\n    vec3 num = ndf * g * f;\n    float denom = 4. * max(dot(normal, viewDir), 0.) * max(dot(normal, lightDir), 0.) + .0001;\n    vec3 specular = num / denom;\n\n    totalLight = (kD * baseColor.rgb / PI + specular) * radiance * lightFactor;\n\n    if (uShadowParams[0] > .5) {\n        float shadowBias = uShadowParams[1];\n        float shadowStep = uShadowParams[2];\n        vec4 fragInLightPos = uShadowMapLightMatrix * vec4(vFragPos, 1.);\n        vec3 shadowMapCoord = fragInLightPos.xyz / fragInLightPos.w;\n        shadowMapCoord.xyz = (shadowMapCoord.xyz + 1.0) * .5;\n\n        int passes = 5;\n        float step = 1. / float(passes);\n\n        float lightDepth = texture(uShadowMapSampler, shadowMapCoord.xy).r;\n        float lightDepth0 = texture(uShadowMapSampler, vec2(shadowMapCoord.x + shadowStep, shadowMapCoord.y)).r;\n        float lightDepth1 = texture(uShadowMapSampler, vec2(shadowMapCoord.x, shadowMapCoord.y + shadowStep)).r;\n        float lightDepth2 = texture(uShadowMapSampler, vec2(shadowMapCoord.x, shadowMapCoord.y - shadowStep)).r;\n        float lightDepth3 = texture(uShadowMapSampler, vec2(shadowMapCoord.x - shadowStep, shadowMapCoord.y)).r;\n        float currentDepth = shadowMapCoord.z;\n\n        float visibility = 0.;\n        if (lightDepth > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth0 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth1 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth2 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n        if (lightDepth3 > currentDepth - shadowBias) {\n            visibility += step;\n        }\n\n        totalLight *= visibility;\n    }\n\n    vec3 color;\n\n    if (uHasEnv) {\n        vec3 f = fresnelSchlickRoughness(max(dot(normal, viewDir), 0.0), f0, roughness);\n        vec3 kS = f;\n        vec3 kD = vec3(1.0) - kS;\n        kD *= 1.0 - metallic;\n\n        vec3 diffuse = texture(uIrradianceMap, normal).rgb * baseColor.rgb;\n        vec3 prefilteredColor = textureLod(uPrefilteredEnv, reflected, roughness * MAX_REFLECTION_LOD).rgb;\n        vec2 envBRDF = texture(uBRDFLUT, vec2(max(dot(normal, viewDir), 0.0), roughness)).rg;\n        specular = prefilteredColor * (f * envBRDF.x + envBRDF.y);\n\n        vec3 ambient = (kD * diffuse + specular) * occlusion;\n        color = ambient + totalLight;\n    } else {\n        vec3 ambient = vec3(.03);\n        ambient *= baseColor.rgb * occlusion;\n        color = ambient + totalLight;\n    }\n\n    color = color / (vec3(1.) + color);\n    color = pow(color, vec3(1. / gamma));\n\n    FragColor = vec4(color, baseColor.a);\n\n    // hand-made alpha-test\n    if (FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgl/skeleton.vs.glsl?raw
-	var skeleton_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aColor;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec3 vColor;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vColor = aColor;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/skeleton.fs.glsl?raw
-	var skeleton_fs_default = "precision mediump float;\n\nvarying vec3 vColor;\n\nvoid main(void) {\n    gl_FragColor = vec4(vColor, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/envToCubemap.vs.glsl?raw
-	var envToCubemap_vs_default = "attribute vec3 aPos;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec3 vLocalPos;\n\nvoid main(void) {\n    vLocalPos = aPos;\n    gl_Position = uPMatrix * uMVMatrix * vec4(aPos, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/envToCubemap.fs.glsl?raw
-	var envToCubemap_fs_default = "precision mediump float;\n\nvarying vec3 vLocalPos;\n\nuniform sampler2D uEquirectangularMap;\n\nconst vec2 invAtan = vec2(0.1591, 0.3183);\n\nvec2 SampleSphericalMap(vec3 v) {\n    // vec2 uv = vec2(atan(v.z, v.x), asin(v.y));\n    vec2 uv = vec2(atan(v.x, v.y), asin(-v.z));\n    uv *= invAtan;\n    uv += 0.5;\n    return uv;\n}\n\nvoid main(void) {\n    vec2 uv = SampleSphericalMap(normalize(vLocalPos)); // make sure to normalize localPos\n    vec3 color = texture2D(uEquirectangularMap, uv).rgb;\n\n    gl_FragColor = vec4(color, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/env.vs.glsl?raw
-	var env_vs_default = "#version 300 es\n\nin vec3 aPos;\nout vec3 vLocalPos;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvoid main(void) {\n    vLocalPos = aPos;\n    mat4 rotView = mat4(mat3(uMVMatrix)); // remove translation from the view matrix\n    vec4 clipPos = uPMatrix * rotView * 1000. * vec4(aPos, 1.0);\n\n    gl_Position = clipPos.xyww;\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/env.fs.glsl?raw
-	var env_fs_default = "#version 300 es\nprecision mediump float;\n\nin vec3 vLocalPos;\n\nout vec4 FragColor;\n\nuniform samplerCube uEnvironmentMap;\n\nvoid main(void) {\n    // vec3 envColor = textureLod(uEnvironmentMap, vLocalPos, 0.0).rgb;\n    vec3 envColor = texture(uEnvironmentMap, vLocalPos).rgb;\n\n    FragColor = vec4(envColor, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/convoluteEnvDiffuse.vs.glsl?raw
-	var convoluteEnvDiffuse_vs_default = "attribute vec3 aPos;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec3 vLocalPos;\n\nvoid main(void) {\n    vLocalPos = aPos;\n    gl_Position = uPMatrix * uMVMatrix * vec4(aPos, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/convoluteEnvDiffuse.fs.glsl?raw
-	var convoluteEnvDiffuse_fs_default = "precision mediump float;\n\nvarying vec3 vLocalPos;\n\nuniform samplerCube uEnvironmentMap;\n\nconst float PI = 3.14159265359;\nconst float gamma = 2.2;\n\nvoid main(void) {\n    vec3 irradiance = vec3(0.0);\n\n    // the sample direction equals the hemisphere's orientation\n    vec3 normal = normalize(vLocalPos);\n\n    vec3 up    = vec3(0.0, 1.0, 0.0);\n    vec3 right = normalize(cross(up, normal));\n    up         = normalize(cross(normal, right));\n\n    const float sampleDelta = 0.025;\n    float nrSamples = 0.0;\n    for(float phi = 0.0; phi < 2.0 * PI; phi += sampleDelta)\n    {\n        for(float theta = 0.0; theta < 0.5 * PI; theta += sampleDelta)\n        {\n            // spherical to cartesian (in tangent space)\n            vec3 tangentSample = vec3(sin(theta) * cos(phi),  sin(theta) * sin(phi), cos(theta));\n            // tangent space to world\n            vec3 sampleVec = tangentSample.x * right + tangentSample.y * up + tangentSample.z * normal;\n\n            irradiance += pow(textureCube(uEnvironmentMap, sampleVec).rgb, vec3(gamma)) * cos(theta) * sin(theta);\n            nrSamples++;\n        }\n    }\n    irradiance = PI * irradiance * (1.0 / float(nrSamples));\n\n    gl_FragColor = vec4(irradiance, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/prefilterEnv.vs.glsl?raw
-	var prefilterEnv_vs_default = "#version 300 es\n\nin vec3 aPos;\n\nout vec3 vLocalPos;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvoid main(void) {\n    vLocalPos = aPos;\n    gl_Position = uPMatrix * uMVMatrix * vec4(aPos, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/prefilterEnv.fs.glsl?raw
-	var prefilterEnv_fs_default = "#version 300 es\nprecision mediump float;\n\nout vec4 FragColor;\n\nin vec3 vLocalPos;\n\nuniform samplerCube uEnvironmentMap;\nuniform float uRoughness;\n\nconst float PI = 3.14159265359;\nconst float gamma = 2.2;\n\nfloat RadicalInverse_VdC(uint bits) {\n    bits = (bits << 16u) | (bits >> 16u);\n    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);\n    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);\n    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);\n    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);\n    return float(bits) * 2.3283064365386963e-10; // / 0x100000000\n}\n\nvec2 Hammersley(uint i, uint N) {\n    return vec2(float(i)/float(N), RadicalInverse_VdC(i));\n}\n\nvec3 ImportanceSampleGGX(vec2 Xi, vec3 N, float roughness) {\n    float a = roughness * roughness;\n\n    float phi = 2.0 * PI * Xi.x;\n    float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a*a - 1.0) * Xi.y));\n    float sinTheta = sqrt(1.0 - cosTheta*cosTheta);\n\n    // from spherical coordinates to cartesian coordinates\n    vec3 H;\n    H.x = cos(phi) * sinTheta;\n    H.y = sin(phi) * sinTheta;\n    H.z = cosTheta;\n\n    // from tangent-space vector to world-space sample vector\n    vec3 up        = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);\n    vec3 tangent   = normalize(cross(up, N));\n    vec3 bitangent = cross(N, tangent);\n\n    vec3 sampleVec = tangent * H.x + bitangent * H.y + N * H.z;\n\n    return normalize(sampleVec);\n}\n\nvoid main() {\n    vec3 N = normalize(vLocalPos);\n    vec3 R = N;\n    vec3 V = R;\n\n    const uint SAMPLE_COUNT = 1024u;\n    float totalWeight = 0.0;\n    vec3 prefilteredColor = vec3(0.0);\n    for(uint i = 0u; i < SAMPLE_COUNT; ++i)\n    {\n        vec2 Xi = Hammersley(i, SAMPLE_COUNT);\n        vec3 H  = ImportanceSampleGGX(Xi, N, uRoughness);\n        vec3 L  = normalize(2.0 * dot(V, H) * H - V);\n\n        float NdotL = max(dot(N, L), 0.0);\n        if(NdotL > 0.0) {\n            prefilteredColor += pow(texture(uEnvironmentMap, L).rgb, vec3(gamma)) * NdotL;\n            totalWeight      += NdotL;\n        }\n    }\n    prefilteredColor = prefilteredColor / totalWeight;\n\n    FragColor = vec4(prefilteredColor, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/integrateBRDF.vs.glsl?raw
-	var integrateBRDF_vs_default = "#version 300 es\n\nin vec3 aPos;\n\nout vec2 vLocalPos;\n\nvoid main(void) {\n    vLocalPos = aPos.xy;\n    gl_Position = vec4(aPos, 1.0);\n}";
-	//#endregion
-	//#region renderer/shaders/webgl/integrateBRDF.fs.glsl?raw
-	var integrateBRDF_fs_default = "#version 300 es\nprecision mediump float;\n\nin vec2 vLocalPos;\n\nout vec4 FragColor;\n\nconst float PI = 3.14159265359;\n\nfloat RadicalInverse_VdC(uint bits) {\n    bits = (bits << 16u) | (bits >> 16u);\n    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);\n    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);\n    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);\n    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);\n    return float(bits) * 2.3283064365386963e-10; // / 0x100000000\n}\n\nvec2 Hammersley(uint i, uint N) {\n    return vec2(float(i)/float(N), RadicalInverse_VdC(i));\n}\n\nvec3 ImportanceSampleGGX(vec2 Xi, vec3 N, float roughness) {\n    float a = roughness * roughness;\n\n    float phi = 2.0 * PI * Xi.x;\n    float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a*a - 1.0) * Xi.y));\n    float sinTheta = sqrt(1.0 - cosTheta*cosTheta);\n\n    // from spherical coordinates to cartesian coordinates\n    vec3 H;\n    H.x = cos(phi) * sinTheta;\n    H.y = sin(phi) * sinTheta;\n    H.z = cosTheta;\n\n    // from tangent-space vector to world-space sample vector\n    vec3 up        = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);\n    vec3 tangent   = normalize(cross(up, N));\n    vec3 bitangent = cross(N, tangent);\n\n    vec3 sampleVec = tangent * H.x + bitangent * H.y + N * H.z;\n\n    return normalize(sampleVec);\n}\n\nfloat geometrySchlickGGX(float nDotV, float roughness) {\n    float r = roughness;\n    float k = r * r / 2.;\n\n    float num = nDotV;\n    float denom = nDotV * (1. - k) + k;\n\n    return num / denom;\n}\n\nfloat geometrySmith(vec3 normal, vec3 viewDir, vec3 lightDir, float roughness) {\n    float nDotV = max(dot(normal, viewDir), .0);\n    float nDotL = max(dot(normal, lightDir), .0);\n    float ggx2  = geometrySchlickGGX(nDotV, roughness);\n    float ggx1  = geometrySchlickGGX(nDotL, roughness);\n\n    return ggx1 * ggx2;\n}\n\nvec2 IntegrateBRDF(float NdotV, float roughness) {\n    vec3 V;\n    V.x = sqrt(1.0 - NdotV*NdotV);\n    V.y = 0.0;\n    V.z = NdotV;\n\n    float A = 0.0;\n    float B = 0.0;\n\n    vec3 N = vec3(0.0, 0.0, 1.0);\n\n    const uint SAMPLE_COUNT = 1024u;\n    for(uint i = 0u; i < SAMPLE_COUNT; ++i)\n    {\n        vec2 Xi = Hammersley(i, SAMPLE_COUNT);\n        vec3 H  = ImportanceSampleGGX(Xi, N, roughness);\n        vec3 L  = normalize(2.0 * dot(V, H) * H - V);\n\n        float NdotL = max(L.z, 0.0);\n        float NdotH = max(H.z, 0.0);\n        float VdotH = max(dot(V, H), 0.0);\n\n        if(NdotL > 0.0)\n        {\n            float G = geometrySmith(N, V, L, roughness);\n            float G_Vis = (G * VdotH) / (NdotH * NdotV);\n            float Fc = pow(1.0 - VdotH, 5.0);\n\n            A += (1.0 - Fc) * G_Vis;\n            B += Fc * G_Vis;\n        }\n    }\n    A /= float(SAMPLE_COUNT);\n    B /= float(SAMPLE_COUNT);\n    return vec2(A, B);\n}\n\nvoid main() {\n    FragColor = vec4(IntegrateBRDF((vLocalPos.x + 1.0) * .5, (vLocalPos.y + 1.0) * .5), 0., 1.);\n}";
-	//#endregion
-	//#region renderer/shaders/webgpu/sd.wgsl?raw
-	var sd_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n    nodesMatrices: array<mat4x4f, ${MAX_NODES}>,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    replaceableType: u32,\n    discardAlphaLevel: f32,\n    wireframe: u32,\n    tVertexAnim: mat3x3f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformSampler: sampler;\n@group(1) @binding(2) var fsUniformTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) normal: vec3f,\n    @location(2) textureCoord: vec2f,\n    @location(3) group: vec4<u32>,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) normal: vec3f,\n    @location(1) textureCoord: vec2f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n    var count: i32 = 1;\n    var sum: vec4f = vsUniforms.nodesMatrices[in.group[0]] * position;\n\n    if (in.group[1] < ${MAX_NODES}) {\n        sum += vsUniforms.nodesMatrices[in.group[1]] * position;\n        count += 1;\n    }\n    if (in.group[2] < ${MAX_NODES}) {\n        sum += vsUniforms.nodesMatrices[in.group[2]] * position;\n        count += 1;\n    }\n    if (in.group[3] < ${MAX_NODES}) {\n        sum += vsUniforms.nodesMatrices[in.group[3]] * position;\n        count += 1;\n    }\n    sum /= f32(count);\n    sum.w = 1.;\n    position = sum;\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n    out.normal = in.normal;\n    return out;\n}\n\nfn hypot(z: vec2f) -> f32 {\n    var t: f32 = 0;\n    var x: f32 = abs(z.x);\n    let y: f32 = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    if (z.x == 0.0 && z.y == 0.0) {\n        return 0.0;\n    }\n    return x * sqrt(1.0 + t * t);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    if (fsUniforms.wireframe > 0) {\n        return vec4f(1);\n    }\n\n    let texCoord: vec2f = (fsUniforms.tVertexAnim * vec3f(in.textureCoord.x, in.textureCoord.y, 1.)).xy;\n    var color: vec4f = vec4f(0.0);\n\n    if (fsUniforms.replaceableType == 0) {\n        color = textureSample(fsUniformTexture, fsUniformSampler, texCoord);\n    } else if (fsUniforms.replaceableType == 1) {\n        color = vec4f(fsUniforms.replaceableColor, 1.0);\n    } else if (fsUniforms.replaceableType == 2) {\n        let dist: f32 = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        let truncateDist: f32 = clamp(1. - dist * 1.4, 0., 1.);\n        let alpha: f32 = sin(truncateDist);\n        color = vec4f(fsUniforms.replaceableColor * alpha, 1.0);\n    }\n\n    // hand-made alpha-test\n    if (color.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    return color;\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/hd.wgsl?raw
-	var hd_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n    nodesMatrices: array<mat4x4f, ${MAX_NODES}>,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    // replaceableType: u32,\n    discardAlphaLevel: f32,\n    tVertexAnim: mat3x3f,\n    lightPos: vec3f,\n    hasEnv: u32,\n    lightColor: vec3f,\n    wireframe: u32,\n    cameraPos: vec3f,\n    shadowParams: vec3f,\n    shadowMapLightMatrix: mat4x4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformDiffuseSampler: sampler;\n@group(1) @binding(2) var fsUniformDiffuseTexture: texture_2d<f32>;\n@group(1) @binding(3) var fsUniformNormalSampler: sampler;\n@group(1) @binding(4) var fsUniformNormalTexture: texture_2d<f32>;\n@group(1) @binding(5) var fsUniformOrmSampler: sampler;\n@group(1) @binding(6) var fsUniformOrmTexture: texture_2d<f32>;\n@group(1) @binding(7) var fsUniformShadowSampler: sampler_comparison;\n@group(1) @binding(8) var fsUniformShadowTexture: texture_depth_2d;\n@group(1) @binding(9) var irradienceMapSampler: sampler;\n@group(1) @binding(10) var irradienceMapTexture: texture_cube<f32>;\n@group(1) @binding(11) var prefilteredEnvSampler: sampler;\n@group(1) @binding(12) var prefilteredEnvTexture: texture_cube<f32>;\n@group(1) @binding(13) var brdfLutSampler: sampler;\n@group(1) @binding(14) var brdfLutTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) normal: vec3f,\n    @location(2) textureCoord: vec2f,\n    @location(3) tangent: vec4f,\n    @location(4) skin: vec4<u32>,\n    @location(5) boneWeight: vec4f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) normal: vec3f,\n    @location(1) textureCoord: vec2f,\n    @location(2) tangent: vec3f,\n    @location(3) binormal: vec3f,\n    @location(4) fragPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n    var sum: mat4x4f;\n\n    sum += vsUniforms.nodesMatrices[in.skin[0]] * in.boneWeight[0];\n    sum += vsUniforms.nodesMatrices[in.skin[1]] * in.boneWeight[1];\n    sum += vsUniforms.nodesMatrices[in.skin[2]] * in.boneWeight[2];\n    sum += vsUniforms.nodesMatrices[in.skin[3]] * in.boneWeight[3];\n\n    let rotation: mat3x3f = mat3x3f(sum[0].xyz, sum[1].xyz, sum[2].xyz);\n\n    position = sum * position;\n    position.w = 1;\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n    out.normal = in.normal;\n\n    var normal: vec3f = in.normal;\n    var tangent: vec3f = in.tangent.xyz;\n\n    // https://learnopengl.com/Advanced-Lighting/Normal-Mapping\n    tangent = normalize(tangent - dot(tangent, normal) * normal);\n\n    var binormal: vec3f = cross(normal, tangent) * in.tangent.w;\n\n    normal = normalize(rotation * normal);\n    tangent = normalize(rotation * tangent);\n    binormal = normalize(rotation * binormal);\n\n    out.normal = normal;\n    out.tangent = tangent;\n    out.binormal = binormal;\n\n    out.fragPos = position.xyz;\n\n    return out;\n}\n\nfn hypot(z: vec2f) -> f32 {\n    var t: f32 = 0;\n    var x: f32 = abs(z.x);\n    let y: f32 = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    if (z.x == 0.0 && z.y == 0.0) {\n        return 0.0;\n    }\n    return x * sqrt(1.0 + t * t);\n}\n\nconst PI: f32 = 3.14159265359;\nconst gamma: f32 = 2.2;\nconst MAX_REFLECTION_LOD: f32 = ${MAX_ENV_MIP_LEVELS};\n\nfn distributionGGX(normal: vec3f, halfWay: vec3f, roughness: f32) -> f32 {\n    let a: f32 = roughness * roughness;\n    let a2: f32 = a * a;\n    let nDotH: f32 = max(dot(normal, halfWay), 0.0);\n    let nDotH2: f32 = nDotH * nDotH;\n\n    let num: f32 = a2;\n    var denom: f32 = (nDotH2 * (a2 - 1.0) + 1.0);\n    denom = PI * denom * denom;\n\n    return num / denom;\n}\n\nfn geometrySchlickGGX(nDotV: f32, roughness: f32) -> f32 {\n    let r: f32 = roughness + 1.;\n    let k: f32 = r * r / 8.;\n    // float k = roughness * roughness / 2.;\n\n    let num: f32 = nDotV;\n    let denom: f32 = nDotV * (1. - k) + k;\n\n    return num / denom;\n}\n\nfn geometrySmith(normal: vec3f, viewDir: vec3f, lightDir: vec3f, roughness: f32) -> f32 {\n    let nDotV: f32 = max(dot(normal, viewDir), .0);\n    let nDotL: f32 = max(dot(normal, lightDir), .0);\n    let ggx2: f32  = geometrySchlickGGX(nDotV, roughness);\n    let ggx1: f32  = geometrySchlickGGX(nDotL, roughness);\n\n    return ggx1 * ggx2;\n}\n\nfn fresnelSchlick(lightFactor: f32, f0: vec3f) -> vec3f {\n    return f0 + (1. - f0) * pow(clamp(1. - lightFactor, 0., 1.), 5.);\n}\n\nfn fresnelSchlickRoughness(lightFactor: f32, f0: vec3f, roughness: f32) -> vec3f {\n    return f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(clamp(1.0 - lightFactor, 0.0, 1.0), 5.0);\n}\n\n@fragment fn fs(\n    in: VSOut,\n    @builtin(front_facing) isFront: bool\n) -> @location(0) vec4f {\n    if (fsUniforms.wireframe > 0) {\n        return vec4f(1);\n    }\n\n    let texCoord: vec2f = (fsUniforms.tVertexAnim * vec3f(in.textureCoord.x, in.textureCoord.y, 1.)).xy;\n    var baseColor: vec4f = textureSample(fsUniformDiffuseTexture, fsUniformDiffuseSampler, texCoord);\n\n    // hand-made alpha-test\n    if (baseColor.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    let orm: vec4f = textureSample(fsUniformOrmTexture, fsUniformOrmSampler, texCoord);\n\n    let occlusion: f32 = orm.r;\n    let roughness: f32 = orm.g;\n    let metallic: f32 = orm.b;\n    let teamColorFactor: f32 = orm.a;\n\n    var teamColor: vec3f = baseColor.rgb * fsUniforms.replaceableColor;\n    baseColor = vec4(mix(baseColor.rgb, teamColor, teamColorFactor), baseColor.a);\n    baseColor = vec4(pow(baseColor.rgb, vec3f(gamma)), baseColor.a);\n\n    let TBN: mat3x3f = mat3x3f(in.tangent, in.binormal, in.normal);\n\n    var normal: vec3f = textureSample(fsUniformNormalTexture, fsUniformNormalSampler, texCoord).xyz;\n    normal = normal * 2 - 1;\n    normal.x = -normal.x;\n    normal.y = -normal.y;\n    if (!isFront) {\n        normal = -normal;\n    }\n    normal = normalize(TBN * -normal);\n\n    let viewDir: vec3f = normalize(fsUniforms.cameraPos - in.fragPos);\n    let reflected = reflect(-viewDir, normal);\n\n    let lightDir: vec3f = normalize(fsUniforms.lightPos - in.fragPos);\n    let lightFactor: f32 = max(dot(normal, lightDir), 0);\n    let radiance: vec3f = fsUniforms.lightColor;\n\n    var f0 = vec3f(.04);\n    f0 = mix(f0, baseColor.rgb, metallic);\n\n    var totalLight: vec3f = vec3f(0);\n    let halfWay: vec3f = normalize(viewDir + lightDir);\n    let ndf: f32 = distributionGGX(normal, halfWay, roughness);\n    let g: f32 = geometrySmith(normal, viewDir, lightDir, roughness);\n    let f: vec3f = fresnelSchlick(max(dot(halfWay, viewDir), 0), f0);\n\n    let kS = f;\n    var kD = vec3f(1);// - kS;\n    if (fsUniforms.hasEnv > 0) {\n        kD *= 1 - metallic;\n    }\n    let num: vec3f = ndf * g * f;\n    let denom: f32 = 4. * max(dot(normal, viewDir), 0.) * max(dot(normal, lightDir), 0.) + .0001;\n    var specular: vec3f = num / denom;\n\n    totalLight = (kD * baseColor.rgb / PI + specular) * radiance * lightFactor;\n\n    if (fsUniforms.shadowParams[0] > .5) {\n        let shadowBias: f32 = fsUniforms.shadowParams[1];\n        let shadowStep: f32 = fsUniforms.shadowParams[2];\n        let fragInLightPos: vec4f = fsUniforms.shadowMapLightMatrix * vec4f(in.fragPos, 1.);\n        var shadowMapCoord: vec3f = fragInLightPos.xyz / fragInLightPos.w;\n        shadowMapCoord = vec3f((shadowMapCoord.xy + 1) * .5, shadowMapCoord.z);\n        shadowMapCoord.y = 1 - shadowMapCoord.y;\n\n        let passes: u32 = 5;\n        let step: f32 = 1. / f32(passes);\n\n        let currentDepth: f32 = shadowMapCoord.z;\n        var lightDepth: f32 = textureSampleCompare(fsUniformShadowTexture, fsUniformShadowSampler, shadowMapCoord.xy, currentDepth - shadowBias);\n        let lightDepth0: f32 = textureSampleCompare(fsUniformShadowTexture, fsUniformShadowSampler, vec2f(shadowMapCoord.x + shadowStep, shadowMapCoord.y), currentDepth - shadowBias);\n        let lightDepth1: f32 = textureSampleCompare(fsUniformShadowTexture, fsUniformShadowSampler, vec2f(shadowMapCoord.x, shadowMapCoord.y + shadowStep), currentDepth - shadowBias);\n        let lightDepth2: f32 = textureSampleCompare(fsUniformShadowTexture, fsUniformShadowSampler, vec2f(shadowMapCoord.x, shadowMapCoord.y - shadowStep), currentDepth - shadowBias);\n        let lightDepth3: f32 = textureSampleCompare(fsUniformShadowTexture, fsUniformShadowSampler, vec2f(shadowMapCoord.x - shadowStep, shadowMapCoord.y), currentDepth - shadowBias);\n\n        var visibility: f32 = 0.;\n        if (lightDepth > .5) {\n            visibility += step;\n        }\n        if (lightDepth0 > .5) {\n            visibility += step;\n        }\n        if (lightDepth1 > .5) {\n            visibility += step;\n        }\n        if (lightDepth2 > .5) {\n            visibility += step;\n        }\n        if (lightDepth3 > .5) {\n            visibility += step;\n        }\n\n        totalLight *= visibility;\n    }\n\n    var color: vec3f = vec3f(0.0);\n\n    if (fsUniforms.hasEnv > 0) {\n        let f: vec3f = fresnelSchlickRoughness(max(dot(normal, viewDir), 0.0), f0, roughness);\n        let kS: vec3f = f;\n        var kD: vec3f = vec3f(1.0) - kS;\n        kD *= 1.0 - metallic;\n\n        let diffuse: vec3f = textureSample(irradienceMapTexture, irradienceMapSampler, normal).rgb * baseColor.rgb;\n        let prefilteredColor: vec3f = textureSampleLevel(prefilteredEnvTexture, prefilteredEnvSampler, reflected, roughness * MAX_REFLECTION_LOD).rgb;\n        let envBRDF: vec2f = textureSample(brdfLutTexture, brdfLutSampler, vec2f(max(dot(normal, viewDir), 0.0), roughness)).rg;\n        specular = prefilteredColor * (f * envBRDF.x + envBRDF.y);\n\n        let ambient: vec3f = (kD * diffuse + specular) * occlusion;\n        color = ambient + totalLight;\n    } else {\n        var ambient: vec3f = vec3(.03);\n        ambient *= baseColor.rgb * occlusion;\n        color = ambient + totalLight;\n    }\n\n    color = color / (vec3f(1) + color);\n    color = pow(color, vec3f(1 / gamma));\n\n    return vec4f(color, baseColor.a);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/depth.wgsl?raw
-	var depth_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n    nodesMatrices: array<mat4x4f, ${MAX_NODES}>,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    // replaceableType: u32,\n    discardAlphaLevel: f32,\n    tVertexAnim: mat3x3f,\n    lightPos: vec3f,\n    lightColor: vec3f,\n    cameraPos: vec3f,\n    shadowParams: vec3f,\n    shadowMapLightMatrix: mat4x4f,\n    // env\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformDiffuseSampler: sampler;\n@group(1) @binding(2) var fsUniformDiffuseTexture: texture_2d<f32>;\n@group(1) @binding(3) var fsUniformNormalSampler: sampler;\n@group(1) @binding(4) var fsUniformNormalTexture: texture_2d<f32>;\n@group(1) @binding(5) var fsUniformOrmSampler: sampler;\n@group(1) @binding(6) var fsUniformOrmTexture: texture_2d<f32>;\n@group(1) @binding(7) var fsUniformShadowSampler: sampler_comparison;\n// @group(1) @binding(7) var fsUniformShadowSampler: sampler;\n@group(1) @binding(8) var fsUniformShadowTexture: texture_depth_2d;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) normal: vec3f,\n    @location(2) textureCoord: vec2f,\n    @location(3) tangent: vec4f,\n    @location(4) skin: vec4<u32>,\n    @location(5) boneWeight: vec4f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) textureCoord: vec2f,\n    @location(1) depth: f32,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n    var sum: mat4x4f;\n\n    sum += vsUniforms.nodesMatrices[in.skin[0]] * in.boneWeight[0];\n    sum += vsUniforms.nodesMatrices[in.skin[1]] * in.boneWeight[1];\n    sum += vsUniforms.nodesMatrices[in.skin[2]] * in.boneWeight[2];\n    sum += vsUniforms.nodesMatrices[in.skin[3]] * in.boneWeight[3];\n\n    position = sum * position;\n    position.w = 1;\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n\n    out.depth = out.position.z / out.position.w;\n\n    return out;\n}\n\nstruct FSOut {\n    @builtin(frag_depth) depth: f32,\n    @location(0) color: vec4f\n}\n\n@fragment fn fs(\n    in: VSOut,\n    @builtin(front_facing) isFront: bool\n) -> FSOut {\n    let texCoord: vec2f = (fsUniforms.tVertexAnim * vec3f(in.textureCoord.x, in.textureCoord.y, 1.)).xy;\n    var baseColor: vec4f = textureSample(fsUniformDiffuseTexture, fsUniformDiffuseSampler, texCoord);\n\n    // hand-made alpha-test\n    if (baseColor.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    var out: FSOut;\n    out.color = vec4f(1, 1, 1, 1);\n    out.depth = in.depth;\n    return out;\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/skeleton.wgsl?raw
-	var skeleton_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) color: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) color: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.color = in.color;\n    return out;\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    return vec4f(in.color, 1);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/env.wgsl?raw
-	var env_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var fsUniformSampler: sampler;\n@group(1) @binding(1) var fsUniformTexture: texture_cube<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) localPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    let rotView: mat4x4f = mat4x4f(\n        vec4f(vsUniforms.mvMatrix[0].xyz, 0),\n        vec4f(vsUniforms.mvMatrix[1].xyz, 0),\n        vec4f(vsUniforms.mvMatrix[2].xyz, 0),\n        vec4f(0, 0, 0, 1)\n    );\n\n    let clipPos: vec4f = vsUniforms.pMatrix * rotView * 1000. * vec4f(in.vertexPosition, 1.0);\n\n    var out: VSOut;\n    out.position = clipPos;\n    out.localPos = in.vertexPosition;\n    return out;\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    return textureSample(fsUniformTexture, fsUniformSampler, in.localPos);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/envToCubemap.wgsl?raw
-	var envToCubemap_default = "const invAtan: vec2f = vec2f(0.1591, 0.3183);\n\nstruct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var fsUniformSampler: sampler;\n@group(1) @binding(1) var fsUniformTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) localPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * vec4f(in.vertexPosition, 1);\n    out.localPos = in.vertexPosition;\n    return out;\n}\n\nfn SampleSphericalMap(v: vec3f) -> vec2f {\n    // vec2 uv = vec2(atan(v.z, v.x), asin(v.y));\n    var uv: vec2f = vec2f(atan2(v.x, v.y), asin(-v.z));\n    uv *= invAtan;\n    uv += 0.5;\n    return uv;\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    let uv: vec2f = SampleSphericalMap(normalize(in.localPos)); // make sure to normalize localPos\n    let color: vec3f = textureSample(fsUniformTexture, fsUniformSampler, uv).rgb;\n\n    return vec4f(color, 1.0);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/convoluteEnvDiffuse.wgsl?raw
-	var convoluteEnvDiffuse_default = "const PI: f32 = 3.14159265359;\nconst gamma: f32 = 2.2;\nconst sampleDelta: f32 = 0.025;\n\nstruct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var fsUniformSampler: sampler;\n@group(1) @binding(1) var fsUniformTexture: texture_cube<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) localPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * vec4f(in.vertexPosition, 1);\n    out.localPos = in.vertexPosition;\n    return out;\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    var irradiance: vec3f = vec3f(0);\n\n    // the sample direction equals the hemisphere's orientation\n    let normal: vec3f = normalize(in.localPos);\n\n    var up: vec3f = vec3f(0.0, 1.0, 0.0);\n    let right: vec3f = normalize(cross(up, normal));\n    up = normalize(cross(normal, right));\n\n    var nrSamples: i32 = 0;\n    for (var phi: f32 = 0.0; phi < 2.0 * PI; phi += sampleDelta)\n    {\n        for (var theta: f32 = 0.0; theta < 0.5 * PI; theta += sampleDelta)\n        {\n            // spherical to cartesian (in tangent space)\n            let tangentSample: vec3f = vec3f(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));\n            // tangent space to world\n            let sampleVec: vec3f = tangentSample.x * right + tangentSample.y * up + tangentSample.z * normal;\n\n            irradiance += pow(textureSample(fsUniformTexture, fsUniformSampler, sampleVec).rgb, vec3f(gamma)) * cos(theta) * sin(theta);\n            nrSamples++;\n        }\n    }\n    irradiance = PI * irradiance * (1.0 / f32(nrSamples));\n\n    return vec4f(irradiance, 1.0);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/prefilterEnv.wgsl?raw
-	var prefilterEnv_default = "const PI: f32 = 3.14159265359;\nconst gamma: f32 = 2.2;\n\nstruct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\nstruct FSUniforms {\n    roughness: f32,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformSampler: sampler;\n@group(1) @binding(2) var fsUniformTexture: texture_cube<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) localPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * vec4f(in.vertexPosition, 1);\n    out.localPos = in.vertexPosition;\n    return out;\n}\n\nfn RadicalInverse_VdC(bits: u32) -> f32 {\n    var res: u32 = bits;\n    res = (res << 16u) | (res >> 16u);\n    res = ((res & 0x55555555u) << 1u) | ((res & 0xAAAAAAAAu) >> 1u);\n    res = ((res & 0x33333333u) << 2u) | ((res & 0xCCCCCCCCu) >> 2u);\n    res = ((res & 0x0F0F0F0Fu) << 4u) | ((res & 0xF0F0F0F0u) >> 4u);\n    res = ((res & 0x00FF00FFu) << 8u) | ((res & 0xFF00FF00u) >> 8u);\n    return f32(res) * 2.3283064365386963e-10; // / 0x100000000\n}\n\nfn Hammersley(i: u32, N: u32) -> vec2f {\n    return vec2f(f32(i)/f32(N), RadicalInverse_VdC(i));\n}\n\nfn ImportanceSampleGGX(Xi: vec2f, N: vec3f, roughness: f32) -> vec3f {\n    let a: f32 = roughness * roughness;\n\n    let phi: f32 = 2.0 * PI * Xi.x;\n    let cosTheta: f32 = sqrt((1.0 - Xi.y) / (1.0 + (a*a - 1.0) * Xi.y));\n    let sinTheta: f32 = sqrt(1.0 - cosTheta*cosTheta);\n\n    // from spherical coordinates to cartesian coordinates\n    var H: vec3f;\n    H.x = cos(phi) * sinTheta;\n    H.y = sin(phi) * sinTheta;\n    H.z = cosTheta;\n\n    // from tangent-space vector to world-space sample vector\n    var up: vec3f;\n    if (abs(N.z) < 0.999) {\n        up = vec3f(0.0, 0.0, 1.0);\n    } else {\n        up = vec3f(1.0, 0.0, 0.0);\n    }\n    let tangent: vec3f   = normalize(cross(up, N));\n    let bitangent: vec3f = cross(N, tangent);\n\n    let sampleVec: vec3f = tangent * H.x + bitangent * H.y + N * H.z;\n\n    return normalize(sampleVec);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    let N: vec3f = normalize(in.localPos);\n    let R: vec3f = N;\n    let V: vec3f = R;\n\n    const SAMPLE_COUNT: u32 = 1024u;\n    var totalWeight: f32 = 0.0;\n    var prefilteredColor: vec3f = vec3f(0.0);\n    for(var i: u32 = 0u; i < SAMPLE_COUNT; i++)\n    {\n        let Xi: vec2f = Hammersley(i, SAMPLE_COUNT);\n        let H: vec3f  = ImportanceSampleGGX(Xi, N, fsUniforms.roughness);\n        let L: vec3f  = normalize(2.0 * dot(V, H) * H - V);\n\n        let NdotL: f32 = max(dot(N, L), 0.0);\n        if(NdotL > 0.0) {\n            prefilteredColor += pow(textureSampleLevel(fsUniformTexture, fsUniformSampler, L, 0).rgb, vec3f(gamma)) * NdotL;\n            totalWeight      += NdotL;\n        }\n    }\n    prefilteredColor = prefilteredColor / totalWeight;\n\n    return vec4f(prefilteredColor, 1.0);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/integrateBRDF.wgsl?raw
-	var integrateBRDF_default = "const PI: f32 = 3.14159265359;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) localPos: vec3f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var out: VSOut;\n    out.position = vec4f(in.vertexPosition, 1);\n    out.localPos = in.vertexPosition;\n    return out;\n}\n\nfn RadicalInverse_VdC(bits: u32) -> f32 {\n    var res: u32 = bits;\n    res = (res << 16u) | (res >> 16u);\n    res = ((res & 0x55555555u) << 1u) | ((res & 0xAAAAAAAAu) >> 1u);\n    res = ((res & 0x33333333u) << 2u) | ((res & 0xCCCCCCCCu) >> 2u);\n    res = ((res & 0x0F0F0F0Fu) << 4u) | ((res & 0xF0F0F0F0u) >> 4u);\n    res = ((res & 0x00FF00FFu) << 8u) | ((res & 0xFF00FF00u) >> 8u);\n    return f32(res) * 2.3283064365386963e-10; // / 0x100000000\n}\n\nfn Hammersley(i: u32, N: u32) -> vec2f {\n    return vec2f(f32(i)/f32(N), RadicalInverse_VdC(i));\n}\n\nfn ImportanceSampleGGX(Xi: vec2f, N: vec3f, roughness: f32) -> vec3f {\n    let a: f32 = roughness * roughness;\n\n    let phi: f32 = 2.0 * PI * Xi.x;\n    let cosTheta: f32 = sqrt((1.0 - Xi.y) / (1.0 + (a*a - 1.0) * Xi.y));\n    let sinTheta: f32 = sqrt(1.0 - cosTheta*cosTheta);\n\n    // from spherical coordinates to cartesian coordinates\n    var H: vec3f;\n    H.x = cos(phi) * sinTheta;\n    H.y = sin(phi) * sinTheta;\n    H.z = cosTheta;\n\n    // from tangent-space vector to world-space sample vector\n    var up: vec3f;\n    if (abs(N.z) < 0.999) {\n        up = vec3f(0.0, 0.0, 1.0);\n    } else {\n        up = vec3f(1.0, 0.0, 0.0);\n    }\n    let tangent: vec3f   = normalize(cross(up, N));\n    let bitangent: vec3f = cross(N, tangent);\n\n    let sampleVec: vec3f = tangent * H.x + bitangent * H.y + N * H.z;\n\n    return normalize(sampleVec);\n}\n\nfn geometrySchlickGGX(nDotV: f32, roughness: f32) -> f32 {\n    let r: f32 = roughness + 1.;\n    let k: f32 = r * r / 8.;\n    // float k = roughness * roughness / 2.;\n\n    let num: f32 = nDotV;\n    let denom: f32 = nDotV * (1. - k) + k;\n\n    return num / denom;\n}\n\nfn geometrySmith(normal: vec3f, viewDir: vec3f, lightDir: vec3f, roughness: f32) -> f32 {\n    let nDotV: f32 = max(dot(normal, viewDir), .0);\n    let nDotL: f32 = max(dot(normal, lightDir), .0);\n    let ggx2: f32  = geometrySchlickGGX(nDotV, roughness);\n    let ggx1: f32  = geometrySchlickGGX(nDotL, roughness);\n\n    return ggx1 * ggx2;\n}\n\nfn IntegrateBRDF(NdotV: f32, roughness: f32) -> vec2f {\n    var V: vec3f;\n    V.x = sqrt(1.0 - NdotV*NdotV);\n    V.y = 0.0;\n    V.z = NdotV;\n\n    var A: f32 = 0.0;\n    var B: f32 = 0.0;\n\n    let N: vec3f = vec3f(0.0, 0.0, 1.0);\n\n    const SAMPLE_COUNT: u32 = 1024u;\n    for(var i: u32 = 0u; i < SAMPLE_COUNT; i++) {\n        let Xi: vec2f = Hammersley(i, SAMPLE_COUNT);\n        let H: vec3f  = ImportanceSampleGGX(Xi, N, roughness);\n        let L: vec3f  = normalize(2.0 * dot(V, H) * H - V);\n\n        let NdotL: f32 = max(L.z, 0.0);\n        let NdotH: f32 = max(H.z, 0.0);\n        let VdotH: f32 = max(dot(V, H), 0.0);\n\n        if (NdotL > 0.0) {\n            let G: f32 = geometrySmith(N, V, L, roughness);\n            let G_Vis: f32 = (G * VdotH) / (NdotH * NdotV);\n            let Fc: f32 = pow(1.0 - VdotH, 5.0);\n\n            A += (1.0 - Fc) * G_Vis;\n            B += Fc * G_Vis;\n        }\n    }\n    A /= f32(SAMPLE_COUNT);\n    B /= f32(SAMPLE_COUNT);\n\n    return vec2f(A, B);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    return vec4f(IntegrateBRDF((in.localPos.x + 1.0) * .5, (in.localPos.y + 1.0) * .5), 0., 1.);\n}\n";
-	//#endregion
-	//#region renderer/shaders/webgpu/mips.wgsl?raw
-	var mips_default = "struct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) texCoord: vec2f,\n};\n\n@vertex fn vs(\n    @location(0) position: vec2f\n) -> VSOut {\n    var vsOutput: VSOut;\n    vsOutput.position = vec4f(position * 2.0 - 1.0, 0.0, 1.0);\n    vsOutput.texCoord = vec2f(position.x, 1.0 - position.y);\n    return vsOutput;\n}\n\n@group(0) @binding(0) var textureSampler: sampler;\n@group(0) @binding(1) var textureView: texture_2d<f32>;\n\n@fragment fn fs(\n    fsInput: VSOut\n) -> @location(0) vec4f {\n    return textureSample(textureView, textureSampler, fsInput.texCoord);\n}";
-	//#endregion
-	//#region renderer/generateMips.ts
-	var sampler;
-	var module;
-	var buffer;
-	var pipelineByFormat = /* @__PURE__ */ new WeakMap();
-	function generateMips(device, texture) {
-		if (!buffer) {
-			buffer = device.createBuffer({
-				label: "mips vertex buffer",
-				size: 48,
-				usage: GPUBufferUsage.VERTEX,
-				mappedAtCreation: true
-			});
-			new Float32Array(buffer.getMappedRange(0, buffer.size)).set([
-				0,
-				0,
-				1,
-				0,
-				0,
-				1,
-				0,
-				1,
-				1,
-				0,
-				1,
-				1
-			]);
-			buffer.unmap();
-			module = device.createShaderModule({
-				label: "mips shader module",
-				code: mips_default
-			});
-			sampler = device.createSampler({
-				label: "mips sampler",
-				minFilter: "linear"
-			});
-		}
-		if (!pipelineByFormat[texture.format]) pipelineByFormat[texture.format] = device.createRenderPipeline({
-			label: "mips pipeline",
-			layout: "auto",
-			vertex: {
-				module,
-				buffers: [{
-					arrayStride: 8,
-					attributes: [{
-						shaderLocation: 0,
-						offset: 0,
-						format: "float32x2"
-					}]
-				}]
-			},
-			fragment: {
-				module,
-				targets: [{ format: texture.format }]
-			}
-		});
-		const pipeline = pipelineByFormat[texture.format];
-		const encoder = device.createCommandEncoder({ label: "mips encoder" });
-		for (let i = 1; i < texture.mipLevelCount; ++i) for (let j = 0; j < texture.depthOrArrayLayers; ++j) {
-			const bindGroup = device.createBindGroup({
-				layout: pipeline.getBindGroupLayout(0),
-				entries: [{
-					binding: 0,
-					resource: sampler
-				}, {
-					binding: 1,
-					resource: texture.createView({
-						dimension: "2d",
-						baseMipLevel: i - 1,
-						mipLevelCount: 1,
-						baseArrayLayer: j,
-						arrayLayerCount: 1
-					})
-				}]
-			});
-			const renderPassDescriptor = {
-				label: "mips render pass",
-				colorAttachments: [{
-					view: texture.createView({
-						dimension: "2d",
-						baseMipLevel: i,
-						mipLevelCount: 1,
-						baseArrayLayer: j,
-						arrayLayerCount: 1
-					}),
-					loadOp: "clear",
-					storeOp: "store"
-				}]
-			};
-			const pass = encoder.beginRenderPass(renderPassDescriptor);
-			pass.setPipeline(pipeline);
-			pass.setVertexBuffer(0, buffer);
-			pass.setBindGroup(0, bindGroup);
-			pass.draw(6);
-			pass.end();
-		}
-		const commandBuffer = encoder.finish();
-		device.queue.submit([commandBuffer]);
-	}
-	//#endregion
-	//#region renderer/modelRenderer.ts
-	var MAX_NODES = 254;
-	var ENV_MAP_SIZE = 2048;
-	var ENV_CONVOLUTE_DIFFUSE_SIZE = 32;
-	var ENV_PREFILTER_SIZE = 128;
-	var MAX_ENV_MIP_LEVELS = 8;
-	var BRDF_LUT_SIZE = 512;
-	var MULTISAMPLE = 4;
-	var FILTER_MODES_WITH_DEPTH_WRITE = new Set([0, 1]);
-	var vertexShaderHardwareSkinning = /* @__PURE__ */ sdHardwareSkinning_vs_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES));
-	var vertexShaderHDHardwareSkinningOld = /* @__PURE__ */ hdHardwareSkinningOld_vs_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES));
-	var vertexShaderHDHardwareSkinningNew = /* @__PURE__ */ hdHardwareSkinningNew_vs_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES));
-	var fragmentShaderHDNew = /* @__PURE__ */ hdNew_fs_default.replace(/\$\{MAX_ENV_MIP_LEVELS}/g, String(MAX_ENV_MIP_LEVELS.toFixed(1)));
-	var sdShader = /* @__PURE__ */ sd_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES));
-	var hdShader = /* @__PURE__ */ hd_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES)).replace(/\$\{MAX_ENV_MIP_LEVELS}/g, String(MAX_ENV_MIP_LEVELS.toFixed(1)));
-	var depthShader = /* @__PURE__ */ depth_default.replace(/\$\{MAX_NODES}/g, String(MAX_NODES));
-	var translation = create$2();
-	var rotation = create();
-	var scaling = create$2();
-	var defaultTranslation = fromValues$2(0, 0, 0);
-	var defaultRotation = fromValues(0, 0, 0, 1);
-	var defaultScaling = fromValues$2(1, 1, 1);
-	var tempParentRotationQuat = create();
-	var tempParentRotationMat = create$3();
-	var tempCameraMat = create$3();
-	var tempTransformedPivotPoint = create$2();
-	var tempAxis = create$2();
-	var tempLockQuat = create();
-	var tempLockMat = create$3();
-	var tempXAxis = create$2();
-	var tempCameraVec = create$2();
-	var tempCross0 = create$2();
-	var tempCross1 = create$2();
-	var tempPos = create$2();
-	var tempSum = create$2();
-	var tempVec3 = create$2();
-	var identifyMat3 = create$4();
-	var texCoordMat4 = create$3();
-	var texCoordMat3 = create$4();
-	var GPU_LAYER_PROPS = [
-		[
-			"none",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "one",
-					dstFactor: "zero"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "one",
-					dstFactor: "zero"
-				}
-			},
-			{
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"transparent",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "src-alpha",
-					dstFactor: "one-minus-src-alpha"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "one",
-					dstFactor: "one-minus-src-alpha"
-				}
-			},
-			{
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"blend",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "src-alpha",
-					dstFactor: "one-minus-src-alpha"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "one",
-					dstFactor: "one-minus-src-alpha"
-				}
-			},
-			{
-				depthWriteEnabled: false,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"additive",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "src",
-					dstFactor: "one"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "src",
-					dstFactor: "one"
-				}
-			},
-			{
-				depthWriteEnabled: false,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"addAlpha",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "src-alpha",
-					dstFactor: "one"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "src-alpha",
-					dstFactor: "one"
-				}
-			},
-			{
-				depthWriteEnabled: false,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"modulate",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "zero",
-					dstFactor: "src"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "zero",
-					dstFactor: "one"
-				}
-			},
-			{
-				depthWriteEnabled: false,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		],
-		[
-			"modulate2x",
-			{
-				color: {
-					operation: "add",
-					srcFactor: "dst",
-					dstFactor: "src"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "zero",
-					dstFactor: "one"
-				}
-			},
-			{
-				depthWriteEnabled: false,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}
-		]
-	];
-	var ModelRenderer = class {
-		constructor(model) {
-			this.gpuPipelines = {};
-			this.vertexBuffer = [];
-			this.normalBuffer = [];
-			this.vertices = [];
-			this.texCoordBuffer = [];
-			this.indexBuffer = [];
-			this.wireframeIndexBuffer = [];
-			this.wireframeIndexGPUBuffer = [];
-			this.groupBuffer = [];
-			this.skinWeightBuffer = [];
-			this.tangentBuffer = [];
-			this.gpuVertexBuffer = [];
-			this.gpuNormalBuffer = [];
-			this.gpuTexCoordBuffer = [];
-			this.gpuGroupBuffer = [];
-			this.gpuIndexBuffer = [];
-			this.gpuSkinWeightBuffer = [];
-			this.gpuTangentBuffer = [];
-			this.gpuFSUniformsBuffers = [];
-			this.isHD = model.Geosets?.some((it) => it.SkinWeights?.length > 0);
-			this.shaderProgramLocations = {
-				vertexPositionAttribute: null,
-				normalsAttribute: null,
-				textureCoordAttribute: null,
-				groupAttribute: null,
-				skinAttribute: null,
-				weightAttribute: null,
-				tangentAttribute: null,
-				pMatrixUniform: null,
-				mvMatrixUniform: null,
-				samplerUniform: null,
-				normalSamplerUniform: null,
-				ormSamplerUniform: null,
-				replaceableColorUniform: null,
-				replaceableTypeUniform: null,
-				discardAlphaLevelUniform: null,
-				tVertexAnimUniform: null,
-				wireframeUniform: null,
-				nodesMatricesAttributes: null,
-				lightPosUniform: null,
-				lightColorUniform: null,
-				cameraPosUniform: null,
-				shadowParamsUniform: null,
-				shadowMapSamplerUniform: null,
-				shadowMapLightMatrixUniform: null,
-				hasEnvUniform: null,
-				irradianceMapUniform: null,
-				prefilteredEnvUniform: null,
-				brdfLUTUniform: null
-			};
-			this.skeletonShaderProgramLocations = {
-				vertexPositionAttribute: null,
-				colorAttribute: null,
-				mvMatrixUniform: null,
-				pMatrixUniform: null
-			};
-			this.model = model;
-			this.rendererData = {
-				model,
-				frame: 0,
-				animation: null,
-				animationInfo: null,
-				globalSequencesFrames: [],
-				rootNode: null,
-				nodes: [],
-				geosetAnims: [],
-				geosetAlpha: [],
-				materialLayerTextureID: [],
-				materialLayerNormalTextureID: [],
-				materialLayerOrmTextureID: [],
-				materialLayerReflectionTextureID: [],
-				teamColor: null,
-				cameraPos: null,
-				cameraQuat: null,
-				lightPos: null,
-				lightColor: null,
-				shadowBias: 0,
-				shadowSmoothingStep: 0,
-				textures: {},
-				gpuTextures: {},
-				gpuSamplers: [],
-				gpuDepthSampler: null,
-				gpuEmptyTexture: null,
-				gpuEmptyCubeTexture: null,
-				gpuDepthEmptyTexture: null,
-				envTextures: {},
-				gpuEnvTextures: {},
-				requiredEnvMaps: {},
-				irradianceMap: {},
-				gpuIrradianceMap: {},
-				prefilteredEnvMap: {},
-				gpuPrefilteredEnvMap: {}
-			};
-			this.rendererData.teamColor = fromValues$2(1, 0, 0);
-			this.rendererData.cameraPos = create$2();
-			this.rendererData.cameraQuat = create();
-			this.rendererData.lightPos = fromValues$2(1e3, 1e3, 1e3);
-			this.rendererData.lightColor = fromValues$2(1, 1, 1);
-			this.setSequence(0);
-			this.rendererData.rootNode = {
-				node: {},
-				matrix: create$3(),
-				childs: []
-			};
-			for (const node of model.Nodes) if (node) this.rendererData.nodes[node.ObjectId] = {
-				node,
-				matrix: create$3(),
-				childs: []
-			};
-			for (const node of model.Nodes) if (node) if (!node.Parent && node.Parent !== 0) this.rendererData.rootNode.childs.push(this.rendererData.nodes[node.ObjectId]);
-			else this.rendererData.nodes[node.Parent].childs.push(this.rendererData.nodes[node.ObjectId]);
-			if (model.GlobalSequences) for (let i = 0; i < model.GlobalSequences.length; ++i) this.rendererData.globalSequencesFrames[i] = 0;
-			for (let i = 0; i < model.GeosetAnims.length; ++i) this.rendererData.geosetAnims[model.GeosetAnims[i].GeosetId] = model.GeosetAnims[i];
-			for (let i = 0; i < model.Materials.length; ++i) {
-				this.rendererData.materialLayerTextureID[i] = new Array(model.Materials[i].Layers.length);
-				this.rendererData.materialLayerNormalTextureID[i] = new Array(model.Materials[i].Layers.length);
-				this.rendererData.materialLayerOrmTextureID[i] = new Array(model.Materials[i].Layers.length);
-				this.rendererData.materialLayerReflectionTextureID[i] = new Array(model.Materials[i].Layers.length);
-			}
-			this.interp = new ModelInterp(this.rendererData);
-			this.particlesController = new ParticlesController(this.interp, this.rendererData);
-			this.ribbonsController = new RibbonsController(this.interp, this.rendererData);
-		}
-		destroy() {
-			if (this.particlesController) {
-				this.particlesController.destroy();
-				this.particlesController = null;
-			}
-			if (this.ribbonsController) {
-				this.ribbonsController.destroy();
-				this.ribbonsController = null;
-			}
-			if (this.device) {
-				for (const buffer of this.wireframeIndexGPUBuffer) buffer.destroy();
-				this.gpuMultisampleTexture?.destroy();
-				this.gpuDepthTexture?.destroy();
-				for (const buffer of this.gpuVertexBuffer) buffer.destroy();
-				for (const buffer of this.gpuNormalBuffer) buffer.destroy();
-				for (const buffer of this.gpuTexCoordBuffer) buffer.destroy();
-				for (const buffer of this.gpuGroupBuffer) buffer.destroy();
-				for (const buffer of this.gpuIndexBuffer) buffer.destroy();
-				for (const buffer of this.gpuSkinWeightBuffer) buffer.destroy();
-				for (const buffer of this.gpuTangentBuffer) buffer.destroy();
-				this.gpuVSUniformsBuffer?.destroy();
-				for (const materialID in this.gpuFSUniformsBuffers) for (const buffer of this.gpuFSUniformsBuffers[materialID]) buffer.destroy();
-				if (this.skeletonGPUVertexBuffer) {
-					this.skeletonGPUVertexBuffer.destroy();
-					this.skeletonGPUVertexBuffer = null;
-				}
-				if (this.skeletonGPUColorBuffer) {
-					this.skeletonGPUColorBuffer.destroy();
-					this.skeletonGPUColorBuffer = null;
-				}
-				if (this.skeletonGPUUniformsBuffer) {
-					this.skeletonGPUUniformsBuffer.destroy();
-					this.skeletonGPUUniformsBuffer = null;
-				}
-				if (this.envVSUniformsBuffer) {
-					this.envVSUniformsBuffer.destroy();
-					this.envVSUniformsBuffer = null;
-				}
-				if (this.cubeGPUVertexBuffer) {
-					this.cubeGPUVertexBuffer.destroy();
-					this.cubeGPUVertexBuffer = null;
-				}
-				for (const buffer of this.wireframeIndexGPUBuffer) buffer?.destroy();
-			}
-			if (this.gl) {
-				if (this.skeletonShaderProgram) {
-					if (this.skeletonVertexShader) {
-						this.gl.detachShader(this.skeletonShaderProgram, this.skeletonVertexShader);
-						this.gl.deleteShader(this.skeletonVertexShader);
-						this.skeletonVertexShader = null;
-					}
-					if (this.skeletonFragmentShader) {
-						this.gl.detachShader(this.skeletonShaderProgram, this.skeletonFragmentShader);
-						this.gl.deleteShader(this.skeletonFragmentShader);
-						this.skeletonFragmentShader = null;
-					}
-					this.gl.deleteProgram(this.skeletonShaderProgram);
-					this.skeletonShaderProgram = null;
-				}
-				if (this.shaderProgram) {
-					if (this.vertexShader) {
-						this.gl.detachShader(this.shaderProgram, this.vertexShader);
-						this.gl.deleteShader(this.vertexShader);
-						this.vertexShader = null;
-					}
-					if (this.fragmentShader) {
-						this.gl.detachShader(this.shaderProgram, this.fragmentShader);
-						this.gl.deleteShader(this.fragmentShader);
-						this.fragmentShader = null;
-					}
-					this.gl.deleteProgram(this.shaderProgram);
-					this.shaderProgram = null;
-				}
-				this.destroyShaderProgramObject(this.envToCubemap);
-				this.destroyShaderProgramObject(this.envSphere);
-				this.destroyShaderProgramObject(this.convoluteDiffuseEnv);
-				this.destroyShaderProgramObject(this.prefilterEnv);
-				this.destroyShaderProgramObject(this.integrateBRDF);
-				this.gl.deleteBuffer(this.cubeVertexBuffer);
-				this.gl.deleteBuffer(this.squareVertexBuffer);
-			}
-		}
-		initRequiredEnvMaps() {
-			if (this.model.Version >= 1e3 && (isWebGL2(this.gl) || this.device)) this.model.Materials.forEach((material) => {
-				let layer;
-				if (material.Shader === "Shader_HD_DefaultUnit" && material.Layers.length === 6 && typeof material.Layers[5].TextureID === "number" || this.model.Version >= 1100 && (layer = material.Layers.find((it) => it.ShaderTypeId === 1 && it.ReflectionsTextureID)) && typeof layer.ReflectionsTextureID === "number") {
-					const id = this.model.Version >= 1100 && layer ? layer.ReflectionsTextureID : material.Layers[5].TextureID;
-					this.rendererData.requiredEnvMaps[this.model.Textures[id].Image] = true;
-				}
-			});
-		}
-		initGL(glContext) {
-			this.gl = glContext;
-			this.softwareSkinning = this.gl.getParameter(this.gl.MAX_VERTEX_UNIFORM_VECTORS) < 4 * (MAX_NODES + 2);
-			this.anisotropicExt = this.gl.getExtension("EXT_texture_filter_anisotropic") || this.gl.getExtension("MOZ_EXT_texture_filter_anisotropic") || this.gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
-			this.colorBufferFloatExt = this.gl.getExtension("EXT_color_buffer_float");
-			this.initRequiredEnvMaps();
-			this.initShaders();
-			this.initBuffers();
-			this.initCube();
-			this.initSquare();
-			this.initBRDFLUT();
-			this.particlesController.initGL(glContext);
-			this.ribbonsController.initGL(glContext);
-		}
-		async initGPUDevice(canvas, device, context) {
-			this.canvas = canvas;
-			this.device = device;
-			this.gpuContext = context;
-			this.initRequiredEnvMaps();
-			this.initGPUShaders();
-			this.initGPUPipeline();
-			this.initGPUBuffers();
-			this.initGPUUniformBuffers();
-			this.initGPUMultisampleTexture();
-			this.initGPUDepthTexture();
-			this.initGPUEmptyTexture();
-			this.initCube();
-			this.initGPUBRDFLUT();
-			this.particlesController.initGPUDevice(device);
-			this.ribbonsController.initGPUDevice(device);
-		}
-		setTextureImage(path, img) {
-			if (this.device) {
-				const texture = this.rendererData.gpuTextures[path] = this.device.createTexture({
-					size: [img.width, img.height],
-					format: "rgba8unorm",
-					usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
-				});
-				this.device.queue.copyExternalImageToTexture({ source: img }, { texture }, {
-					width: img.width,
-					height: img.height
-				});
-				generateMips(this.device, texture);
-				this.processEnvMaps(path);
-			} else {
-				this.rendererData.textures[path] = this.gl.createTexture();
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[path]);
-				this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, img);
-				const flags = this.model.Textures.find((it) => it.Image === path)?.Flags || 0;
-				this.setTextureParameters(flags, true);
-				this.gl.generateMipmap(this.gl.TEXTURE_2D);
-				this.processEnvMaps(path);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, null);
-			}
-		}
-		setTextureImageData(path, imageData) {
-			let count = 1;
-			for (let i = 1; i < imageData.length; ++i, ++count) if (imageData[i].width !== imageData[i - 1].width / 2 || imageData[i].height !== imageData[i - 1].height / 2) break;
-			if (this.device) {
-				const texture = this.rendererData.gpuTextures[path] = this.device.createTexture({
-					size: [imageData[0].width, imageData[0].height],
-					format: "rgba8unorm",
-					usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-					mipLevelCount: count
-				});
-				for (let i = 0; i < count; ++i) this.device.queue.writeTexture({
-					texture,
-					mipLevel: i
-				}, imageData[i].data, { bytesPerRow: imageData[i].width * 4 }, {
-					width: imageData[i].width,
-					height: imageData[i].height
-				});
-				this.processEnvMaps(path);
-			} else {
-				this.rendererData.textures[path] = this.gl.createTexture();
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[path]);
-				for (let i = 0; i < count; ++i) this.gl.texImage2D(this.gl.TEXTURE_2D, i, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, imageData[i]);
-				const flags = this.model.Textures.find((it) => it.Image === path)?.Flags || 0;
-				this.setTextureParameters(flags, false);
-				this.processEnvMaps(path);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, null);
-			}
-		}
-		setTextureCompressedImage(path, format, imageData, ddsInfo) {
-			this.rendererData.textures[path] = this.gl.createTexture();
-			this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[path]);
-			const view = new Uint8Array(imageData);
-			let count = 1;
-			for (let i = 1; i < ddsInfo.images.length; ++i) {
-				const image = ddsInfo.images[i];
-				if (image.shape.width >= 2 && image.shape.height >= 2) count = i + 1;
-			}
-			if (isWebGL2(this.gl)) {
-				this.gl.texStorage2D(this.gl.TEXTURE_2D, count, format, ddsInfo.images[0].shape.width, ddsInfo.images[0].shape.height);
-				for (let i = 0; i < count; ++i) {
-					const image = ddsInfo.images[i];
-					this.gl.compressedTexSubImage2D(this.gl.TEXTURE_2D, i, 0, 0, image.shape.width, image.shape.height, format, view.subarray(image.offset, image.offset + image.length));
-				}
-			} else for (let i = 0; i < count; ++i) {
-				const image = ddsInfo.images[i];
-				this.gl.compressedTexImage2D(this.gl.TEXTURE_2D, i, format, image.shape.width, image.shape.height, 0, view.subarray(image.offset, image.offset + image.length));
-			}
-			const flags = this.model.Textures.find((it) => it.Image === path)?.Flags || 0;
-			this.setTextureParameters(flags, isWebGL2(this.gl));
-			this.processEnvMaps(path);
-			this.gl.bindTexture(this.gl.TEXTURE_2D, null);
-		}
-		setGPUTextureCompressedImage(path, format, imageData, ddsInfo) {
-			const view = new Uint8Array(imageData);
-			let count = 1;
-			for (let i = 1; i < ddsInfo.images.length; ++i) {
-				const image = ddsInfo.images[i];
-				if (image.shape.width >= 4 && image.shape.height >= 4) count = i + 1;
-			}
-			const texture = this.rendererData.gpuTextures[path] = this.device.createTexture({
-				size: [ddsInfo.shape.width, ddsInfo.shape.height],
-				format,
-				usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-				mipLevelCount: count
-			});
-			for (let i = 0; i < count; ++i) {
-				const image = ddsInfo.images[i];
-				this.device.queue.writeTexture({
-					texture,
-					mipLevel: i
-				}, view.subarray(image.offset, image.offset + image.length), { bytesPerRow: image.shape.width * (format === "bc1-rgba-unorm" ? 2 : 4) }, {
-					width: image.shape.width,
-					height: image.shape.height
-				});
-			}
-			this.processEnvMaps(path);
-		}
-		setCamera(cameraPos, cameraQuat) {
-			copy$2(this.rendererData.cameraPos, cameraPos);
-			copy(this.rendererData.cameraQuat, cameraQuat);
-		}
-		setLightPosition(lightPos) {
-			copy$2(this.rendererData.lightPos, lightPos);
-		}
-		setLightColor(lightColor) {
-			copy$2(this.rendererData.lightColor, lightColor);
-		}
-		setSequence(index) {
-			this.rendererData.animation = index;
-			this.rendererData.animationInfo = this.model.Sequences[this.rendererData.animation];
-			this.rendererData.frame = this.rendererData.animationInfo.Interval[0];
-		}
-		getSequence() {
-			return this.rendererData.animation;
-		}
-		setFrame(frame) {
-			const index = this.model.Sequences.findIndex((it) => it.Interval[0] <= frame && it.Interval[1] >= frame);
-			if (index < 0) return;
-			this.rendererData.animation = index;
-			this.rendererData.animationInfo = this.model.Sequences[this.rendererData.animation];
-			this.rendererData.frame = frame;
-		}
-		getFrame() {
-			return this.rendererData.frame;
-		}
-		setTeamColor(color) {
-			copy$2(this.rendererData.teamColor, color);
-		}
-		update(delta) {
-			this.rendererData.frame += delta;
-			if (this.rendererData.frame > this.rendererData.animationInfo.Interval[1]) this.rendererData.frame = this.rendererData.animationInfo.Interval[0];
-			this.updateGlobalSequences(delta);
-			this.updateNode(this.rendererData.rootNode);
-			this.particlesController.update(delta);
-			this.ribbonsController.update(delta);
-			for (let i = 0; i < this.model.Geosets.length; ++i) this.rendererData.geosetAlpha[i] = this.findAlpha(i);
-			for (let materialId = 0; materialId < this.rendererData.materialLayerTextureID.length; ++materialId) for (let layerId = 0; layerId < this.rendererData.materialLayerTextureID[materialId].length; ++layerId) {
-				const layer = this.model.Materials[materialId].Layers[layerId];
-				const TextureID = layer.TextureID;
-				const NormalTextureID = layer.NormalTextureID;
-				const ORMTextureID = layer.ORMTextureID;
-				const ReflectionsTextureID = layer.ReflectionsTextureID;
-				if (typeof TextureID === "number") this.rendererData.materialLayerTextureID[materialId][layerId] = TextureID;
-				else this.rendererData.materialLayerTextureID[materialId][layerId] = this.interp.num(TextureID);
-				if (typeof NormalTextureID !== "undefined") this.rendererData.materialLayerNormalTextureID[materialId][layerId] = typeof NormalTextureID === "number" ? NormalTextureID : this.interp.num(NormalTextureID);
-				if (typeof ORMTextureID !== "undefined") this.rendererData.materialLayerOrmTextureID[materialId][layerId] = typeof ORMTextureID === "number" ? ORMTextureID : this.interp.num(ORMTextureID);
-				if (typeof ReflectionsTextureID !== "undefined") this.rendererData.materialLayerReflectionTextureID[materialId][layerId] = typeof ReflectionsTextureID === "number" ? ReflectionsTextureID : this.interp.num(ReflectionsTextureID);
-			}
-		}
-		render(mvMatrix, pMatrix, { wireframe, env, levelOfDetail = 0, useEnvironmentMap = false, shadowMapTexture, shadowMapMatrix, shadowBias, shadowSmoothingStep, depthTextureTarget }) {
-			if (depthTextureTarget && !this.isHD) return;
-			if (this.device) {
-				if (this.gpuMultisampleTexture.width !== this.canvas.width || this.gpuMultisampleTexture.height !== this.canvas.height) {
-					this.gpuMultisampleTexture.destroy();
-					this.initGPUMultisampleTexture();
-				}
-				if (this.gpuDepthTexture.width !== this.canvas.width || this.gpuDepthTexture.height !== this.canvas.height) {
-					this.gpuDepthTexture.destroy();
-					this.initGPUDepthTexture();
-				}
-				let renderPassDescriptor;
-				if (depthTextureTarget) renderPassDescriptor = {
-					label: "shadow renderPass",
-					colorAttachments: [],
-					depthStencilAttachment: {
-						view: depthTextureTarget.createView(),
-						depthClearValue: 1,
-						depthLoadOp: "clear",
-						depthStoreOp: "store"
-					}
-				};
-				else {
-					renderPassDescriptor = this.gpuRenderPassDescriptor;
-					if (MULTISAMPLE > 1) {
-						this.gpuRenderPassDescriptor.colorAttachments[0].view = this.gpuMultisampleTexture.createView();
-						this.gpuRenderPassDescriptor.colorAttachments[0].resolveTarget = this.gpuContext.getCurrentTexture().createView();
-					} else this.gpuRenderPassDescriptor.colorAttachments[0].view = this.gpuContext.getCurrentTexture().createView();
-					this.gpuRenderPassDescriptor.depthStencilAttachment = {
-						view: this.gpuDepthTexture.createView(),
-						depthClearValue: 1,
-						depthLoadOp: "clear",
-						depthStoreOp: "store"
-					};
-				}
-				const encoder = this.device.createCommandEncoder();
-				const pass = encoder.beginRenderPass(renderPassDescriptor);
-				if (env) this.renderEnvironmentGPU(pass, mvMatrix, pMatrix);
-				const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128 + 64 * MAX_NODES);
-				const VSUniformsViews = {
-					mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-					pMatrix: new Float32Array(VSUniformsValues, 64, 16),
-					nodesMatrices: new Float32Array(VSUniformsValues, 128, 16 * MAX_NODES)
-				};
-				VSUniformsViews.mvMatrix.set(mvMatrix);
-				VSUniformsViews.pMatrix.set(pMatrix);
-				for (let j = 0; j < MAX_NODES; ++j) if (this.rendererData.nodes[j]) VSUniformsViews.nodesMatrices.set(this.rendererData.nodes[j].matrix, j * 16);
-				this.device.queue.writeBuffer(this.gpuVSUniformsBuffer, 0, VSUniformsValues);
-				for (let i = 0; i < this.model.Geosets.length; ++i) {
-					const geoset = this.model.Geosets[i];
-					if (this.rendererData.geosetAlpha[i] < 1e-6) continue;
-					if (geoset.LevelOfDetail !== void 0 && geoset.LevelOfDetail !== levelOfDetail) continue;
-					if (wireframe && !this.wireframeIndexGPUBuffer[i]) this.createWireframeGPUBuffer(i);
-					const materialID = geoset.MaterialID;
-					const material = this.model.Materials[materialID];
-					pass.setVertexBuffer(0, this.gpuVertexBuffer[i]);
-					pass.setVertexBuffer(1, this.gpuNormalBuffer[i]);
-					pass.setVertexBuffer(2, this.gpuTexCoordBuffer[i]);
-					if (this.isHD) {
-						pass.setVertexBuffer(3, this.gpuTangentBuffer[i]);
-						pass.setVertexBuffer(4, this.gpuSkinWeightBuffer[i]);
-						pass.setVertexBuffer(5, this.gpuSkinWeightBuffer[i]);
-					} else pass.setVertexBuffer(3, this.gpuGroupBuffer[i]);
-					pass.setIndexBuffer(wireframe ? this.wireframeIndexGPUBuffer[i] : this.gpuIndexBuffer[i], "uint16");
-					if (this.isHD) {
-						const baseLayer = material.Layers[0];
-						if (depthTextureTarget && !FILTER_MODES_WITH_DEPTH_WRITE.has(baseLayer.FilterMode || 0)) continue;
-						const pipeline = depthTextureTarget ? this.gpuShadowPipeline : wireframe ? this.gpuWireframePipeline : this.getGPUPipeline(baseLayer);
-						pass.setPipeline(pipeline);
-						const textures = this.rendererData.materialLayerTextureID[materialID];
-						const normalTextres = this.rendererData.materialLayerNormalTextureID[materialID];
-						const ormTextres = this.rendererData.materialLayerOrmTextureID[materialID];
-						const envTextres = this.rendererData.materialLayerReflectionTextureID[materialID];
-						const diffuseTextureID = textures[0];
-						const diffuseTexture = this.model.Textures[diffuseTextureID];
-						const normalTextureID = baseLayer?.ShaderTypeId === 1 ? normalTextres[0] : textures[1];
-						const normalTexture = this.model.Textures[normalTextureID];
-						const ormTextureID = baseLayer?.ShaderTypeId === 1 ? ormTextres[0] : textures[2];
-						const ormTexture = this.model.Textures[ormTextureID];
-						const envTextureID = baseLayer?.ShaderTypeId === 1 ? envTextres[0] : textures[5];
-						const envTextureImage = this.model.Textures[envTextureID]?.Image;
-						const irradianceMap = this.rendererData.gpuIrradianceMap[envTextureImage];
-						const prefilteredEnv = this.rendererData.gpuPrefilteredEnvMap[envTextureImage];
-						const hasEnv = env && irradianceMap && prefilteredEnv;
-						this.gpuFSUniformsBuffers[materialID] ||= [];
-						let gpuFSUniformsBuffer = this.gpuFSUniformsBuffers[materialID][0];
-						if (!gpuFSUniformsBuffer) gpuFSUniformsBuffer = this.gpuFSUniformsBuffers[materialID][0] = this.device.createBuffer({
-							label: `fs uniforms ${materialID}`,
-							size: 192,
-							usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-						});
-						const tVetexAnim = this.getTexCoordMatrix(baseLayer);
-						const FSUniformsValues = /* @__PURE__ */ new ArrayBuffer(192);
-						const FSUniformsViews = {
-							replaceableColor: new Float32Array(FSUniformsValues, 0, 3),
-							discardAlphaLevel: new Float32Array(FSUniformsValues, 12, 1),
-							tVertexAnim: new Float32Array(FSUniformsValues, 16, 12),
-							lightPos: new Float32Array(FSUniformsValues, 64, 3),
-							hasEnv: new Uint32Array(FSUniformsValues, 76, 1),
-							lightColor: new Float32Array(FSUniformsValues, 80, 3),
-							wireframe: new Uint32Array(FSUniformsValues, 92, 1),
-							cameraPos: new Float32Array(FSUniformsValues, 96, 3),
-							shadowParams: new Float32Array(FSUniformsValues, 112, 3),
-							shadowMapLightMatrix: new Float32Array(FSUniformsValues, 128, 16)
-						};
-						FSUniformsViews.replaceableColor.set(this.rendererData.teamColor);
-						FSUniformsViews.discardAlphaLevel.set([baseLayer.FilterMode === FilterMode.Transparent ? .75 : 0]);
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(0, 3));
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(3, 6), 4);
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(6, 9), 8);
-						FSUniformsViews.lightPos.set(this.rendererData.lightPos);
-						FSUniformsViews.lightColor.set(this.rendererData.lightColor);
-						FSUniformsViews.cameraPos.set(this.rendererData.cameraPos);
-						if (shadowMapTexture && shadowMapMatrix) {
-							FSUniformsViews.shadowParams.set([
-								1,
-								shadowBias ?? 1e-6,
-								shadowSmoothingStep ?? 1 / 1024
-							]);
-							FSUniformsViews.shadowMapLightMatrix.set(shadowMapMatrix);
-						} else {
-							FSUniformsViews.shadowParams.set([
-								0,
-								0,
-								0
-							]);
-							FSUniformsViews.shadowMapLightMatrix.set([
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0,
-								0
-							]);
-						}
-						FSUniformsViews.hasEnv.set([hasEnv ? 1 : 0]);
-						FSUniformsViews.wireframe.set([wireframe ? 1 : 0]);
-						this.device.queue.writeBuffer(gpuFSUniformsBuffer, 0, FSUniformsValues);
-						const fsBindGroup = this.device.createBindGroup({
-							label: `fs uniforms ${materialID}`,
-							layout: this.fsBindGroupLayout,
-							entries: [
-								{
-									binding: 0,
-									resource: { buffer: gpuFSUniformsBuffer }
-								},
-								{
-									binding: 1,
-									resource: this.rendererData.gpuSamplers[diffuseTextureID]
-								},
-								{
-									binding: 2,
-									resource: (this.rendererData.gpuTextures[diffuseTexture.Image] || this.rendererData.gpuEmptyTexture).createView()
-								},
-								{
-									binding: 3,
-									resource: this.rendererData.gpuSamplers[normalTextureID]
-								},
-								{
-									binding: 4,
-									resource: (this.rendererData.gpuTextures[normalTexture.Image] || this.rendererData.gpuEmptyTexture).createView()
-								},
-								{
-									binding: 5,
-									resource: this.rendererData.gpuSamplers[ormTextureID]
-								},
-								{
-									binding: 6,
-									resource: (this.rendererData.gpuTextures[ormTexture.Image] || this.rendererData.gpuEmptyTexture).createView()
-								},
-								{
-									binding: 7,
-									resource: this.rendererData.gpuDepthSampler
-								},
-								{
-									binding: 8,
-									resource: (shadowMapTexture || this.rendererData.gpuDepthEmptyTexture).createView()
-								},
-								{
-									binding: 9,
-									resource: this.prefilterEnvSampler
-								},
-								{
-									binding: 10,
-									resource: (irradianceMap || this.rendererData.gpuEmptyCubeTexture).createView({ dimension: "cube" })
-								},
-								{
-									binding: 11,
-									resource: this.prefilterEnvSampler
-								},
-								{
-									binding: 12,
-									resource: (prefilteredEnv || this.rendererData.gpuEmptyCubeTexture).createView({ dimension: "cube" })
-								},
-								{
-									binding: 13,
-									resource: this.gpuBrdfSampler
-								},
-								{
-									binding: 14,
-									resource: this.gpuBrdfLUT.createView()
-								}
-							]
-						});
-						pass.setBindGroup(0, this.gpuVSUniformsBindGroup);
-						pass.setBindGroup(1, fsBindGroup);
-						pass.drawIndexed(wireframe ? geoset.Faces.length * 2 : geoset.Faces.length);
-					} else for (let j = 0; j < material.Layers.length; ++j) {
-						const layer = material.Layers[j];
-						const textureID = this.rendererData.materialLayerTextureID[materialID][j];
-						const texture = this.model.Textures[textureID];
-						const pipeline = wireframe ? this.gpuWireframePipeline : this.getGPUPipeline(layer);
-						pass.setPipeline(pipeline);
-						this.gpuFSUniformsBuffers[materialID] ||= [];
-						let gpuFSUniformsBuffer = this.gpuFSUniformsBuffers[materialID][j];
-						if (!gpuFSUniformsBuffer) gpuFSUniformsBuffer = this.gpuFSUniformsBuffers[materialID][j] = this.device.createBuffer({
-							label: `fs uniforms ${materialID} ${j}`,
-							size: 80,
-							usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-						});
-						const tVetexAnim = this.getTexCoordMatrix(layer);
-						const FSUniformsValues = /* @__PURE__ */ new ArrayBuffer(80);
-						const FSUniformsViews = {
-							replaceableColor: new Float32Array(FSUniformsValues, 0, 3),
-							replaceableType: new Uint32Array(FSUniformsValues, 12, 1),
-							discardAlphaLevel: new Float32Array(FSUniformsValues, 16, 1),
-							wireframe: new Uint32Array(FSUniformsValues, 20, 1),
-							tVertexAnim: new Float32Array(FSUniformsValues, 32, 12)
-						};
-						FSUniformsViews.replaceableColor.set(this.rendererData.teamColor);
-						FSUniformsViews.replaceableType.set([texture.ReplaceableId || 0]);
-						FSUniformsViews.discardAlphaLevel.set([layer.FilterMode === FilterMode.Transparent ? .75 : 0]);
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(0, 3));
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(3, 6), 4);
-						FSUniformsViews.tVertexAnim.set(tVetexAnim.slice(6, 9), 8);
-						FSUniformsViews.wireframe.set([wireframe ? 1 : 0]);
-						this.device.queue.writeBuffer(gpuFSUniformsBuffer, 0, FSUniformsValues);
-						const fsBindGroup = this.device.createBindGroup({
-							label: `fs uniforms ${materialID} ${j}`,
-							layout: this.fsBindGroupLayout,
-							entries: [
-								{
-									binding: 0,
-									resource: { buffer: gpuFSUniformsBuffer }
-								},
-								{
-									binding: 1,
-									resource: this.rendererData.gpuSamplers[textureID]
-								},
-								{
-									binding: 2,
-									resource: (this.rendererData.gpuTextures[texture.Image] || this.rendererData.gpuEmptyTexture).createView()
-								}
-							]
-						});
-						pass.setBindGroup(0, this.gpuVSUniformsBindGroup);
-						pass.setBindGroup(1, fsBindGroup);
-						pass.drawIndexed(wireframe ? geoset.Faces.length * 2 : geoset.Faces.length);
-					}
-				}
-				this.particlesController.renderGPU(pass, mvMatrix, pMatrix);
-				this.ribbonsController.renderGPU(pass, mvMatrix, pMatrix);
-				pass.end();
-				const commandBuffer = encoder.finish();
-				this.device.queue.submit([commandBuffer]);
-				return;
-			}
-			if (env) this.renderEnvironment(mvMatrix, pMatrix);
-			this.gl.useProgram(this.shaderProgram);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.pMatrixUniform, false, pMatrix);
-			this.gl.uniformMatrix4fv(this.shaderProgramLocations.mvMatrixUniform, false, mvMatrix);
-			this.gl.uniform1f(this.shaderProgramLocations.wireframeUniform, wireframe ? 1 : 0);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.normalsAttribute);
-			this.gl.enableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-			if (this.isHD) {
-				this.gl.enableVertexAttribArray(this.shaderProgramLocations.skinAttribute);
-				this.gl.enableVertexAttribArray(this.shaderProgramLocations.weightAttribute);
-				this.gl.enableVertexAttribArray(this.shaderProgramLocations.tangentAttribute);
-			} else if (!this.softwareSkinning) this.gl.enableVertexAttribArray(this.shaderProgramLocations.groupAttribute);
-			if (!this.softwareSkinning) {
-				for (let j = 0; j < MAX_NODES; ++j) if (this.rendererData.nodes[j]) this.gl.uniformMatrix4fv(this.shaderProgramLocations.nodesMatricesAttributes[j], false, this.rendererData.nodes[j].matrix);
-			}
-			for (let i = 0; i < this.model.Geosets.length; ++i) {
-				const geoset = this.model.Geosets[i];
-				if (this.rendererData.geosetAlpha[i] < 1e-6) continue;
-				if (geoset.LevelOfDetail !== void 0 && geoset.LevelOfDetail !== levelOfDetail) continue;
-				if (this.softwareSkinning) this.generateGeosetVertices(i);
-				const materialID = geoset.MaterialID;
-				const material = this.model.Materials[materialID];
-				if (this.isHD) {
-					this.gl.uniform3fv(this.shaderProgramLocations.lightPosUniform, this.rendererData.lightPos);
-					this.gl.uniform3fv(this.shaderProgramLocations.lightColorUniform, this.rendererData.lightColor);
-					this.gl.uniform3fv(this.shaderProgramLocations.cameraPosUniform, this.rendererData.cameraPos);
-					if (shadowMapTexture && shadowMapMatrix) {
-						this.gl.uniform3f(this.shaderProgramLocations.shadowParamsUniform, 1, shadowBias ?? 1e-6, shadowSmoothingStep ?? 1 / 1024);
-						this.gl.activeTexture(this.gl.TEXTURE3);
-						this.gl.bindTexture(this.gl.TEXTURE_2D, shadowMapTexture);
-						this.gl.uniform1i(this.shaderProgramLocations.shadowMapSamplerUniform, 3);
-						this.gl.uniformMatrix4fv(this.shaderProgramLocations.shadowMapLightMatrixUniform, false, shadowMapMatrix);
-					} else this.gl.uniform3f(this.shaderProgramLocations.shadowParamsUniform, 0, 0, 0);
-					const envTextureId = this.model.Version >= 1100 && material.Layers.find((it) => it.ShaderTypeId === 1 && typeof it.ReflectionsTextureID === "number")?.ReflectionsTextureID || material.Layers[5]?.TextureID;
-					const envTexture = this.model.Textures[envTextureId]?.Image;
-					const irradianceMap = this.rendererData.irradianceMap[envTexture];
-					const prefilteredEnv = this.rendererData.prefilteredEnvMap[envTexture];
-					if (useEnvironmentMap && irradianceMap && prefilteredEnv) {
-						this.gl.uniform1i(this.shaderProgramLocations.hasEnvUniform, 1);
-						this.gl.activeTexture(this.gl.TEXTURE4);
-						this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, irradianceMap);
-						this.gl.uniform1i(this.shaderProgramLocations.irradianceMapUniform, 4);
-						this.gl.activeTexture(this.gl.TEXTURE5);
-						this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, prefilteredEnv);
-						this.gl.uniform1i(this.shaderProgramLocations.prefilteredEnvUniform, 5);
-						this.gl.activeTexture(this.gl.TEXTURE6);
-						this.gl.bindTexture(this.gl.TEXTURE_2D, this.brdfLUT);
-						this.gl.uniform1i(this.shaderProgramLocations.brdfLUTUniform, 6);
-					} else {
-						this.gl.uniform1i(this.shaderProgramLocations.hasEnvUniform, 0);
-						this.gl.uniform1i(this.shaderProgramLocations.irradianceMapUniform, 4);
-						this.gl.uniform1i(this.shaderProgramLocations.prefilteredEnvUniform, 5);
-						this.gl.uniform1i(this.shaderProgramLocations.brdfLUTUniform, 6);
-					}
-					this.setLayerPropsHD(materialID, material.Layers);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.normalBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.normalsAttribute, 3, this.gl.FLOAT, false, 0, 0);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.texCoordBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.textureCoordAttribute, 2, this.gl.FLOAT, false, 0, 0);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.skinWeightBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.skinAttribute, 4, this.gl.UNSIGNED_BYTE, false, 8, 0);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.weightAttribute, 4, this.gl.UNSIGNED_BYTE, true, 8, 4);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.tangentBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.tangentAttribute, 4, this.gl.FLOAT, false, 0, 0);
-					if (wireframe && !this.wireframeIndexBuffer[i]) this.createWireframeBuffer(i);
-					this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, wireframe ? this.wireframeIndexBuffer[i] : this.indexBuffer[i]);
-					this.gl.drawElements(wireframe ? this.gl.LINES : this.gl.TRIANGLES, wireframe ? geoset.Faces.length * 2 : geoset.Faces.length, this.gl.UNSIGNED_SHORT, 0);
-					if (shadowMapTexture && shadowMapMatrix) {
-						this.gl.activeTexture(this.gl.TEXTURE3);
-						this.gl.bindTexture(this.gl.TEXTURE_2D, null);
-					}
-				} else for (let j = 0; j < material.Layers.length; ++j) {
-					this.setLayerProps(material.Layers[j], this.rendererData.materialLayerTextureID[materialID][j], this.rendererData.geosetAlpha[i]);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.normalBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.normalsAttribute, 3, this.gl.FLOAT, false, 0, 0);
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.texCoordBuffer[i]);
-					this.gl.vertexAttribPointer(this.shaderProgramLocations.textureCoordAttribute, 2, this.gl.FLOAT, false, 0, 0);
-					if (!this.softwareSkinning) {
-						this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.groupBuffer[i]);
-						this.gl.vertexAttribPointer(this.shaderProgramLocations.groupAttribute, 4, this.gl.UNSIGNED_SHORT, false, 0, 0);
-					}
-					if (wireframe && !this.wireframeIndexBuffer[i]) this.createWireframeBuffer(i);
-					this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, wireframe ? this.wireframeIndexBuffer[i] : this.indexBuffer[i]);
-					this.gl.drawElements(wireframe ? this.gl.LINES : this.gl.TRIANGLES, wireframe ? geoset.Faces.length * 2 : geoset.Faces.length, this.gl.UNSIGNED_SHORT, 0);
-				}
-			}
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.normalsAttribute);
-			this.gl.disableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
-			if (this.isHD) {
-				this.gl.disableVertexAttribArray(this.shaderProgramLocations.skinAttribute);
-				this.gl.disableVertexAttribArray(this.shaderProgramLocations.weightAttribute);
-				this.gl.disableVertexAttribArray(this.shaderProgramLocations.tangentAttribute);
-			} else if (!this.softwareSkinning) this.gl.disableVertexAttribArray(this.shaderProgramLocations.groupAttribute);
-			this.particlesController.render(mvMatrix, pMatrix);
-			this.ribbonsController.render(mvMatrix, pMatrix);
-		}
-		renderEnvironmentGPU(pass, mvMatrix, pMatrix) {
-			pass.setPipeline(this.envPiepeline);
-			const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-			const VSUniformsViews = {
-				mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-				pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-			};
-			VSUniformsViews.mvMatrix.set(mvMatrix);
-			VSUniformsViews.pMatrix.set(pMatrix);
-			this.device.queue.writeBuffer(this.envVSUniformsBuffer, 0, VSUniformsValues);
-			pass.setBindGroup(0, this.envVSBindGroup);
-			for (const path in this.rendererData.gpuEnvTextures) {
-				const fsUniformsBindGroup = this.device.createBindGroup({
-					label: `env fs uniforms ${path}`,
-					layout: this.envFSBindGroupLayout,
-					entries: [{
-						binding: 0,
-						resource: this.envSampler
-					}, {
-						binding: 1,
-						resource: this.rendererData.gpuEnvTextures[path].createView({ dimension: "cube" })
-					}]
-				});
-				pass.setBindGroup(1, fsUniformsBindGroup);
-				pass.setPipeline(this.envPiepeline);
-				pass.setVertexBuffer(0, this.cubeGPUVertexBuffer);
-				pass.draw(36);
-			}
-		}
-		renderEnvironment(mvMatrix, pMatrix) {
-			if (!isWebGL2(this.gl)) return;
-			this.gl.disable(this.gl.BLEND);
-			this.gl.disable(this.gl.DEPTH_TEST);
-			this.gl.disable(this.gl.CULL_FACE);
-			for (const path in this.rendererData.envTextures) {
-				this.gl.useProgram(this.envSphere.program);
-				this.gl.uniformMatrix4fv(this.envSphere.uniforms.uPMatrix, false, pMatrix);
-				this.gl.uniformMatrix4fv(this.envSphere.uniforms.uMVMatrix, false, mvMatrix);
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, this.rendererData.envTextures[path]);
-				this.gl.uniform1i(this.envSphere.uniforms.uEnvironmentMap, 0);
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cubeVertexBuffer);
-				this.gl.enableVertexAttribArray(this.envSphere.attributes.aPos);
-				this.gl.vertexAttribPointer(this.envSphere.attributes.aPos, 3, this.gl.FLOAT, false, 0, 0);
-				this.gl.drawArrays(this.gl.TRIANGLES, 0, 36);
-				this.gl.disableVertexAttribArray(this.envSphere.attributes.aPos);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, null);
-			}
-		}
-		/**
-		* @param mvMatrix
-		* @param pMatrix
-		* @param nodes Nodes to highlight. null means draw all
-		*/
-		renderSkeleton(mvMatrix, pMatrix, nodes) {
-			const coords = [];
-			const colors = [];
-			const line = (node0, node1) => {
-				transformMat4(tempPos, node0.node.PivotPoint, node0.matrix);
-				coords.push(tempPos[0], tempPos[1], tempPos[2]);
-				transformMat4(tempPos, node1.node.PivotPoint, node1.matrix);
-				coords.push(tempPos[0], tempPos[1], tempPos[2]);
-				colors.push(0, 1, 0, 0, 0, 1);
-			};
-			const updateNode = (node) => {
-				if ((node.node.Parent || node.node.Parent === 0) && (!nodes || nodes.includes(node.node.Name))) line(node, this.rendererData.nodes[node.node.Parent]);
-				for (const child of node.childs) updateNode(child);
-			};
-			updateNode(this.rendererData.rootNode);
-			if (!coords.length) return;
-			const vertexBuffer = new Float32Array(coords);
-			const colorBuffer = new Float32Array(colors);
-			if (this.device) {
-				if (!this.skeletonShaderModule) this.skeletonShaderModule = this.device.createShaderModule({
-					label: "skeleton",
-					code: skeleton_default
-				});
-				if (!this.skeletonBindGroupLayout) this.skeletonBindGroupLayout = this.device.createBindGroupLayout({
-					label: "skeleton bind group layout",
-					entries: [{
-						binding: 0,
-						visibility: GPUShaderStage.VERTEX,
-						buffer: {
-							type: "uniform",
-							hasDynamicOffset: false,
-							minBindingSize: 128
-						}
-					}]
-				});
-				if (!this.skeletonPipelineLayout) this.skeletonPipelineLayout = this.device.createPipelineLayout({
-					label: "skeleton pipeline layout",
-					bindGroupLayouts: [this.skeletonBindGroupLayout]
-				});
-				if (!this.skeletonPipeline) this.skeletonPipeline = this.device.createRenderPipeline({
-					label: "skeleton pipeline",
-					layout: this.skeletonPipelineLayout,
-					vertex: {
-						module: this.skeletonShaderModule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}, {
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 1,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.skeletonShaderModule,
-						targets: [{
-							format: navigator.gpu.getPreferredCanvasFormat(),
-							blend: {
-								color: {
-									operation: "add",
-									srcFactor: "src-alpha",
-									dstFactor: "one-minus-src-alpha"
-								},
-								alpha: {
-									operation: "add",
-									srcFactor: "one",
-									dstFactor: "one-minus-src-alpha"
-								}
-							}
-						}]
-					},
-					primitive: { topology: "line-list" }
-				});
-				this.skeletonGPUVertexBuffer?.destroy();
-				this.skeletonGPUColorBuffer?.destroy();
-				this.skeletonGPUUniformsBuffer?.destroy();
-				const vertex = this.skeletonGPUVertexBuffer = this.device.createBuffer({
-					label: "skeleton vertex",
-					size: vertexBuffer.byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(vertex.getMappedRange(0, vertex.size)).set(vertexBuffer);
-				vertex.unmap();
-				const color = this.skeletonGPUColorBuffer = this.device.createBuffer({
-					label: "skeleton color",
-					size: colorBuffer.byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(color.getMappedRange(0, color.size)).set(colorBuffer);
-				color.unmap();
-				const uniformsBuffer = this.skeletonGPUUniformsBuffer = this.device.createBuffer({
-					label: "skeleton vs uniforms",
-					size: 128,
-					usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-				});
-				const uniformsBindGroup = this.device.createBindGroup({
-					label: "skeleton uniforms bind group",
-					layout: this.skeletonBindGroupLayout,
-					entries: [{
-						binding: 0,
-						resource: { buffer: uniformsBuffer }
-					}]
-				});
-				const renderPassDescriptor = {
-					label: "skeleton renderPass",
-					colorAttachments: [{
-						view: this.gpuContext.getCurrentTexture().createView(),
-						clearValue: [
-							.15,
-							.15,
-							.15,
-							1
-						],
-						loadOp: "load",
-						storeOp: "store"
-					}]
-				};
-				const encoder = this.device.createCommandEncoder();
-				const pass = encoder.beginRenderPass(renderPassDescriptor);
-				const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-				const VSUniformsViews = {
-					mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-					pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-				};
-				VSUniformsViews.mvMatrix.set(mvMatrix);
-				VSUniformsViews.pMatrix.set(pMatrix);
-				this.device.queue.writeBuffer(uniformsBuffer, 0, VSUniformsValues);
-				pass.setVertexBuffer(0, vertex);
-				pass.setVertexBuffer(1, color);
-				pass.setPipeline(this.skeletonPipeline);
-				pass.setBindGroup(0, uniformsBindGroup);
-				pass.draw(vertexBuffer.length / 3);
-				pass.end();
-				const commandBuffer = encoder.finish();
-				this.device.queue.submit([commandBuffer]);
-				return;
-			}
-			if (!this.skeletonShaderProgram) this.skeletonShaderProgram = this.initSkeletonShaderProgram();
-			this.gl.disable(this.gl.BLEND);
-			this.gl.disable(this.gl.DEPTH_TEST);
-			this.gl.useProgram(this.skeletonShaderProgram);
-			this.gl.uniformMatrix4fv(this.skeletonShaderProgramLocations.pMatrixUniform, false, pMatrix);
-			this.gl.uniformMatrix4fv(this.skeletonShaderProgramLocations.mvMatrixUniform, false, mvMatrix);
-			this.gl.enableVertexAttribArray(this.skeletonShaderProgramLocations.vertexPositionAttribute);
-			this.gl.enableVertexAttribArray(this.skeletonShaderProgramLocations.colorAttribute);
-			if (!this.skeletonVertexBuffer) this.skeletonVertexBuffer = this.gl.createBuffer();
-			if (!this.skeletonColorBuffer) this.skeletonColorBuffer = this.gl.createBuffer();
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.skeletonVertexBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, vertexBuffer, this.gl.DYNAMIC_DRAW);
-			this.gl.vertexAttribPointer(this.skeletonShaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.skeletonColorBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, colorBuffer, this.gl.DYNAMIC_DRAW);
-			this.gl.vertexAttribPointer(this.skeletonShaderProgramLocations.colorAttribute, 3, this.gl.FLOAT, false, 0, 0);
-			this.gl.drawArrays(this.gl.LINES, 0, vertexBuffer.length / 3);
-			this.gl.disableVertexAttribArray(this.skeletonShaderProgramLocations.vertexPositionAttribute);
-			this.gl.disableVertexAttribArray(this.skeletonShaderProgramLocations.colorAttribute);
-		}
-		initSkeletonShaderProgram() {
-			const vertex = this.skeletonVertexShader = getShader(this.gl, skeleton_vs_default, this.gl.VERTEX_SHADER);
-			const fragment = this.skeletonFragmentShader = getShader(this.gl, skeleton_fs_default, this.gl.FRAGMENT_SHADER);
-			const shaderProgram = this.gl.createProgram();
-			this.gl.attachShader(shaderProgram, vertex);
-			this.gl.attachShader(shaderProgram, fragment);
-			this.gl.linkProgram(shaderProgram);
-			if (!this.gl.getProgramParameter(shaderProgram, this.gl.LINK_STATUS)) alert("Could not initialise shaders");
-			this.gl.useProgram(shaderProgram);
-			this.skeletonShaderProgramLocations.vertexPositionAttribute = this.gl.getAttribLocation(shaderProgram, "aVertexPosition");
-			this.skeletonShaderProgramLocations.colorAttribute = this.gl.getAttribLocation(shaderProgram, "aColor");
-			this.skeletonShaderProgramLocations.pMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uPMatrix");
-			this.skeletonShaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
-			return shaderProgram;
-		}
-		generateGeosetVertices(geosetIndex) {
-			const geoset = this.model.Geosets[geosetIndex];
-			const buffer = this.vertices[geosetIndex];
-			for (let i = 0; i < buffer.length; i += 3) {
-				const index = i / 3;
-				const group = geoset.Groups[geoset.VertexGroup[index]];
-				set$2(tempPos, geoset.Vertices[i], geoset.Vertices[i + 1], geoset.Vertices[i + 2]);
-				set$2(tempSum, 0, 0, 0);
-				for (let j = 0; j < group.length; ++j) add$2(tempSum, tempSum, transformMat4(tempVec3, tempPos, this.rendererData.nodes[group[j]].matrix));
-				scale$2(tempPos, tempSum, 1 / group.length);
-				buffer[i] = tempPos[0];
-				buffer[i + 1] = tempPos[1];
-				buffer[i + 2] = tempPos[2];
-			}
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[geosetIndex]);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, buffer, this.gl.DYNAMIC_DRAW);
-		}
-		setTextureParameters(flags, hasMipmaps) {
-			if (flags & TextureFlags.WrapWidth) this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.REPEAT);
-			else this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-			if (flags & TextureFlags.WrapHeight) this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.REPEAT);
-			else this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, hasMipmaps ? this.gl.LINEAR_MIPMAP_NEAREST : this.gl.LINEAR);
-			if (this.anisotropicExt) {
-				const max = this.gl.getParameter(this.anisotropicExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
-				this.gl.texParameterf(this.gl.TEXTURE_2D, this.anisotropicExt.TEXTURE_MAX_ANISOTROPY_EXT, max);
-			}
-		}
-		processEnvMaps(path) {
-			if (!this.rendererData.requiredEnvMaps[path] || !(this.rendererData.textures[path] || this.rendererData.gpuTextures[path]) || !(isWebGL2(this.gl) || this.device) || !(this.colorBufferFloatExt || this.device)) return;
-			if (this.gl) {
-				this.gl.disable(this.gl.BLEND);
-				this.gl.disable(this.gl.DEPTH_TEST);
-				this.gl.disable(this.gl.CULL_FACE);
-			}
-			const pMatrix = create$3();
-			const mvMatrix = create$3();
-			const eye = fromValues$2(0, 0, 0);
-			let center;
-			let up;
-			if (this.device) {
-				center = [
-					fromValues$2(1, 0, 0),
-					fromValues$2(-1, 0, 0),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, 1, 0),
-					fromValues$2(0, 0, 1),
-					fromValues$2(0, 0, -1)
-				];
-				up = [
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, 0, -1),
-					fromValues$2(0, 0, 1),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, -1, 0)
-				];
-			} else {
-				center = [
-					fromValues$2(1, 0, 0),
-					fromValues$2(-1, 0, 0),
-					fromValues$2(0, 1, 0),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, 0, 1),
-					fromValues$2(0, 0, -1)
-				];
-				up = [
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, 0, 1),
-					fromValues$2(0, 0, -1),
-					fromValues$2(0, -1, 0),
-					fromValues$2(0, -1, 0)
-				];
-			}
-			perspective(pMatrix, Math.PI / 2, 1, .1, 10);
-			let framebuffer;
-			let cubemap;
-			let gpuCubemap;
-			if (this.device) {
-				gpuCubemap = this.rendererData.gpuEnvTextures[path] = this.device.createTexture({
-					label: `env cubemap ${path}`,
-					size: [
-						ENV_MAP_SIZE,
-						ENV_MAP_SIZE,
-						6
-					],
-					format: navigator.gpu.getPreferredCanvasFormat(),
-					usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-					mipLevelCount: MAX_ENV_MIP_LEVELS
-				});
-				const encoder = this.device.createCommandEncoder({ label: "env to cubemap" });
-				const buffers = [];
-				for (let i = 0; i < 6; ++i) {
-					lookAt(mvMatrix, eye, center[i], up[i]);
-					const pass = encoder.beginRenderPass({
-						label: "env to cubemap",
-						colorAttachments: [{
-							view: gpuCubemap.createView({
-								dimension: "2d",
-								baseArrayLayer: i,
-								baseMipLevel: 0,
-								mipLevelCount: 1
-							}),
-							clearValue: [
-								0,
-								0,
-								0,
-								1
-							],
-							loadOp: "clear",
-							storeOp: "store"
-						}]
-					});
-					const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-					const VSUniformsViews = {
-						mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-						pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-					};
-					VSUniformsViews.mvMatrix.set(mvMatrix);
-					VSUniformsViews.pMatrix.set(pMatrix);
-					const buffer = this.device.createBuffer({
-						label: `env to cubemap vs uniforms ${i}`,
-						size: 128,
-						usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-					});
-					buffers.push(buffer);
-					this.device.queue.writeBuffer(buffer, 0, VSUniformsValues);
-					const bindGroup = this.device.createBindGroup({
-						label: `env to cubemap vs bind group ${i}`,
-						layout: this.envToCubemapVSBindGroupLayout,
-						entries: [{
-							binding: 0,
-							resource: { buffer }
-						}]
-					});
-					pass.setBindGroup(0, bindGroup);
-					const fsUniformsBindGroup = this.device.createBindGroup({
-						label: `env to cubemap fs uniforms ${i}`,
-						layout: this.envToCubemapFSBindGroupLayout,
-						entries: [{
-							binding: 0,
-							resource: this.envToCubemapSampler
-						}, {
-							binding: 1,
-							resource: this.rendererData.gpuTextures[path].createView()
-						}]
-					});
-					pass.setBindGroup(1, fsUniformsBindGroup);
-					pass.setPipeline(this.envToCubemapPiepeline);
-					pass.setVertexBuffer(0, this.cubeGPUVertexBuffer);
-					pass.draw(36);
-					pass.end();
-				}
-				const commandBuffer = encoder.finish();
-				this.device.queue.submit([commandBuffer]);
-				this.device.queue.onSubmittedWorkDone().finally(() => {
-					buffers.forEach((buffer) => {
-						buffer.destroy();
-					});
-				});
-			} else if (isWebGL2(this.gl)) {
-				framebuffer = this.gl.createFramebuffer();
-				this.gl.useProgram(this.envToCubemap.program);
-				cubemap = this.rendererData.envTextures[path] = this.gl.createTexture();
-				this.gl.activeTexture(this.gl.TEXTURE1);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, cubemap);
-				for (let i = 0; i < 6; ++i) this.gl.texImage2D(this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, this.gl.RGBA16F, ENV_MAP_SIZE, ENV_MAP_SIZE, 0, this.gl.RGBA, this.gl.FLOAT, null);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_R, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cubeVertexBuffer);
-				this.gl.enableVertexAttribArray(this.envToCubemap.attributes.aPos);
-				this.gl.vertexAttribPointer(this.envToCubemap.attributes.aPos, 3, this.gl.FLOAT, false, 0, 0);
-				this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer);
-				this.gl.uniformMatrix4fv(this.envToCubemap.uniforms.uPMatrix, false, pMatrix);
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[path]);
-				this.gl.uniform1i(this.envToCubemap.uniforms.uEquirectangularMap, 0);
-				this.gl.viewport(0, 0, ENV_MAP_SIZE, ENV_MAP_SIZE);
-				for (let i = 0; i < 6; ++i) {
-					this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, cubemap, 0);
-					this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
-					lookAt(mvMatrix, eye, center[i], up[i]);
-					this.gl.uniformMatrix4fv(this.envToCubemap.uniforms.uMVMatrix, false, mvMatrix);
-					this.gl.drawArrays(this.gl.TRIANGLES, 0, 36);
-				}
-				this.gl.disableVertexAttribArray(this.envToCubemap.attributes.aPos);
-				this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-			}
-			if (this.device) generateMips(this.device, gpuCubemap);
-			else {
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, cubemap);
-				this.gl.generateMipmap(this.gl.TEXTURE_CUBE_MAP);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, null);
-			}
-			if (this.device) {
-				gpuCubemap = this.rendererData.gpuIrradianceMap[path] = this.device.createTexture({
-					label: `convolute diffuse ${path}`,
-					size: [
-						ENV_CONVOLUTE_DIFFUSE_SIZE,
-						ENV_CONVOLUTE_DIFFUSE_SIZE,
-						6
-					],
-					format: navigator.gpu.getPreferredCanvasFormat(),
-					usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-					mipLevelCount: 5
-				});
-				const encoder = this.device.createCommandEncoder({ label: "convolute diffuse" });
-				const buffers = [];
-				for (let i = 0; i < 6; ++i) {
-					lookAt(mvMatrix, eye, center[i], up[i]);
-					const pass = encoder.beginRenderPass({
-						label: "convolute diffuse",
-						colorAttachments: [{
-							view: gpuCubemap.createView({
-								dimension: "2d",
-								baseArrayLayer: i,
-								baseMipLevel: 0,
-								mipLevelCount: 1
-							}),
-							clearValue: [
-								0,
-								0,
-								0,
-								1
-							],
-							loadOp: "clear",
-							storeOp: "store"
-						}]
-					});
-					const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-					const VSUniformsViews = {
-						mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-						pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-					};
-					VSUniformsViews.mvMatrix.set(mvMatrix);
-					VSUniformsViews.pMatrix.set(pMatrix);
-					const buffer = this.device.createBuffer({
-						label: `convolute diffuse vs uniforms ${i}`,
-						size: 128,
-						usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-					});
-					buffers.push(buffer);
-					this.device.queue.writeBuffer(buffer, 0, VSUniformsValues);
-					const bindGroup = this.device.createBindGroup({
-						label: `convolute diffuse vs bind group ${i}`,
-						layout: this.convoluteDiffuseEnvVSBindGroupLayout,
-						entries: [{
-							binding: 0,
-							resource: { buffer }
-						}]
-					});
-					pass.setBindGroup(0, bindGroup);
-					const fsUniformsBindGroup = this.device.createBindGroup({
-						label: `convolute diffuse fs uniforms ${i}`,
-						layout: this.convoluteDiffuseEnvFSBindGroupLayout,
-						entries: [{
-							binding: 0,
-							resource: this.convoluteDiffuseEnvSampler
-						}, {
-							binding: 1,
-							resource: this.rendererData.gpuEnvTextures[path].createView({ dimension: "cube" })
-						}]
-					});
-					pass.setBindGroup(1, fsUniformsBindGroup);
-					pass.setPipeline(this.convoluteDiffuseEnvPiepeline);
-					pass.setVertexBuffer(0, this.cubeGPUVertexBuffer);
-					pass.draw(36);
-					pass.end();
-				}
-				const commandBuffer = encoder.finish();
-				this.device.queue.submit([commandBuffer]);
-				this.device.queue.onSubmittedWorkDone().finally(() => {
-					buffers.forEach((buffer) => {
-						buffer.destroy();
-					});
-				});
-			} else if (isWebGL2(this.gl)) {
-				this.gl.useProgram(this.convoluteDiffuseEnv.program);
-				const diffuseCubemap = this.rendererData.irradianceMap[path] = this.gl.createTexture();
-				this.gl.activeTexture(this.gl.TEXTURE1);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, diffuseCubemap);
-				for (let i = 0; i < 6; ++i) this.gl.texImage2D(this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, this.gl.RGBA16F, ENV_CONVOLUTE_DIFFUSE_SIZE, ENV_CONVOLUTE_DIFFUSE_SIZE, 0, this.gl.RGBA, this.gl.FLOAT, null);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_R, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cubeVertexBuffer);
-				this.gl.enableVertexAttribArray(this.convoluteDiffuseEnv.attributes.aPos);
-				this.gl.vertexAttribPointer(this.convoluteDiffuseEnv.attributes.aPos, 3, this.gl.FLOAT, false, 0, 0);
-				this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer);
-				this.gl.uniformMatrix4fv(this.convoluteDiffuseEnv.uniforms.uPMatrix, false, pMatrix);
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, this.rendererData.envTextures[path]);
-				this.gl.uniform1i(this.convoluteDiffuseEnv.uniforms.uEnvironmentMap, 0);
-				this.gl.viewport(0, 0, ENV_CONVOLUTE_DIFFUSE_SIZE, ENV_CONVOLUTE_DIFFUSE_SIZE);
-				for (let i = 0; i < 6; ++i) {
-					this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, diffuseCubemap, 0);
-					this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
-					lookAt(mvMatrix, eye, center[i], up[i]);
-					this.gl.uniformMatrix4fv(this.convoluteDiffuseEnv.uniforms.uMVMatrix, false, mvMatrix);
-					this.gl.drawArrays(this.gl.TRIANGLES, 0, 36);
-				}
-				this.gl.disableVertexAttribArray(this.convoluteDiffuseEnv.attributes.aPos);
-				this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, diffuseCubemap);
-				this.gl.generateMipmap(this.gl.TEXTURE_CUBE_MAP);
-			}
-			if (this.device) {
-				const prefilterEnv = this.rendererData.gpuPrefilteredEnvMap[path] = this.device.createTexture({
-					label: `prefilter env ${path}`,
-					size: [
-						ENV_PREFILTER_SIZE,
-						ENV_PREFILTER_SIZE,
-						6
-					],
-					format: navigator.gpu.getPreferredCanvasFormat(),
-					usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-					mipLevelCount: MAX_ENV_MIP_LEVELS
-				});
-				const encoder = this.device.createCommandEncoder({ label: "prefilter env" });
-				const buffers = [];
-				for (let mip = 0; mip < MAX_ENV_MIP_LEVELS; ++mip) {
-					const FSUniformsValues = /* @__PURE__ */ new ArrayBuffer(4);
-					const FSUniformsViews = { roughness: new Float32Array(FSUniformsValues) };
-					const roughness = mip / (MAX_ENV_MIP_LEVELS - 1);
-					FSUniformsViews.roughness.set([roughness]);
-					const fsBuffer = this.device.createBuffer({
-						label: `prefilter env fs uniforms ${mip}`,
-						size: 4,
-						usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-					});
-					buffers.push(fsBuffer);
-					this.device.queue.writeBuffer(fsBuffer, 0, FSUniformsValues);
-					const fsUniformsBindGroup = this.device.createBindGroup({
-						label: `prefilter env fs uniforms ${mip}`,
-						layout: this.prefilterEnvFSBindGroupLayout,
-						entries: [
-							{
-								binding: 0,
-								resource: { buffer: fsBuffer }
-							},
-							{
-								binding: 1,
-								resource: this.prefilterEnvSampler
-							},
-							{
-								binding: 2,
-								resource: this.rendererData.gpuEnvTextures[path].createView({ dimension: "cube" })
-							}
-						]
-					});
-					for (let i = 0; i < 6; ++i) {
-						const pass = encoder.beginRenderPass({
-							label: "prefilter env",
-							colorAttachments: [{
-								view: prefilterEnv.createView({
-									dimension: "2d",
-									baseArrayLayer: i,
-									baseMipLevel: mip,
-									mipLevelCount: 1
-								}),
-								clearValue: [
-									0,
-									0,
-									0,
-									1
-								],
-								loadOp: "clear",
-								storeOp: "store"
-							}]
-						});
-						lookAt(mvMatrix, eye, center[i], up[i]);
-						const VSUniformsValues = /* @__PURE__ */ new ArrayBuffer(128);
-						const VSUniformsViews = {
-							mvMatrix: new Float32Array(VSUniformsValues, 0, 16),
-							pMatrix: new Float32Array(VSUniformsValues, 64, 16)
-						};
-						VSUniformsViews.mvMatrix.set(mvMatrix);
-						VSUniformsViews.pMatrix.set(pMatrix);
-						const vsBuffer = this.device.createBuffer({
-							label: "prefilter env vs uniforms",
-							size: 128,
-							usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-						});
-						buffers.push(vsBuffer);
-						this.device.queue.writeBuffer(vsBuffer, 0, VSUniformsValues);
-						const fsBindGroup = this.device.createBindGroup({
-							label: "prefilter env vs bind group",
-							layout: this.prefilterEnvVSBindGroupLayout,
-							entries: [{
-								binding: 0,
-								resource: { buffer: vsBuffer }
-							}]
-						});
-						pass.setPipeline(this.prefilterEnvPiepeline);
-						pass.setBindGroup(0, fsBindGroup);
-						pass.setBindGroup(1, fsUniformsBindGroup);
-						pass.setVertexBuffer(0, this.cubeGPUVertexBuffer);
-						pass.draw(36);
-						pass.end();
-					}
-				}
-				const commandBuffer = encoder.finish();
-				this.device.queue.submit([commandBuffer]);
-				this.device.queue.onSubmittedWorkDone().finally(() => {
-					buffers.forEach((buffer) => {
-						buffer.destroy();
-					});
-				});
-			} else if (isWebGL2(this.gl)) {
-				this.gl.useProgram(this.prefilterEnv.program);
-				const prefilterCubemap = this.rendererData.prefilteredEnvMap[path] = this.gl.createTexture();
-				this.gl.activeTexture(this.gl.TEXTURE1);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, prefilterCubemap);
-				this.gl.texStorage2D(this.gl.TEXTURE_CUBE_MAP, MAX_ENV_MIP_LEVELS, this.gl.RGBA16F, ENV_PREFILTER_SIZE, ENV_PREFILTER_SIZE);
-				for (let mip = 0; mip < MAX_ENV_MIP_LEVELS; ++mip) for (let i = 0; i < 6; ++i) {
-					const size = ENV_PREFILTER_SIZE * .5 ** mip;
-					const data = new Float32Array(size * size * 4);
-					this.gl.texSubImage2D(this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, mip, 0, 0, size, size, this.gl.RGBA, this.gl.FLOAT, data);
-				}
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_WRAP_R, this.gl.CLAMP_TO_EDGE);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR_MIPMAP_LINEAR);
-				this.gl.texParameteri(this.gl.TEXTURE_CUBE_MAP, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cubeVertexBuffer);
-				this.gl.enableVertexAttribArray(this.prefilterEnv.attributes.aPos);
-				this.gl.vertexAttribPointer(this.prefilterEnv.attributes.aPos, 3, this.gl.FLOAT, false, 0, 0);
-				this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer);
-				this.gl.uniformMatrix4fv(this.prefilterEnv.uniforms.uPMatrix, false, pMatrix);
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, this.rendererData.envTextures[path]);
-				this.gl.uniform1i(this.prefilterEnv.uniforms.uEnvironmentMap, 0);
-				for (let mip = 0; mip < MAX_ENV_MIP_LEVELS; ++mip) {
-					const mipWidth = ENV_PREFILTER_SIZE * .5 ** mip;
-					const mipHeight = ENV_PREFILTER_SIZE * .5 ** mip;
-					this.gl.viewport(0, 0, mipWidth, mipHeight);
-					const roughness = mip / (MAX_ENV_MIP_LEVELS - 1);
-					this.gl.uniform1f(this.prefilterEnv.uniforms.uRoughness, roughness);
-					for (let i = 0; i < 6; ++i) {
-						this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, prefilterCubemap, mip);
-						this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
-						lookAt(mvMatrix, eye, center[i], up[i]);
-						this.gl.uniformMatrix4fv(this.prefilterEnv.uniforms.uMVMatrix, false, mvMatrix);
-						this.gl.drawArrays(this.gl.TRIANGLES, 0, 36);
-					}
-				}
-				this.gl.activeTexture(this.gl.TEXTURE1);
-				this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, null);
-				this.gl.deleteFramebuffer(framebuffer);
-			}
-		}
-		initShaderProgram(vertex, fragment, attributesDesc, uniformsDesc) {
-			const vertexShader = getShader(this.gl, vertex, this.gl.VERTEX_SHADER);
-			const fragmentShader = getShader(this.gl, fragment, this.gl.FRAGMENT_SHADER);
-			const program = this.gl.createProgram();
-			this.gl.attachShader(program, vertexShader);
-			this.gl.attachShader(program, fragmentShader);
-			this.gl.linkProgram(program);
-			if (!this.gl.getProgramParameter(program, this.gl.LINK_STATUS)) throw new Error("Could not initialise shaders");
-			const attributes = {};
-			for (const name in attributesDesc) {
-				attributes[name] = this.gl.getAttribLocation(program, name);
-				if (attributes[name] < 0) throw new Error("Missing shader attribute location: " + name);
-			}
-			const uniforms = {};
-			for (const name in uniformsDesc) {
-				uniforms[name] = this.gl.getUniformLocation(program, name);
-				if (!uniforms[name]) throw new Error("Missing shader uniform location: " + name);
-			}
-			return {
-				program,
-				vertexShader,
-				fragmentShader,
-				attributes,
-				uniforms
-			};
-		}
-		destroyShaderProgramObject(object) {
-			if (object.program) {
-				if (object.vertexShader) {
-					this.gl.detachShader(object.program, object.vertexShader);
-					this.gl.deleteShader(object.vertexShader);
-					object.vertexShader = null;
-				}
-				if (object.fragmentShader) {
-					this.gl.detachShader(object.program, object.fragmentShader);
-					this.gl.deleteShader(object.fragmentShader);
-					object.fragmentShader = null;
-				}
-				this.gl.deleteProgram(object.program);
-				object.program = null;
-			}
-		}
-		initShaders() {
-			if (this.shaderProgram) return;
-			let vertexShaderSource;
-			if (this.isHD) vertexShaderSource = isWebGL2(this.gl) ? vertexShaderHDHardwareSkinningNew : vertexShaderHDHardwareSkinningOld;
-			else if (this.softwareSkinning) vertexShaderSource = sdSoftwareSkinning_vs_default;
-			else vertexShaderSource = vertexShaderHardwareSkinning;
-			let fragmentShaderSource;
-			if (this.isHD) fragmentShaderSource = isWebGL2(this.gl) ? fragmentShaderHDNew : hdOld_fs_default;
-			else fragmentShaderSource = sd_fs_default;
-			const vertex = this.vertexShader = getShader(this.gl, vertexShaderSource, this.gl.VERTEX_SHADER);
-			const fragment = this.fragmentShader = getShader(this.gl, fragmentShaderSource, this.gl.FRAGMENT_SHADER);
-			const shaderProgram = this.shaderProgram = this.gl.createProgram();
-			this.gl.attachShader(shaderProgram, vertex);
-			this.gl.attachShader(shaderProgram, fragment);
-			this.gl.linkProgram(shaderProgram);
-			if (!this.gl.getProgramParameter(shaderProgram, this.gl.LINK_STATUS)) alert("Could not initialise shaders");
-			this.gl.useProgram(shaderProgram);
-			this.shaderProgramLocations.vertexPositionAttribute = this.gl.getAttribLocation(shaderProgram, "aVertexPosition");
-			this.shaderProgramLocations.normalsAttribute = this.gl.getAttribLocation(shaderProgram, "aNormal");
-			this.shaderProgramLocations.textureCoordAttribute = this.gl.getAttribLocation(shaderProgram, "aTextureCoord");
-			if (this.isHD) {
-				this.shaderProgramLocations.skinAttribute = this.gl.getAttribLocation(shaderProgram, "aSkin");
-				this.shaderProgramLocations.weightAttribute = this.gl.getAttribLocation(shaderProgram, "aBoneWeight");
-				this.shaderProgramLocations.tangentAttribute = this.gl.getAttribLocation(shaderProgram, "aTangent");
-			} else if (!this.softwareSkinning) this.shaderProgramLocations.groupAttribute = this.gl.getAttribLocation(shaderProgram, "aGroup");
-			this.shaderProgramLocations.pMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uPMatrix");
-			this.shaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
-			this.shaderProgramLocations.samplerUniform = this.gl.getUniformLocation(shaderProgram, "uSampler");
-			this.shaderProgramLocations.replaceableColorUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableColor");
-			if (this.isHD) {
-				this.shaderProgramLocations.normalSamplerUniform = this.gl.getUniformLocation(shaderProgram, "uNormalSampler");
-				this.shaderProgramLocations.ormSamplerUniform = this.gl.getUniformLocation(shaderProgram, "uOrmSampler");
-				this.shaderProgramLocations.lightPosUniform = this.gl.getUniformLocation(shaderProgram, "uLightPos");
-				this.shaderProgramLocations.lightColorUniform = this.gl.getUniformLocation(shaderProgram, "uLightColor");
-				this.shaderProgramLocations.cameraPosUniform = this.gl.getUniformLocation(shaderProgram, "uCameraPos");
-				this.shaderProgramLocations.shadowParamsUniform = this.gl.getUniformLocation(shaderProgram, "uShadowParams");
-				this.shaderProgramLocations.shadowMapSamplerUniform = this.gl.getUniformLocation(shaderProgram, "uShadowMapSampler");
-				this.shaderProgramLocations.shadowMapLightMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uShadowMapLightMatrix");
-				this.shaderProgramLocations.hasEnvUniform = this.gl.getUniformLocation(shaderProgram, "uHasEnv");
-				this.shaderProgramLocations.irradianceMapUniform = this.gl.getUniformLocation(shaderProgram, "uIrradianceMap");
-				this.shaderProgramLocations.prefilteredEnvUniform = this.gl.getUniformLocation(shaderProgram, "uPrefilteredEnv");
-				this.shaderProgramLocations.brdfLUTUniform = this.gl.getUniformLocation(shaderProgram, "uBRDFLUT");
-			} else this.shaderProgramLocations.replaceableTypeUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableType");
-			this.shaderProgramLocations.discardAlphaLevelUniform = this.gl.getUniformLocation(shaderProgram, "uDiscardAlphaLevel");
-			this.shaderProgramLocations.layerOpacityUniform = this.gl.getUniformLocation(shaderProgram, "uLayerOpacity");
-			this.shaderProgramLocations.tVertexAnimUniform = this.gl.getUniformLocation(shaderProgram, "uTVertexAnim");
-			this.shaderProgramLocations.wireframeUniform = this.gl.getUniformLocation(shaderProgram, "uWireframe");
-			if (!this.softwareSkinning) {
-				this.shaderProgramLocations.nodesMatricesAttributes = [];
-				for (let i = 0; i < MAX_NODES; ++i) this.shaderProgramLocations.nodesMatricesAttributes[i] = this.gl.getUniformLocation(shaderProgram, `uNodesMatrices[${i}]`);
-			}
-			if (this.isHD && isWebGL2(this.gl)) {
-				this.envToCubemap = this.initShaderProgram(envToCubemap_vs_default, envToCubemap_fs_default, { aPos: "aPos" }, {
-					uPMatrix: "uPMatrix",
-					uMVMatrix: "uMVMatrix",
-					uEquirectangularMap: "uEquirectangularMap"
-				});
-				this.envSphere = this.initShaderProgram(env_vs_default, env_fs_default, { aPos: "aPos" }, {
-					uPMatrix: "uPMatrix",
-					uMVMatrix: "uMVMatrix",
-					uEnvironmentMap: "uEnvironmentMap"
-				});
-				this.convoluteDiffuseEnv = this.initShaderProgram(convoluteEnvDiffuse_vs_default, convoluteEnvDiffuse_fs_default, { aPos: "aPos" }, {
-					uPMatrix: "uPMatrix",
-					uMVMatrix: "uMVMatrix",
-					uEnvironmentMap: "uEnvironmentMap"
-				});
-				this.prefilterEnv = this.initShaderProgram(prefilterEnv_vs_default, prefilterEnv_fs_default, { aPos: "aPos" }, {
-					uPMatrix: "uPMatrix",
-					uMVMatrix: "uMVMatrix",
-					uEnvironmentMap: "uEnvironmentMap",
-					uRoughness: "uRoughness"
-				});
-				this.integrateBRDF = this.initShaderProgram(integrateBRDF_vs_default, integrateBRDF_fs_default, { aPos: "aPos" }, {});
-			}
-		}
-		initGPUShaders() {
-			if (this.gpuShaderModule) return;
-			this.gpuShaderModule = this.device.createShaderModule({
-				label: "main",
-				code: this.isHD ? hdShader : sdShader
-			});
-			this.gpuDepthShaderModule = this.device.createShaderModule({
-				label: "depth",
-				code: depthShader
-			});
-			for (let i = 0; i < this.model.Textures.length; ++i) {
-				const flags = this.model.Textures[i].Flags;
-				const addressModeU = flags & TextureFlags.WrapWidth ? "repeat" : "clamp-to-edge";
-				const addressModeV = flags & TextureFlags.WrapHeight ? "repeat" : "clamp-to-edge";
-				this.rendererData.gpuSamplers[i] = this.device.createSampler({
-					label: `texture sampler ${i}`,
-					minFilter: "linear",
-					magFilter: "linear",
-					mipmapFilter: "linear",
-					maxAnisotropy: 16,
-					addressModeU,
-					addressModeV
-				});
-			}
-			this.rendererData.gpuDepthSampler = this.device.createSampler({
-				label: "texture depth sampler",
-				addressModeU: "clamp-to-edge",
-				addressModeV: "clamp-to-edge",
-				compare: "less",
-				minFilter: "nearest",
-				magFilter: "nearest"
-			});
-			if (this.isHD) {
-				this.envShaderModeule = this.device.createShaderModule({
-					label: "env",
-					code: env_default
-				});
-				this.envPiepeline = this.device.createRenderPipeline({
-					label: "env",
-					layout: "auto",
-					vertex: {
-						module: this.envShaderModeule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.envShaderModeule,
-						targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }]
-					},
-					depthStencil: {
-						depthWriteEnabled: false,
-						depthCompare: "always",
-						format: "depth24plus"
-					},
-					multisample: { count: MULTISAMPLE }
-				});
-				this.envVSUniformsBuffer = this.device.createBuffer({
-					label: "env vs uniforms",
-					size: 128,
-					usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-				});
-				this.envVSBindGroupLayout = this.envPiepeline.getBindGroupLayout(0);
-				this.envVSBindGroup = this.device.createBindGroup({
-					label: "env vs bind group",
-					layout: this.envVSBindGroupLayout,
-					entries: [{
-						binding: 0,
-						resource: { buffer: this.envVSUniformsBuffer }
-					}]
-				});
-				this.envSampler = this.device.createSampler({
-					label: "env cube sampler",
-					addressModeU: "clamp-to-edge",
-					addressModeV: "clamp-to-edge",
-					addressModeW: "clamp-to-edge",
-					minFilter: "linear",
-					magFilter: "linear"
-				});
-				this.envFSBindGroupLayout = this.envPiepeline.getBindGroupLayout(1);
-				this.envToCubemapShaderModule = this.device.createShaderModule({
-					label: "env to cubemap",
-					code: envToCubemap_default
-				});
-				this.envToCubemapPiepeline = this.device.createRenderPipeline({
-					label: "env to cubemap",
-					layout: "auto",
-					vertex: {
-						module: this.envToCubemapShaderModule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.envToCubemapShaderModule,
-						targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }]
-					}
-				});
-				this.envToCubemapVSBindGroupLayout = this.envToCubemapPiepeline.getBindGroupLayout(0);
-				this.envToCubemapSampler = this.device.createSampler({
-					label: "env to cubemap sampler",
-					addressModeU: "clamp-to-edge",
-					addressModeV: "clamp-to-edge",
-					minFilter: "linear",
-					magFilter: "linear"
-				});
-				this.envToCubemapFSBindGroupLayout = this.envToCubemapPiepeline.getBindGroupLayout(1);
-				this.convoluteDiffuseEnvShaderModule = this.device.createShaderModule({
-					label: "convolute diffuse",
-					code: convoluteEnvDiffuse_default
-				});
-				this.convoluteDiffuseEnvPiepeline = this.device.createRenderPipeline({
-					label: "convolute diffuse",
-					layout: "auto",
-					vertex: {
-						module: this.convoluteDiffuseEnvShaderModule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.convoluteDiffuseEnvShaderModule,
-						targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }]
-					}
-				});
-				this.convoluteDiffuseEnvVSBindGroupLayout = this.convoluteDiffuseEnvPiepeline.getBindGroupLayout(0);
-				this.convoluteDiffuseEnvFSBindGroupLayout = this.convoluteDiffuseEnvPiepeline.getBindGroupLayout(1);
-				this.convoluteDiffuseEnvSampler = this.device.createSampler({
-					label: "convolute diffuse",
-					addressModeU: "clamp-to-edge",
-					addressModeV: "clamp-to-edge",
-					minFilter: "linear",
-					magFilter: "linear"
-				});
-				this.prefilterEnvShaderModule = this.device.createShaderModule({
-					label: "prefilter env",
-					code: prefilterEnv_default
-				});
-				this.prefilterEnvPiepeline = this.device.createRenderPipeline({
-					label: "prefilter env",
-					layout: "auto",
-					vertex: {
-						module: this.prefilterEnvShaderModule,
-						buffers: [{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						}]
-					},
-					fragment: {
-						module: this.prefilterEnvShaderModule,
-						targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }]
-					}
-				});
-				this.prefilterEnvVSBindGroupLayout = this.prefilterEnvPiepeline.getBindGroupLayout(0);
-				this.prefilterEnvFSBindGroupLayout = this.prefilterEnvPiepeline.getBindGroupLayout(1);
-				this.prefilterEnvSampler = this.device.createSampler({
-					label: "prefilter env",
-					addressModeU: "clamp-to-edge",
-					addressModeV: "clamp-to-edge",
-					addressModeW: "clamp-to-edge",
-					minFilter: "linear",
-					magFilter: "linear"
-				});
-			}
-		}
-		createWireframeBuffer(index) {
-			const faces = this.model.Geosets[index].Faces;
-			const lines = new Uint16Array(faces.length * 2);
-			for (let i = 0; i < faces.length; i += 3) {
-				lines[i * 2] = faces[i];
-				lines[i * 2 + 1] = faces[i + 1];
-				lines[i * 2 + 2] = faces[i + 1];
-				lines[i * 2 + 3] = faces[i + 2];
-				lines[i * 2 + 4] = faces[i + 2];
-				lines[i * 2 + 5] = faces[i];
-			}
-			this.wireframeIndexBuffer[index] = this.gl.createBuffer();
-			this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, this.wireframeIndexBuffer[index]);
-			this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, lines, this.gl.STATIC_DRAW);
-		}
-		createWireframeGPUBuffer(index) {
-			const faces = this.model.Geosets[index].Faces;
-			const lines = new Uint16Array(faces.length * 2);
-			for (let i = 0; i < faces.length; i += 3) {
-				lines[i * 2] = faces[i];
-				lines[i * 2 + 1] = faces[i + 1];
-				lines[i * 2 + 2] = faces[i + 1];
-				lines[i * 2 + 3] = faces[i + 2];
-				lines[i * 2 + 4] = faces[i + 2];
-				lines[i * 2 + 5] = faces[i];
-			}
-			this.wireframeIndexGPUBuffer[index] = this.device.createBuffer({
-				label: `wireframe ${index}`,
-				size: lines.byteLength,
-				usage: GPUBufferUsage.INDEX,
-				mappedAtCreation: true
-			});
-			new Uint16Array(this.wireframeIndexGPUBuffer[index].getMappedRange(0, this.wireframeIndexGPUBuffer[index].size)).set(lines);
-			this.wireframeIndexGPUBuffer[index].unmap();
-		}
-		initBuffers() {
-			for (let i = 0; i < this.model.Geosets.length; ++i) {
-				const geoset = this.model.Geosets[i];
-				this.vertexBuffer[i] = this.gl.createBuffer();
-				if (this.softwareSkinning) this.vertices[i] = new Float32Array(geoset.Vertices.length);
-				else {
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[i]);
-					this.gl.bufferData(this.gl.ARRAY_BUFFER, geoset.Vertices, this.gl.STATIC_DRAW);
-				}
-				this.normalBuffer[i] = this.gl.createBuffer();
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.normalBuffer[i]);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, geoset.Normals, this.gl.STATIC_DRAW);
-				this.texCoordBuffer[i] = this.gl.createBuffer();
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.texCoordBuffer[i]);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, geoset.TVertices[0], this.gl.STATIC_DRAW);
-				if (this.isHD) {
-					this.skinWeightBuffer[i] = this.gl.createBuffer();
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.skinWeightBuffer[i]);
-					this.gl.bufferData(this.gl.ARRAY_BUFFER, geoset.SkinWeights, this.gl.STATIC_DRAW);
-					this.tangentBuffer[i] = this.gl.createBuffer();
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.tangentBuffer[i]);
-					this.gl.bufferData(this.gl.ARRAY_BUFFER, geoset.Tangents, this.gl.STATIC_DRAW);
-				} else if (!this.softwareSkinning) {
-					this.groupBuffer[i] = this.gl.createBuffer();
-					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.groupBuffer[i]);
-					const buffer = new Uint16Array(geoset.VertexGroup.length * 4);
-					for (let j = 0; j < buffer.length; j += 4) {
-						const index = j / 4;
-						const group = geoset.Groups[geoset.VertexGroup[index]];
-						buffer[j] = group[0];
-						buffer[j + 1] = group.length > 1 ? group[1] : MAX_NODES;
-						buffer[j + 2] = group.length > 2 ? group[2] : MAX_NODES;
-						buffer[j + 3] = group.length > 3 ? group[3] : MAX_NODES;
-					}
-					this.gl.bufferData(this.gl.ARRAY_BUFFER, buffer, this.gl.STATIC_DRAW);
-				}
-				this.indexBuffer[i] = this.gl.createBuffer();
-				this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer[i]);
-				this.gl.bufferData(this.gl.ELEMENT_ARRAY_BUFFER, geoset.Faces, this.gl.STATIC_DRAW);
-			}
-		}
-		createGPUPipeline(name, blend, depth, shaderModule = this.gpuShaderModule, extra = {}) {
-			return this.device.createRenderPipeline({
-				label: `pipeline ${name}`,
-				layout: this.gpuPipelineLayout,
-				vertex: {
-					module: shaderModule,
-					buffers: [
-						{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 0,
-								offset: 0,
-								format: "float32x3"
-							}]
-						},
-						{
-							arrayStride: 12,
-							attributes: [{
-								shaderLocation: 1,
-								offset: 0,
-								format: "float32x3"
-							}]
-						},
-						{
-							arrayStride: 8,
-							attributes: [{
-								shaderLocation: 2,
-								offset: 0,
-								format: "float32x2"
-							}]
-						},
-						...this.isHD ? [
-							{
-								arrayStride: 16,
-								attributes: [{
-									shaderLocation: 3,
-									offset: 0,
-									format: "float32x4"
-								}]
-							},
-							{
-								arrayStride: 8,
-								attributes: [{
-									shaderLocation: 4,
-									offset: 0,
-									format: "uint8x4"
-								}]
-							},
-							{
-								arrayStride: 8,
-								attributes: [{
-									shaderLocation: 5,
-									offset: 4,
-									format: "unorm8x4"
-								}]
-							}
-						] : [{
-							arrayStride: 4,
-							attributes: [{
-								shaderLocation: 3,
-								offset: 0,
-								format: "uint8x4"
-							}]
-						}]
-					]
-				},
-				fragment: {
-					module: shaderModule,
-					targets: [{
-						format: navigator.gpu.getPreferredCanvasFormat(),
-						blend
-					}]
-				},
-				depthStencil: depth,
-				multisample: { count: MULTISAMPLE },
-				...extra
-			});
-		}
-		createGPUPipelineByLayer(filterMode, twoSided) {
-			return this.createGPUPipeline(...GPU_LAYER_PROPS[filterMode], void 0, { primitive: { cullMode: twoSided ? "none" : "back" } });
-		}
-		getGPUPipeline(layer) {
-			const filterMode = layer.FilterMode || 0;
-			const twoSided = Boolean((layer.Shading || 0) & LayerShading.TwoSided);
-			const key = `${filterMode}-${twoSided}`;
-			if (!this.gpuPipelines[key]) this.gpuPipelines[key] = this.createGPUPipelineByLayer(filterMode, twoSided);
-			return this.gpuPipelines[key];
-		}
-		initGPUPipeline() {
-			this.vsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "vs bind group layout",
-				entries: [{
-					binding: 0,
-					visibility: GPUShaderStage.VERTEX,
-					buffer: {
-						type: "uniform",
-						hasDynamicOffset: false,
-						minBindingSize: 128 + 64 * MAX_NODES
-					}
-				}]
-			});
-			this.fsBindGroupLayout = this.device.createBindGroupLayout({
-				label: "fs bind group layout2",
-				entries: this.isHD ? [
-					{
-						binding: 0,
-						visibility: GPUShaderStage.FRAGMENT,
-						buffer: {
-							type: "uniform",
-							hasDynamicOffset: false,
-							minBindingSize: 192
-						}
-					},
-					{
-						binding: 1,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 2,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					},
-					{
-						binding: 3,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 4,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					},
-					{
-						binding: 5,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 6,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					},
-					{
-						binding: 7,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "comparison" }
-					},
-					{
-						binding: 8,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "depth",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					},
-					{
-						binding: 9,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 10,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "cube",
-							multisampled: false
-						}
-					},
-					{
-						binding: 11,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 12,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "cube",
-							multisampled: false
-						}
-					},
-					{
-						binding: 13,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 14,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					}
-				] : [
-					{
-						binding: 0,
-						visibility: GPUShaderStage.FRAGMENT,
-						buffer: {
-							type: "uniform",
-							hasDynamicOffset: false,
-							minBindingSize: 80
-						}
-					},
-					{
-						binding: 1,
-						visibility: GPUShaderStage.FRAGMENT,
-						sampler: { type: "filtering" }
-					},
-					{
-						binding: 2,
-						visibility: GPUShaderStage.FRAGMENT,
-						texture: {
-							sampleType: "float",
-							viewDimension: "2d",
-							multisampled: false
-						}
-					}
-				]
-			});
-			this.gpuPipelineLayout = this.device.createPipelineLayout({
-				label: "pipeline layout",
-				bindGroupLayouts: [this.vsBindGroupLayout, this.fsBindGroupLayout]
-			});
-			this.gpuWireframePipeline = this.createGPUPipeline("wireframe", {
-				color: {
-					operation: "add",
-					srcFactor: "src-alpha",
-					dstFactor: "one-minus-src-alpha"
-				},
-				alpha: {
-					operation: "add",
-					srcFactor: "one",
-					dstFactor: "one-minus-src-alpha"
-				}
-			}, {
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-				format: "depth24plus"
-			}, void 0, { primitive: { topology: "line-list" } });
-			if (this.isHD) this.gpuShadowPipeline = this.createGPUPipeline("shadow", void 0, {
-				depthWriteEnabled: true,
-				depthCompare: "less-equal",
-				format: "depth32float"
-			}, this.gpuDepthShaderModule, {
-				fragment: {
-					module: this.gpuDepthShaderModule,
-					targets: []
-				},
-				multisample: { count: 1 }
-			});
-			this.gpuRenderPassDescriptor = {
-				label: "basic renderPass",
-				colorAttachments: [{
-					view: null,
-					clearValue: [
-						.15,
-						.15,
-						.15,
-						1
-					],
-					loadOp: "clear",
-					storeOp: "store"
-				}]
-			};
-		}
-		initGPUBuffers() {
-			for (let i = 0; i < this.model.Geosets.length; ++i) {
-				const geoset = this.model.Geosets[i];
-				this.gpuVertexBuffer[i] = this.device.createBuffer({
-					label: `vertex ${i}`,
-					size: geoset.Vertices.byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(this.gpuVertexBuffer[i].getMappedRange(0, this.gpuVertexBuffer[i].size)).set(geoset.Vertices);
-				this.gpuVertexBuffer[i].unmap();
-				this.gpuNormalBuffer[i] = this.device.createBuffer({
-					label: `normal ${i}`,
-					size: geoset.Normals.byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(this.gpuNormalBuffer[i].getMappedRange(0, this.gpuNormalBuffer[i].size)).set(geoset.Normals);
-				this.gpuNormalBuffer[i].unmap();
-				this.gpuTexCoordBuffer[i] = this.device.createBuffer({
-					label: `texCoord ${i}`,
-					size: geoset.TVertices[0].byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(this.gpuTexCoordBuffer[i].getMappedRange(0, this.gpuTexCoordBuffer[i].size)).set(geoset.TVertices[0]);
-				this.gpuTexCoordBuffer[i].unmap();
-				if (this.isHD) {
-					this.gpuSkinWeightBuffer[i] = this.device.createBuffer({
-						label: `SkinWeight ${i}`,
-						size: geoset.SkinWeights.byteLength,
-						usage: GPUBufferUsage.VERTEX,
-						mappedAtCreation: true
-					});
-					new Uint8Array(this.gpuSkinWeightBuffer[i].getMappedRange(0, this.gpuSkinWeightBuffer[i].size)).set(geoset.SkinWeights);
-					this.gpuSkinWeightBuffer[i].unmap();
-					this.gpuTangentBuffer[i] = this.device.createBuffer({
-						label: `Tangents ${i}`,
-						size: geoset.Tangents.byteLength,
-						usage: GPUBufferUsage.VERTEX,
-						mappedAtCreation: true
-					});
-					new Float32Array(this.gpuTangentBuffer[i].getMappedRange(0, this.gpuTangentBuffer[i].size)).set(geoset.Tangents);
-					this.gpuTangentBuffer[i].unmap();
-				} else {
-					const buffer = new Uint8Array(geoset.VertexGroup.length * 4);
-					for (let j = 0; j < buffer.length; j += 4) {
-						const index = j / 4;
-						const group = geoset.Groups[geoset.VertexGroup[index]];
-						buffer[j] = group[0];
-						buffer[j + 1] = group.length > 1 ? group[1] : MAX_NODES;
-						buffer[j + 2] = group.length > 2 ? group[2] : MAX_NODES;
-						buffer[j + 3] = group.length > 3 ? group[3] : MAX_NODES;
-					}
-					this.gpuGroupBuffer[i] = this.device.createBuffer({
-						label: `group ${i}`,
-						size: 4 * geoset.VertexGroup.length,
-						usage: GPUBufferUsage.VERTEX,
-						mappedAtCreation: true
-					});
-					new Uint8Array(this.gpuGroupBuffer[i].getMappedRange(0, this.gpuGroupBuffer[i].size)).set(buffer);
-					this.gpuGroupBuffer[i].unmap();
-				}
-				const size = Math.ceil(geoset.Faces.byteLength / 4) * 4;
-				this.gpuIndexBuffer[i] = this.device.createBuffer({
-					label: `index ${i}`,
-					size: 2 * size,
-					usage: GPUBufferUsage.INDEX,
-					mappedAtCreation: true
-				});
-				new Uint16Array(this.gpuIndexBuffer[i].getMappedRange(0, size)).set(geoset.Faces);
-				this.gpuIndexBuffer[i].unmap();
-			}
-		}
-		initGPUUniformBuffers() {
-			this.gpuVSUniformsBuffer = this.device.createBuffer({
-				label: "vs uniforms",
-				size: 128 + 64 * MAX_NODES,
-				usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-			});
-			this.gpuVSUniformsBindGroup = this.device.createBindGroup({
-				label: "vs uniforms bind group",
-				layout: this.vsBindGroupLayout,
-				entries: [{
-					binding: 0,
-					resource: { buffer: this.gpuVSUniformsBuffer }
-				}]
-			});
-		}
-		initGPUMultisampleTexture() {
-			this.gpuMultisampleTexture = this.device.createTexture({
-				label: "multisample texutre",
-				size: [this.canvas.width, this.canvas.height],
-				format: navigator.gpu.getPreferredCanvasFormat(),
-				usage: GPUTextureUsage.RENDER_ATTACHMENT,
-				sampleCount: MULTISAMPLE
-			});
-		}
-		initGPUDepthTexture() {
-			this.gpuDepthTexture = this.device.createTexture({
-				label: "depth texture",
-				size: [this.canvas.width, this.canvas.height],
-				format: "depth24plus",
-				usage: GPUTextureUsage.RENDER_ATTACHMENT,
-				sampleCount: MULTISAMPLE
-			});
-		}
-		initGPUEmptyTexture() {
-			const texture = this.rendererData.gpuEmptyTexture = this.device.createTexture({
-				label: "empty texture",
-				size: [1, 1],
-				format: "rgba8unorm",
-				usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-			});
-			this.device.queue.writeTexture({ texture }, new Uint8Array([
-				255,
-				255,
-				255,
-				255
-			]), { bytesPerRow: 4 }, {
-				width: 1,
-				height: 1
-			});
-			this.rendererData.gpuEmptyCubeTexture = this.device.createTexture({
-				label: "empty cube texture",
-				size: [
-					1,
-					1,
-					6
-				],
-				format: "rgba8unorm",
-				usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-			});
-			this.rendererData.gpuDepthEmptyTexture = this.device.createTexture({
-				label: "empty depth texture",
-				size: [1, 1],
-				format: "depth32float",
-				usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-			});
-		}
-		initCube() {
-			const data = new Float32Array([
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				-.5,
-				-.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				.5,
-				-.5,
-				.5,
-				.5,
-				.5
-			]);
-			if (this.device) {
-				const vertex = this.cubeGPUVertexBuffer = this.device.createBuffer({
-					label: "skeleton vertex",
-					size: data.byteLength,
-					usage: GPUBufferUsage.VERTEX,
-					mappedAtCreation: true
-				});
-				new Float32Array(vertex.getMappedRange(0, vertex.size)).set(data);
-				vertex.unmap();
-			} else {
-				this.cubeVertexBuffer = this.gl.createBuffer();
-				this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.cubeVertexBuffer);
-				this.gl.bufferData(this.gl.ARRAY_BUFFER, data, this.gl.STATIC_DRAW);
-			}
-		}
-		initSquare() {
-			this.squareVertexBuffer = this.gl.createBuffer();
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.squareVertexBuffer);
-			this.gl.bufferData(this.gl.ARRAY_BUFFER, new Float32Array([
-				-1,
-				-1,
-				1,
-				-1,
-				-1,
-				1,
-				1,
-				-1,
-				1,
-				1,
-				-1,
-				1
-			]), this.gl.STATIC_DRAW);
-		}
-		initBRDFLUT() {
-			if (!isWebGL2(this.gl) || !this.isHD || !this.colorBufferFloatExt) return;
-			this.brdfLUT = this.gl.createTexture();
-			this.gl.activeTexture(this.gl.TEXTURE0);
-			this.gl.bindTexture(this.gl.TEXTURE_2D, this.brdfLUT);
-			this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RG16F, BRDF_LUT_SIZE, BRDF_LUT_SIZE, 0, this.gl.RG, this.gl.FLOAT, null);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-			this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-			const framebuffer = this.gl.createFramebuffer();
-			this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer);
-			this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, this.brdfLUT, 0);
-			this.gl.useProgram(this.integrateBRDF.program);
-			this.gl.viewport(0, 0, BRDF_LUT_SIZE, BRDF_LUT_SIZE);
-			this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
-			this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.squareVertexBuffer);
-			this.gl.enableVertexAttribArray(this.integrateBRDF.attributes.aPos);
-			this.gl.vertexAttribPointer(this.integrateBRDF.attributes.aPos, 2, this.gl.FLOAT, false, 0, 0);
-			this.gl.drawArrays(this.gl.TRIANGLES, 0, 6);
-			this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-			this.gl.deleteFramebuffer(framebuffer);
-		}
-		initGPUBRDFLUT() {
-			const shaderModule = this.device.createShaderModule({
-				label: "integrate brdf",
-				code: integrateBRDF_default
-			});
-			this.gpuBrdfLUT = this.device.createTexture({
-				label: "brdf",
-				size: [BRDF_LUT_SIZE, BRDF_LUT_SIZE],
-				format: "rg16float",
-				usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
-			});
-			const square = new Float32Array([
-				-1,
-				-1,
-				1,
-				-1,
-				-1,
-				1,
-				1,
-				-1,
-				1,
-				1,
-				-1,
-				1
-			]);
-			const buffer = this.device.createBuffer({
-				label: "brdf square",
-				size: square.byteLength,
-				usage: GPUBufferUsage.VERTEX,
-				mappedAtCreation: true
-			});
-			new Float32Array(buffer.getMappedRange(0, buffer.size)).set(square);
-			buffer.unmap();
-			const encoder = this.device.createCommandEncoder({ label: "integrate brdf" });
-			const pass = encoder.beginRenderPass({
-				label: "integrate brdf",
-				colorAttachments: [{
-					view: this.gpuBrdfLUT.createView(),
-					clearValue: [
-						0,
-						0,
-						0,
-						1
-					],
-					loadOp: "clear",
-					storeOp: "store"
-				}]
-			});
-			pass.setPipeline(this.device.createRenderPipeline({
-				label: "integrate brdf",
-				layout: "auto",
-				vertex: {
-					module: shaderModule,
-					buffers: [{
-						arrayStride: 8,
-						attributes: [{
-							shaderLocation: 0,
-							offset: 0,
-							format: "float32x2"
-						}]
-					}]
-				},
-				fragment: {
-					module: shaderModule,
-					targets: [{ format: "rg16float" }]
-				}
-			}));
-			pass.setVertexBuffer(0, buffer);
-			pass.draw(6);
-			pass.end();
-			const commandBuffer = encoder.finish();
-			this.device.queue.submit([commandBuffer]);
-			this.device.queue.onSubmittedWorkDone().finally(() => {
-				buffer.destroy();
-			});
-			this.gpuBrdfSampler = this.device.createSampler({
-				label: "brdf lut",
-				addressModeU: "clamp-to-edge",
-				addressModeV: "clamp-to-edge",
-				minFilter: "linear",
-				magFilter: "linear"
-			});
-		}
-		updateGlobalSequences(delta) {
-			for (let i = 0; i < this.rendererData.globalSequencesFrames.length; ++i) {
-				this.rendererData.globalSequencesFrames[i] += delta;
-				if (this.rendererData.globalSequencesFrames[i] > this.model.GlobalSequences[i]) this.rendererData.globalSequencesFrames[i] = 0;
-			}
-		}
-		updateNode(node) {
-			const translationRes = this.interp.vec3(translation, node.node.Translation);
-			const rotationRes = this.interp.quat(rotation, node.node.Rotation);
-			const scalingRes = this.interp.vec3(scaling, node.node.Scaling);
-			if (!translationRes && !rotationRes && !scalingRes) identity(node.matrix);
-			else if (translationRes && !rotationRes && !scalingRes) fromTranslation(node.matrix, translationRes);
-			else if (!translationRes && rotationRes && !scalingRes) mat4fromRotationOrigin(node.matrix, rotationRes, node.node.PivotPoint);
-			else fromRotationTranslationScaleOrigin(node.matrix, rotationRes || defaultRotation, translationRes || defaultTranslation, scalingRes || defaultScaling, node.node.PivotPoint);
-			if (node.node.Parent || node.node.Parent === 0) mul(node.matrix, this.rendererData.nodes[node.node.Parent].matrix, node.matrix);
-			const billboardedLock = node.node.Flags & NodeFlags.BillboardedLockX || node.node.Flags & NodeFlags.BillboardedLockY || node.node.Flags & NodeFlags.BillboardedLockZ;
-			if (node.node.Flags & NodeFlags.Billboarded) {
-				transformMat4(tempTransformedPivotPoint, node.node.PivotPoint, node.matrix);
-				if (node.node.Parent || node.node.Parent === 0) {
-					getRotation(tempParentRotationQuat, this.rendererData.nodes[node.node.Parent].matrix);
-					invert(tempParentRotationQuat, tempParentRotationQuat);
-					mat4fromRotationOrigin(tempParentRotationMat, tempParentRotationQuat, tempTransformedPivotPoint);
-					mul(node.matrix, tempParentRotationMat, node.matrix);
-				}
-				mat4fromRotationOrigin(tempCameraMat, this.rendererData.cameraQuat, tempTransformedPivotPoint);
-				mul(node.matrix, tempCameraMat, node.matrix);
-			} else if (billboardedLock) {
-				transformMat4(tempTransformedPivotPoint, node.node.PivotPoint, node.matrix);
-				copy$2(tempAxis, node.node.PivotPoint);
-				if (node.node.Flags & NodeFlags.BillboardedLockX) tempAxis[0] += 1;
-				else if (node.node.Flags & NodeFlags.BillboardedLockY) tempAxis[1] += 1;
-				else if (node.node.Flags & NodeFlags.BillboardedLockZ) tempAxis[2] += 1;
-				transformMat4(tempAxis, tempAxis, node.matrix);
-				sub(tempAxis, tempAxis, tempTransformedPivotPoint);
-				set$2(tempXAxis, 1, 0, 0);
-				add$2(tempXAxis, tempXAxis, node.node.PivotPoint);
-				transformMat4(tempXAxis, tempXAxis, node.matrix);
-				sub(tempXAxis, tempXAxis, tempTransformedPivotPoint);
-				set$2(tempCameraVec, -1, 0, 0);
-				transformQuat(tempCameraVec, tempCameraVec, this.rendererData.cameraQuat);
-				cross(tempCross0, tempAxis, tempCameraVec);
-				cross(tempCross1, tempAxis, tempCross0);
-				normalize$2(tempCross1, tempCross1);
-				rotationTo(tempLockQuat, tempXAxis, tempCross1);
-				mat4fromRotationOrigin(tempLockMat, tempLockQuat, tempTransformedPivotPoint);
-				mul(node.matrix, tempLockMat, node.matrix);
-			}
-			for (const child of node.childs) this.updateNode(child);
-		}
-		findAlpha(geosetId) {
-			const geosetAnim = this.rendererData.geosetAnims[geosetId];
-			if (!geosetAnim || geosetAnim.Alpha === void 0) return 1;
-			if (typeof geosetAnim.Alpha === "number") return geosetAnim.Alpha;
-			const interpRes = this.interp.num(geosetAnim.Alpha);
-			if (interpRes === null) return 1;
-			return interpRes;
-		}
-		getTexCoordMatrix(layer) {
-			if (typeof layer.TVertexAnimId === "number") {
-				const anim = this.rendererData.model.TextureAnims[layer.TVertexAnimId];
-				const translationRes = this.interp.vec3(translation, anim.Translation);
-				const rotationRes = this.interp.quat(rotation, anim.Rotation);
-				const scalingRes = this.interp.vec3(scaling, anim.Scaling);
-				fromRotationTranslationScale(texCoordMat4, rotationRes || defaultRotation, translationRes || defaultTranslation, scalingRes || defaultScaling);
-				set$3(texCoordMat3, texCoordMat4[0], texCoordMat4[1], 0, texCoordMat4[4], texCoordMat4[5], 0, texCoordMat4[12], texCoordMat4[13], 0);
-				return texCoordMat3;
-			} else return identifyMat3;
-		}
-		setLayerProps(layer, textureID, geosetOpacity) {
-			const texture = this.model.Textures[textureID];
-			// Evial: Classic material and geoset tracks can animate opacity independently.
-			const layerOpacity = typeof layer.Alpha === "number" ? layer.Alpha :
-				layer.Alpha ? this.interp.num(layer.Alpha) ?? 1 : 1;
-			const opacity = layerOpacity * (geosetOpacity ?? 1);
-			this.gl.uniform1f(this.shaderProgramLocations.layerOpacityUniform, opacity);
-			if (layer.Shading & LayerShading.TwoSided) this.gl.disable(this.gl.CULL_FACE);
-			else this.gl.enable(this.gl.CULL_FACE);
-			if (layer.FilterMode === FilterMode.Transparent) this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, .75);
-			else this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, 0);
-			if (layer.FilterMode === FilterMode.None || layer.FilterMode === void 0) {
-				if (opacity < .999) {
-					this.gl.enable(this.gl.BLEND);
-					this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				} else this.gl.disable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.depthMask(opacity >= .999);
-			} else if (layer.FilterMode === FilterMode.Transparent) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(opacity >= .999);
-			} else if (layer.FilterMode === FilterMode.Blend) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Additive) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.AddAlpha) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Modulate) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.ZERO, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (layer.FilterMode === FilterMode.Modulate2x) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.DST_COLOR, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			}
-			if (texture.Image) {
-				this.gl.activeTexture(this.gl.TEXTURE0);
-				this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[texture.Image]);
-				this.gl.uniform1i(this.shaderProgramLocations.samplerUniform, 0);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, 0);
-			} else if (texture.ReplaceableId === 1 || texture.ReplaceableId === 2) {
-				this.gl.uniform3fv(this.shaderProgramLocations.replaceableColorUniform, this.rendererData.teamColor);
-				this.gl.uniform1f(this.shaderProgramLocations.replaceableTypeUniform, texture.ReplaceableId);
-			}
-			if (layer.Shading & LayerShading.NoDepthTest) this.gl.disable(this.gl.DEPTH_TEST);
-			if (layer.Shading & LayerShading.NoDepthSet) this.gl.depthMask(false);
-			this.gl.uniformMatrix3fv(this.shaderProgramLocations.tVertexAnimUniform, false, this.getTexCoordMatrix(layer));
-		}
-		setLayerPropsHD(materialID, layers) {
-			const baseLayer = layers[0];
-			const textures = this.rendererData.materialLayerTextureID[materialID];
-			const normalTextres = this.rendererData.materialLayerNormalTextureID[materialID];
-			const ormTextres = this.rendererData.materialLayerOrmTextureID[materialID];
-			const diffuseTextureID = textures[0];
-			const diffuseTexture = this.model.Textures[diffuseTextureID];
-			const normalTextureID = baseLayer?.ShaderTypeId === 1 ? normalTextres[0] : textures[1];
-			const normalTexture = this.model.Textures[normalTextureID];
-			const ormTextureID = baseLayer?.ShaderTypeId === 1 ? ormTextres[0] : textures[2];
-			const ormTexture = this.model.Textures[ormTextureID];
-			if (baseLayer.Shading & LayerShading.TwoSided) this.gl.disable(this.gl.CULL_FACE);
-			else this.gl.enable(this.gl.CULL_FACE);
-			if (baseLayer.FilterMode === FilterMode.Transparent) this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, .75);
-			else this.gl.uniform1f(this.shaderProgramLocations.discardAlphaLevelUniform, 0);
-			if (baseLayer.FilterMode === FilterMode.None) {
-				this.gl.disable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.depthMask(true);
-			} else if (baseLayer.FilterMode === FilterMode.Transparent) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(true);
-			} else if (baseLayer.FilterMode === FilterMode.Blend) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.SRC_ALPHA, this.gl.ONE_MINUS_SRC_ALPHA, this.gl.ONE, this.gl.ONE_MINUS_SRC_ALPHA);
-				this.gl.depthMask(false);
-			} else if (baseLayer.FilterMode === FilterMode.Additive) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_COLOR, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (baseLayer.FilterMode === FilterMode.AddAlpha) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (baseLayer.FilterMode === FilterMode.Modulate) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.ZERO, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			} else if (baseLayer.FilterMode === FilterMode.Modulate2x) {
-				this.gl.enable(this.gl.BLEND);
-				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFuncSeparate(this.gl.DST_COLOR, this.gl.SRC_COLOR, this.gl.ZERO, this.gl.ONE);
-				this.gl.depthMask(false);
-			}
-			this.gl.activeTexture(this.gl.TEXTURE0);
-			this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[diffuseTexture.Image]);
-			this.gl.uniform1i(this.shaderProgramLocations.samplerUniform, 0);
-			if (baseLayer.Shading & LayerShading.NoDepthTest) this.gl.disable(this.gl.DEPTH_TEST);
-			if (baseLayer.Shading & LayerShading.NoDepthSet) this.gl.depthMask(false);
-			if (typeof baseLayer.TVertexAnimId === "number") {
-				const anim = this.rendererData.model.TextureAnims[baseLayer.TVertexAnimId];
-				const translationRes = this.interp.vec3(translation, anim.Translation);
-				const rotationRes = this.interp.quat(rotation, anim.Rotation);
-				const scalingRes = this.interp.vec3(scaling, anim.Scaling);
-				fromRotationTranslationScale(texCoordMat4, rotationRes || defaultRotation, translationRes || defaultTranslation, scalingRes || defaultScaling);
-				set$3(texCoordMat3, texCoordMat4[0], texCoordMat4[1], 0, texCoordMat4[4], texCoordMat4[5], 0, texCoordMat4[12], texCoordMat4[13], 0);
-				this.gl.uniformMatrix3fv(this.shaderProgramLocations.tVertexAnimUniform, false, texCoordMat3);
-			} else this.gl.uniformMatrix3fv(this.shaderProgramLocations.tVertexAnimUniform, false, identifyMat3);
-			this.gl.activeTexture(this.gl.TEXTURE1);
-			this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[normalTexture.Image]);
-			this.gl.uniform1i(this.shaderProgramLocations.normalSamplerUniform, 1);
-			this.gl.activeTexture(this.gl.TEXTURE2);
-			this.gl.bindTexture(this.gl.TEXTURE_2D, this.rendererData.textures[ormTexture.Image]);
-			this.gl.uniform1i(this.shaderProgramLocations.ormSamplerUniform, 2);
-			this.gl.uniform3fv(this.shaderProgramLocations.replaceableColorUniform, this.rendererData.teamColor);
-		}
-	};
-	//#endregion
-	exports.ModelRenderer = ModelRenderer;
-	Object.defineProperty(exports, "blp", {
-		enumerable: true,
-		get: function() {
-			return blpimage_exports;
-		}
-	});
-	exports.decodeBLP = decode;
-	exports.generateMDL = generate;
-	exports.generateMDX = generate$1;
-	exports.getBLPImageData = getImageData;
-	Object.defineProperty(exports, "model", {
-		enumerable: true,
-		get: function() {
-			return model_exports;
-		}
-	});
-	exports.parseMDL = parse;
-	exports.parseMDX = parse$1;
-});
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éí×{ÓÄèµ©hºÚn¶X§zÍJ[˜İ[ÛŠÛØ˜[˜XİÜJHÂ‚]\[Ùˆ^ÜÈOOH›Øš™Xİˆ	‰ˆ\[Ùˆ[Ù[HOOH[™Yš[™YˆÈ˜XİÜJ^ÜÊHˆ\[ÙˆYš[™HOOH™[˜İ[Ûˆˆ	‰ˆYš[™K˜[YÈYš[™JÈ™^ÜÈ—K˜XİÜJHˆ
+ÛØ˜[H\[ÙˆÛØ˜[\ÈOOH[™Yš[™YˆÈÛØ˜[\ÈˆÛØ˜[Ù[‹˜XİÜJÛØ˜[Ø\ŒÛ[Ù[HßJJNÂŸJJ\Ë[˜İ[ÛŠ^ÜÊHÂ‚SØš™Xİ™Yš[™T›Ü\J^ÜËŞ[X›ÛÔİš[™ÕYËÈ˜[YNˆ“[Ù[HˆJNÂ‚KËÈÜ™YÚ[Ûˆ›ÛİÛ‹Ü[[YKšœÂ‚]˜\ˆ×ÙY”›ÜHØš™Xİ™Yš[™T›Ü\NÂ‚]˜\ˆ×Ù^Ü[H
+[›×ÜŞ[X›ÛÊHOˆÂ‚B[]\™Ù]HßNÂ‚BY›Üˆ
+˜\ˆ˜[YH[ˆ[
+H×ÙY”›Ü
+\™Ù]˜[YKÂ‚BBYÙ]ˆ[Û˜[YWK‚BBY[[Y\˜X›NˆYB‚B_JNÂ‚BZYˆ
+[›×ÜŞ[X›ÛÊH×ÙY”›Ü
+\™Ù]Ş[X›ÛÔİš[™ÕYËÈ˜[YNˆ“[Ù[HˆJNÂ‚B\™]\›ˆ\™Ù]Â‚_NÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ[Ù[Â‚]˜\ˆ[Ù[Ù^ÜÈHÊˆ×ÔT‘W×È
+‹È×Ù^Ü[
+Â‚BPÛÛ\Ú[Û”Ú\U\Nˆ
 
-//# sourceMappingURL=war3-model.browser.js.map
+HOˆÛÛ\Ú[Û”Ú\U\K‚BQš[\“[ÙNˆ
+
+HOˆš[\“[ÙK‚BQÙ[ÜÙ][š[Q›YÜÎˆ
+
+HOˆÙ[ÜÙ][š[Q›YÜË‚BS^Y\”ÚY[™Îˆ
+
+HOˆ^Y\”ÚY[™Ë‚BSYÚ\Nˆ
+
+HOˆYÚ\K‚BS[™U\Nˆ
+
+HOˆ[™U\K‚BSX]\šX[™[™\“[ÙNˆ
+
+HOˆX]\šX[™[™\“[ÙK‚BS›ÙQ›YÜÎˆ
+
+HOˆ›ÙQ›YÜË‚BS›ÙU\Nˆ
+
+HOˆ›ÙU\K‚BT\XÛQ[Z]\Œ‘š[\“[ÙNˆ
+
+HOˆ\XÛQ[Z]\Œ‘š[\“[ÙK‚BT\XÛQ[Z]\Œ‘›YÜÎˆ
+
+HOˆ\XÛQ[Z]\Œ‘›YÜË‚BT\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÎˆ
+
+HOˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË‚BT\XÛQ[Z]\‘›YÜÎˆ
+
+HOˆ\XÛQ[Z]\‘›YÜË‚BT\XÛQ[Z]\”ÜÛÜ›‘›YÜÎˆ
+
+HOˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜË‚BU^\™Q›YÜÎˆ
+
+HOˆ^\™Q›YÜÂ‚_JNÂ‚]˜\ˆ^\™Q›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ^\™Q›YÜÊHÂ‚BU^\™Q›YÜÖÕ^\™Q›YÜÖÈ•Ü˜\ÚY—HHWHH•Ü˜\ÚYÂ‚BU^\™Q›YÜÖÕ^\™Q›YÜÖÈ•Ü˜\ZYÚ—HH—HH•Ü˜\ZYÚÂ‚B\™]\›ˆ^\™Q›YÜÎÂ‚_JßJNÂ‚]˜\ˆš[\“[ÙHHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠš[\“[ÙJHÂ‚BQš[\“[ÙVÑš[\“[ÙVÈ“›Û™H—HHHH“›Û™HÂ‚BQš[\“[ÙVÑš[\“[ÙVÈ•˜[œÜ\™[—HHWHH•˜[œÜ\™[Â‚BQš[\“[ÙVÑš[\“[ÙVÈ›[™—HH—HH›[™Â‚BQš[\“[ÙVÑš[\“[ÙVÈY]]™H—HH×HHY]]™HÂ‚BQš[\“[ÙVÑš[\“[ÙVÈY[H—HHHHY[HÂ‚BQš[\“[ÙVÑš[\“[ÙVÈ“[Ù[]H—HHWHH“[Ù[]HÂ‚BQš[\“[ÙVÑš[\“[ÙVÈ“[Ù[]L—HH—HH“[Ù[]LÂ‚B\™]\›ˆš[\“[ÙNÂ‚_JßJNÂ‚]˜\ˆ[™U\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ[™U\JHÂ‚BS[™U\VÓ[™U\VÈ‘Û[\œ—HHHH‘Û[\œÂ‚BS[™U\VÓ[™U\VÈ“[™X\ˆ—HHWHH“[™X\ˆÂ‚BS[™U\VÓ[™U\VÈ’\›Z]H—HH—HH’\›Z]HÂ‚BS[™U\VÓ[™U\VÈ™^šY\ˆ—HH×HH™^šY\ˆÂ‚B\™]\›ˆ[™U\NÂ‚_JßJNÂ‚]˜\ˆ^Y\”ÚY[™ÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ^Y\”ÚY[™ÊHÂ‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ•[œÚYY—HHWHH•[œÚYYÂ‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ”Ü\™Q[“X\—HH—HH”Ü\™Q[“X\Â‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ•ÛÔÚYY—HHM—HH•ÛÔÚYYÂ‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ•[™›ÙÙÙY—HHÌ—HH•[™›ÙÙÙYÂ‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ“›Ñ\\İ—HHHH“›Ñ\\İÂ‚BS^Y\”ÚY[™ÖÓ^Y\”ÚY[™ÖÈ“›Ñ\Ù]—HHLHH“›Ñ\Ù]Â‚B\™]\›ˆ^Y\”ÚY[™ÎÂ‚_JßJNÂ‚]˜\ˆX]\šX[™[™\“[ÙHHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠX]\šX[™[™\“[ÙJHÂ‚BSX]\šX[™[™\“[ÙVÓX]\šX[™[™\“[ÙVÈÛÛœİ[ÛÛÜˆ—HHWHHÛÛœİ[ÛÛÜˆÂ‚BSX]\šX[™[™\“[ÙVÓX]\šX[™[™\“[ÙVÈ”ÛÜš[\Ñ˜\–ˆ—HHM—HH”ÛÜš[\Ñ˜\–ˆÂ‚BSX]\šX[™[™\“[ÙVÓX]\šX[™[™\“[ÙVÈ‘[™\ÛÛ][Ûˆ—HHÌ—HH‘[™\ÛÛ][ÛˆÂ‚B\™]\›ˆX]\šX[™[™\“[ÙNÂ‚_JßJNÂ‚]˜\ˆÙ[ÜÙ][š[Q›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠÙ[ÜÙ][š[Q›YÜÊHÂ‚BQÙ[ÜÙ][š[Q›YÜÖÑÙ[ÜÙ][š[Q›YÜÖÈ‘›ÜÚYİÈ—HHWHH‘›ÜÚYİÈÂ‚BQÙ[ÜÙ][š[Q›YÜÖÑÙ[ÜÙ][š[Q›YÜÖÈÛÛÜˆ—HH—HHÛÛÜˆÂ‚B\™]\›ˆÙ[ÜÙ][š[Q›YÜÎÂ‚_JßJNÂ‚]˜\ˆ›ÙQ›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ›ÙQ›YÜÊHÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈ‘Û[š\š]˜[œÛ][Ûˆ—HHWHH‘Û[š\š]˜[œÛ][ÛˆÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈ‘Û[š\š]›İ][Ûˆ—HH—HH‘Û[š\š]›İ][ÛˆÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈ‘Û[š\š]ØØ[[™È—HHHH‘Û[š\š]ØØ[[™ÈÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈš[›Ø\™Y—HHHHš[›Ø\™YÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈš[›Ø\™YØÚÖ—HHM—HHš[›Ø\™YØÚÖÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈš[›Ø\™YØÚÖH—HHÌ—HHš[›Ø\™YØÚÖHÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈš[›Ø\™YØÚÖˆ—HHHHš[›Ø\™YØÚÖˆÂ‚BS›ÙQ›YÜÖÓ›ÙQ›YÜÖÈØ[Y\˜P[˜ÚÜ™Y—HHLHHØ[Y\˜P[˜ÚÜ™YÂ‚B\™]\›ˆ›ÙQ›YÜÎÂ‚_JßJNÂ‚]˜\ˆ›ÙU\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ›ÙU\JHÂ‚BS›ÙU\VÓ›ÙU\VÈ’[\ˆ—HHHH’[\ˆÂ‚BS›ÙU\VÓ›ÙU\VÈ›Û™H—HHM—HH›Û™HÂ‚BS›ÙU\VÓ›ÙU\VÈ“YÚ—HHLL—HH“YÚÂ‚BS›ÙU\VÓ›ÙU\VÈ‘]™[Øš™Xİ—HHLHH‘]™[Øš™XİÂ‚BS›ÙU\VÓ›ÙU\VÈ]XÚY[—HHŒHH]XÚY[Â‚BS›ÙU\VÓ›ÙU\VÈ”\XÛQ[Z]\ˆ—HHM—HH”\XÛQ[Z]\ˆÂ‚BS›ÙU\VÓ›ÙU\VÈÛÛ\Ú[Û”Ú\H—HHNL—HHÛÛ\Ú[Û”Ú\HÂ‚BS›ÙU\VÓ›ÙU\VÈ”šX˜›Û‘[Z]\ˆ—HHMŒÎHH”šX˜›Û‘[Z]\ˆÂ‚B\™]\›ˆ›ÙU\NÂ‚_JßJNÂ‚]˜\ˆÛÛ\Ú[Û”Ú\U\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠÛÛ\Ú[Û”Ú\U\JHÂ‚BPÛÛ\Ú[Û”Ú\U\VĞÛÛ\Ú[Û”Ú\U\VÈ›Ş—HHHH›ŞÂ‚BPÛÛ\Ú[Û”Ú\U\VĞÛÛ\Ú[Û”Ú\U\VÈ”Ü\™H—HH—HH”Ü\™HÂ‚B\™]\›ˆÛÛ\Ú[Û”Ú\U\NÂ‚_JßJNÂ‚]˜\ˆ\XÛQ[Z]\‘›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ\XÛQ[Z]\‘›YÜÊHÂ‚BT\XÛQ[Z]\‘›YÜÖÔ\XÛQ[Z]\‘›YÜÖÈ‘[Z]\•\Ù\ÓQ—HHÌÍHH‘[Z]\•\Ù\ÓQÂ‚BT\XÛQ[Z]\‘›YÜÖÔ\XÛQ[Z]\‘›YÜÖÈ‘[Z]\•\Ù\ÕĞH—HHMLÍ—HH‘[Z]\•\Ù\ÕĞHÂ‚B\™]\›ˆ\XÛQ[Z]\‘›YÜÎÂ‚_JßJNÂ‚]˜\ˆ\XÛQ[Z]\Œ‘›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ\XÛQ[Z]\Œ‘›YÜÊHÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ•[œÚYY—HHÌÍHH•[œÚYYÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ”ÛÜš[\Ñ˜\–ˆ—HHMLÍ—HH”ÛÜš[\Ñ˜\–ˆÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ“[™Q[Z]\ˆ—HHLÌLÌ—HH“[™Q[Z]\ˆÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ•[™›ÙÙÙY—HHŒŒMHH•[™›ÙÙÙYÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ“[Ù[ÜXÙH—HHLHH“[Ù[ÜXÙHÂ‚BT\XÛQ[Z]\Œ‘›YÜÖÔ\XÛQ[Z]\Œ‘›YÜÖÈ–T]XY—HHLMÍ—HH–T]XYÂ‚B\™]\›ˆ\XÛQ[Z]\Œ‘›YÜÎÂ‚_JßJNÂ‚]˜\ˆ\XÛQ[Z]\Œ‘š[\“[ÙHHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ\XÛQ[Z]\Œ‘š[\“[ÙJHÂ‚BT\XÛQ[Z]\Œ‘š[\“[ÙVÔ\XÛQ[Z]\Œ‘š[\“[ÙVÈ›[™—HHHH›[™Â‚BT\XÛQ[Z]\Œ‘š[\“[ÙVÔ\XÛQ[Z]\Œ‘š[\“[ÙVÈY]]™H—HHWHHY]]™HÂ‚BT\XÛQ[Z]\Œ‘š[\“[ÙVÔ\XÛQ[Z]\Œ‘š[\“[ÙVÈ“[Ù[]H—HH—HH“[Ù[]HÂ‚BT\XÛQ[Z]\Œ‘š[\“[ÙVÔ\XÛQ[Z]\Œ‘š[\“[ÙVÈ“[Ù[]L—HH×HH“[Ù[]LÂ‚BT\XÛQ[Z]\Œ‘š[\“[ÙVÔ\XÛQ[Z]\Œ‘š[\“[ÙVÈ[RÙ^H—HHHH[RÙ^HÂ‚B\™]\›ˆ\XÛQ[Z]\Œ‘š[\“[ÙNÂ‚_JßJNÂ‚]˜\ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÊHÂ‚BT\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÖÔ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÖÈ’XY—HHWHH’XYÂ‚BT\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÖÔ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÖÈ•Z[—HH—HH•Z[Â‚B\™]\›ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÎÂ‚_JßJNÂ‚]˜\ˆYÚ\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠYÚ\JHÂ‚BSYÚ\VÓYÚ\VÈ“Û[šY\™Xİ[Û˜[—HHHH“Û[šY\™Xİ[Û˜[Â‚BSYÚ\VÓYÚ\VÈ‘\™Xİ[Û˜[—HHWHH‘\™Xİ[Û˜[Â‚BSYÚ\VÓYÚ\VÈ[XšY[—HH—HH[XšY[Â‚B\™]\›ˆYÚ\NÂ‚_JßJNÂ‚]˜\ˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜÈHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ\XÛQ[Z]\”ÜÛÜ›‘›YÜÊHÂ‚BT\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÔ\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÈ•[œÚYY—HHÌÍHH•[œÚYYÂ‚BT\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÔ\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÈ”ÛÜš[\Ñ˜\–ˆ—HHMLÍ—HH”ÛÜš[\Ñ˜\–ˆÂ‚BT\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÔ\XÛQ[Z]\”ÜÛÜ›‘›YÜÖÈ•[™›ÙÙÙY—HHŒŒMHH•[™›ÙÙÙYÂ‚B\™]\›ˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜÎÂ‚_JßJNÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹İ][Â‚Y[˜İ[ÛˆX]œ›ÛT›İ][Û“ÜšYÚ[Šİ]›İ][Û‹ÜšYÚ[ŠHÂ‚BXÛÛœİH›İ][Û–ÌKHH›İ][Û–ÌWKˆH›İ][Û–Ì—KÈH›İ][Û–Ì×KˆH
+ÈLˆHH
+ÈKŒˆHˆ
+È‹H
+ˆ‹HH
+ˆL‹ˆH
+ˆŒ‹^HHH
+ˆL‹^ˆHH
+ˆŒ‹ˆHˆ
+ˆŒ‹ŞHÈ
+ˆ‹ŞHHÈ
+ˆL‹ŞˆHÈ
+ˆŒ‹ŞHÜšYÚ[–ÌKŞHHÜšYÚ[–ÌWKŞˆHÜšYÚ[–Ì—NÂ‚B[İ]ÌHHHH
+^H
+ÈŠNÂ‚B[İ]ÌWHHH
+ÈŞÂ‚B[İ]Ì—HHˆHŞNÂ‚B[İ]Ì×HHÂ‚B[İ]ÍHHHHŞÂ‚B[İ]ÍWHHHH
+
+ÈŠNÂ‚B[İ]Í—HH^ˆ
+ÈŞÂ‚B[İ]Í×HHÂ‚B[İ]ÎHHˆ
+ÈŞNÂ‚B[İ]ÎWHH^ˆHŞÂ‚B[İ]ÌLHHHH
+
+È^JNÂ‚B[İ]ÌLWHHÂ‚B[İ]ÌL—HHŞH
+İ]ÌH
+ˆŞ
+Èİ]ÍH
+ˆŞH
+Èİ]ÎH
+ˆŞŠNÂ‚B[İ]ÌL×HHŞHH
+İ]ÌWH
+ˆŞ
+Èİ]ÍWH
+ˆŞH
+Èİ]ÎWH
+ˆŞŠNÂ‚B[İ]ÌMHHŞˆH
+İ]Ì—H
+ˆŞ
+Èİ]Í—H
+ˆŞH
+Èİ]ÌLH
+ˆŞŠNÂ‚B[İ]ÌMWHHNÂ‚B\™]\›ˆİ]Â‚_B‚Y[˜İ[Ûˆ˜[™
+œ›ÛKÊHÂ‚B\™]\›ˆœ›ÛH
+ÈX]œ˜[™ÛJ
+H
+ˆ
+ÈHœ›ÛJNÂ‚_B‚Y[˜İ[ÛˆYÕÔ˜Y
+[™ÛJHÂ‚B\™]\›ˆ[™ÛH
+ˆX]”HÈNÂ‚_B‚Y[˜İ[ÛˆÙ]ÚY\ŠÛÛİ\˜ÙK\JHÂ‚BXÛÛœİÚY\ˆHÛ˜Ü™X]TÚY\Š\JNÂ‚BYÛœÚY\”Ûİ\˜ÙJÚY\‹Ûİ\˜ÙJNÂ‚BYÛ˜ÛÛ\[TÚY\ŠÚY\ŠNÂ‚BZYˆ
+YÛ™Ù]ÚY\”\˜[Y]\ŠÚY\‹ÛÓÓTSWÔÕUTÊJHÂ‚BBX[\
+Û™Ù]ÚY\’[™›ÓÙÊÚY\ŠJNÂ‚BB\™]\›ˆ[Â‚B_B‚B\™]\›ˆÚY\Â‚_B‚Y[˜İ[Ûˆ\ÕÙX‘ÓŠÛ
+HÂ‚B\™]\›ˆÛ[œİ[˜Ù[ÙˆÙX‘Ó”™[™\š[™ĞÛÛ^Â‚_B‚]˜\ˆVQT—ÕVT‘WÓSQWÓPTHÂ‚BH•^\™RQˆ‚BH“›Ü›X[^\™RQˆK‚BH“Ô“U^\™RQˆ‹‚BH‘[Z\ÜÚ]™U^\™RQˆË‚BH•X[PÛÛÜ•^\™RQˆ‚BH”™Y›Xİ[ÛœÕ^\™RQˆB‚_NÂ‚]˜\ˆVQT—ÕVT‘WÒQÓPTHÂ‚BH•^\™RQ‹‚BH“›Ü›X[^\™RQ‹‚BH“Ô“U^\™RQ‹‚BH‘[Z\ÜÚ]™U^\™RQ‹‚BH•X[PÛÛÜ•^\™RQ‹‚BH”™Y›Xİ[ÛœÕ^\™RQ‚‚WNÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[ÛˆYÜ\œÙKÂ‚]˜\ˆİ]IHHÛ\ÜÈÂ‚BXÛÛœİXİÜŠİŠHÂ‚BB]\ËœİˆHİÂ‚BB]\ËœÜÈHÂ‚B_B‚BXÚ\Š
+HÂ‚BBZYˆ
+\ËœÜÈH\Ëœİ‹›[™İ
+H›İÑ\œ›ÜŠ\Ëš[˜ÛÜœ™Xİ[Ù[]HŠNÂ‚BB\™]\›ˆ\Ëœİ–İ\ËœÜ×NÂ‚B_B‚_NÂ‚Y[˜İ[Ûˆ›İÑ\œ›ÜŠİ]KİˆHˆŠHÂ‚B]›İÈ™]È\œ›ÜŠŞ[^\œ›Ü‹™X\ˆ	Üİ]KœÜßX
+È
+İˆÈ‹ˆ
+ÈİˆˆˆŠJNÂ‚_B‚Y[˜İ[Ûˆ\œÙPÛÛ[Y[
+İ]JHÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOH‹Èˆ	‰ˆİ]Kœİ–Üİ]KœÜÈ
+ÈWHOOH‹ÈŠHÂ‚BB\İ]KœÜÈ
+ÏHÂ‚BB]Ú[H
+İ]KœÜÈİ]Kœİ‹›[™İ	‰ˆİ]Kœİ–ÊÊÜİ]KœÜ×HOOH—ˆŠNÂ‚BBJÊÜİ]KœÜÎÂ‚BB\™]\›ˆYNÂ‚B_B‚B\™]\›ˆ˜[ÙNÂ‚_B‚]˜\ˆÜXÙT‘HH×ËÚNÂ‚Y[˜İ[Ûˆ\œÙTÜXÙJİ]JHÂ‚B]Ú[H
+İ]KœÜÈİ]Kœİ‹›[™İ	‰ˆÜXÙT‘K\İ
+İ]K˜Ú\Š
+JJH
+ÊÜİ]KœÜÎÂ‚_B‚]˜\ˆÙ^]ÛÜ™š\œİÚ\”‘HHÖØK^—KÚNÂ‚]˜\ˆÙ^]ÛÜ™İ\Ú\”‘HHÖØK^ŒNWKÚNÂ‚Y[˜İ[Ûˆ\œÙRÙ^]ÛÜ™
+İ]JHÂ‚BZYˆ
+ZÙ^]ÛÜ™š\œİÚ\”‘K\İ
+İ]K˜Ú\Š
+JJH™]\›ˆ[Â‚B[]Ù^]ÛÜ™Hİ]K˜Ú\Š
+NÂ‚BJÊÜİ]KœÜÎÂ‚B]Ú[H
+Ù^]ÛÜ™İ\Ú\”‘K\İ
+İ]K˜Ú\Š
+JJHÙ^]ÛÜ™
+ÏHİ]Kœİ–Üİ]KœÜÊÊ×NÂ‚B\\œÙTÜXÙJİ]JNÂ‚B\™]\›ˆÙ^]ÛÜ™Â‚_B‚Y[˜İ[Ûˆ\œÙTŞ[X›Û
+İ]KŞ[X›Û
+HÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHŞ[X›Û
+HÂ‚BBJÊÜİ]KœÜÎÂ‚BB\\œÙTÜXÙJİ]JNÂ‚B_B‚_B‚Y[˜İ[ÛˆİšXİ\œÙTŞ[X›Û
+İ]KŞ[X›Û
+HÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHŞ[X›Û
+H›İÑ\œ›ÜŠİ]K^XİY	ÜŞ[X›ÛX
+NÂ‚BJÊÜİ]KœÜÎÂ‚B\\œÙTÜXÙJİ]JNÂ‚_B‚Y[˜İ[Ûˆ\œÙTİš[™Êİ]JHÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOH—ˆŠHÂ‚BBXÛÛœİİ\H
+ÊÜİ]KœÜÎÂ‚BB]Ú[H
+İ]K˜Ú\Š
+HOOH—ˆŠH
+ÊÜİ]KœÜÎÂ‚BBJÊÜİ]KœÜÎÂ‚BBXÛÛœİ™\ÈHİ]Kœİ‹œİXœİš[™Êİ\İ]KœÜÈHJNÂ‚BB\\œÙTÜXÙJİ]JNÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚B\™]\›ˆ[Â‚_B‚]˜\ˆ[X™\‘š\œİÚ\”‘HHÖËLNWKÎÂ‚]˜\ˆ[X™\“İ\Ú\”‘HHÖËJËŒNYWKÚNÂ‚Y[˜İ[Ûˆ\œÙS[X™\Šİ]JHÂ‚BZYˆ
+[X™\‘š\œİÚ\”‘K\İ
+İ]K˜Ú\Š
+JJHÂ‚BBXÛÛœİİ\Hİ]KœÜÎÂ‚BBJÊÜİ]KœÜÎÂ‚BB]Ú[H
+[X™\“İ\Ú\”‘K\İ
+İ]K˜Ú\Š
+JJH
+ÊÜİ]KœÜÎÂ‚BBXÛÛœİ™\ÈH\œÙQ›Ø]
+İ]Kœİ‹œİXœİš[™Êİ\İ]KœÜÊJNÂ‚BB\\œÙTÜXÙJİ]JNÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚B\™]\›ˆ[Â‚_B‚Y[˜İ[Ûˆ\œÙP\œ˜^Jİ]K\œ‹ÜÊHÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHÈŠH™]\›ˆ[Â‚BZYˆ
+X\œŠHÂ‚BBX\œˆH×NÂ‚BB\ÜÈHÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİ[HH\œÙS[X™\Šİ]JNÂ‚BBZYˆ
+[HOOH[
+H›İÑ\œ›ÜŠİ]K™^XİY[X™\ˆŠNÂ‚BBX\œ–ÜÜÊÊ×HH[NÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆ\œÂ‚_B‚Y[˜İ[Ûˆ\œÙP\œ˜^PÛİ[Y
+İ]K\œ‹ÜÊHÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHÈŠH™]\›ˆÂ‚BXÛÛœİİ\HÜÎÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİ[HH\œÙS[X™\Šİ]JNÂ‚BBZYˆ
+[HOOH[
+H›İÑ\œ›ÜŠİ]K™^XİY[X™\ˆŠNÂ‚BBX\œ–ÜÜÊÊ×HH[NÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆÜÈHİ\Â‚_B‚Y[˜İ[Ûˆ\œÙP\œ˜^SÜ”Ú[™ÛR][Jİ]K\œŠHÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHÈŠHÂ‚BBX\œ–ÌHH\œÙS[X™\Šİ]JNÂ‚BB\™]\›ˆ\œÂ‚B_B‚B[]ÜÈHÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİ[HH\œÙS[X™\Šİ]JNÂ‚BBZYˆ
+[HOOH[
+H›İÑ\œ›ÜŠİ]K™^XİY[X™\ˆŠNÂ‚BBX\œ–ÜÜÊÊ×HH[NÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆ\œÂ‚_B‚Y[˜İ[Ûˆ\œÙSØš™Xİ
+İ]JHÂ‚B[]™Yš^H[Â‚BXÛÛœİØšˆHßNÂ‚BZYˆ
+İ]K˜Ú\Š
+HOOHÈŠHÂ‚BB\™Yš^H\œÙTİš[™Êİ]JNÂ‚BBZYˆ
+™Yš^OOH[
+H™Yš^H\œÙS[X™\Šİ]JNÂ‚BBZYˆ
+™Yš^OOH[
+H›İÑ\œ›ÜŠİ]K™^XİYİš[™ÈÜˆ[X™\ˆŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH’[\˜[ŠHØš–ÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]K™]ÈZ[Ì\œ˜^JŠK
+NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH“Z[š[][Q^[ˆÙ^]ÛÜ™OOH“X^[][Q^[ŠHØš–ÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+NÂ‚BBY[ÙHÂ‚BBB[Øš–ÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]JH\œÙTİš[™Êİ]JNÂ‚BBBZYˆ
+Øš–ÚÙ^]ÛÜ™HOOH[
+HØš–ÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB_B‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆÜ™Yš^Øš—NÂ‚_B‚Y[˜İ[Ûˆ\œÙU™\œÚ[Û‰Jİ]K[Ù[
+HÂ‚BXÛÛœİ×İ[\ÙYØš—HH\œÙSØš™Xİ
+İ]JNÂ‚BZYˆ
+Øš‹‘›Ü›X]™\œÚ[ÛŠH[Ù[•™\œÚ[ÛˆHØš‹‘›Ü›X]™\œÚ[ÛÂ‚_B‚Y[˜İ[Ûˆ\œÙS[Ù[[™›ÉJİ]K[Ù[
+HÂ‚BXÛÛœİÛ˜[YKØš—HH\œÙSØš™Xİ
+İ]JNÂ‚B[[Ù[’[™›ÈHØšÂ‚B[[Ù[’[™›Ë“˜[YHH˜[YNÂ‚_B‚Y[˜İ[Ûˆ\œÙTÙ\]Y[˜Ù\ÉJİ]K[Ù[
+HÂ‚B\\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BXÛÛœİ™\ÈH×NÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBXÛÛœİÛ˜[YKØš—HH\œÙSØš™Xİ
+İ]JNÂ‚BB[Øš‹“˜[YHH˜[YNÂ‚BB[Øš‹“›Û“ÛÜ[™ÈH“›Û“ÛÜ[™Èˆ[ˆØšÂ‚BB[Øš‹“[İ™TÜYYHØš‹“[İ™TÜYYÂ‚BB[Øš‹”˜\š]HHØš‹”˜\š]HÂ‚BB\™\Ëœ\Ú
+ØšŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”Ù\]Y[˜Ù\ÈH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙU^\™\ÉJİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈH×NÂ‚B\\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBXÛÛœİ×İ[\ÙYØš—HH\œÙSØš™Xİ
+İ]JNÂ‚BB[Øš‹‘›YÜÈHÂ‚BBZYˆ
+•Ü˜\ÚYˆ[ˆØšŠHÂ‚BBB[Øš‹‘›YÜÈ
+ÏH^\™Q›YÜË•Ü˜\ÚYÂ‚BBBY[]HØš‹•Ü˜\ÚYÂ‚BB_B‚BBZYˆ
+•Ü˜\ZYÚˆ[ˆØšŠHÂ‚BBB[Øš‹‘›YÜÈ
+ÏH^\™Q›YÜË•Ü˜\ZYÚÂ‚BBBY[]HØš‹•Ü˜\ZYÚÂ‚BB_B‚BB\™\Ëœ\Ú
+ØšŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[•^\™\ÈH™\ÎÂ‚_B‚]˜\ˆ[š[U™XİÜ•\IˆHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ[š[U™XİÜ•\JHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ’S•H—HHHH’S•HÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUH—HHWHH‘“ĞUHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUÈ—HH—HH‘“ĞUÈÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞU—HH×HH‘“ĞUÂ‚B\™]\›ˆ[š[U™XİÜ•\NÂ‚_J[š[U™XİÜ•\IˆßJNÂ‚]˜\ˆ[š[U™XİÜ”Ú^™IˆHÂ‚BVĞ[š[U™XİÜ•\I‹’S•WNˆK‚BVĞ[š[U™XİÜ•\I‹‘“ĞUWNˆK‚BVĞ[š[U™XİÜ•\I‹‘“ĞU×NˆË‚BVĞ[š[U™XİÜ•\I‹‘“ĞUNˆ‚_NÂ‚Y[˜İ[Ûˆ\œÙP[š[RÙ^Yœ˜[YJİ]Kœ˜[YK\K[™U\JHÂ‚BXÛÛœİ™\ÈHÂ‚BBQœ˜[YNˆœ˜[YK‚BBU™XİÜˆ[‚B_NÂ‚BXÛÛœİ™XİÜˆH\HOOH[š[U™XİÜ•\I‹’S•HÈ[Ì\œ˜^Hˆ›Ø]Ì\œ˜^NÂ‚BXÛÛœİ][PÛİ[H[š[U™XİÜ”Ú^™I–İ\WNÂ‚B\™\Ë•™XİÜˆH\œÙP\œ˜^SÜ”Ú[™ÛR][Jİ]K™]È™XİÜŠ][PÛİ[
+JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BZYˆ
+[™U\HOOH[™U\K’\›Z]H[™U\HOOH[™U\K™^šY\ŠHÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB\™\Ë’[•[ˆH\œÙP\œ˜^SÜ”Ú[™ÛR][Jİ]K™]È™XİÜŠ][PÛİ[
+JNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB\™\Ë“İ][ˆH\œÙP\œ˜^SÜ”Ú[™ÛR][Jİ]K™]È™XİÜŠ][PÛİ[
+JNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\™]\›ˆ™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙP[š[U™XİÜŠİ]K\JHÂ‚BXÛÛœİ[š[U™XİÜˆHÂ‚BBS[™U\Nˆ[™U\K‘Û[\œ‚BBQÛØ˜[Ù\RYˆ[‚BBRÙ^\Îˆ×B‚B_NÂ‚B\\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BXÛÛœİ[™U\HH\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BZYˆ
+[™U\HOOH‘Û[\œˆ[™U\HOOH“[™X\ˆˆ[™U\HOOH’\›Z]Hˆ[™U\HOOH™^šY\ˆŠH[š[U™XİÜ‹“[™U\HH[™U\VÛ[™U\WNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH‘ÛØ˜[Ù\RYŠHÂ‚BBBX[š[U™XİÜ–ÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_H[ÙHÂ‚BBBXÛÛœİœ˜[YHH\œÙS[X™\Šİ]JNÂ‚BBBZYˆ
+œ˜[YHOOH[
+H›İÑ\œ›ÜŠİ]K™^XİYœ˜[YH[X™\ˆÜˆÛØ˜[Ù\RYŠNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KˆŠNÂ‚BBBX[š[U™XİÜ‹’Ù^\Ëœ\Ú
+\œÙP[š[RÙ^Yœ˜[YJİ]Kœ˜[YK\K[š[U™XİÜ‹“[™U\JJNÂ‚BB_B‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆ[š[U™XİÜÂ‚_B‚Y[˜İ[Ûˆ\œÙS^Y\Šİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBP[Nˆ[‚BBU™\^[š[RYˆ[‚BBTÚY[™Îˆ‚BBPÛÛÜ™Yˆ‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH•^\™RQˆ[Ù[•™\œÚ[ÛˆHLL	‰ˆÙ^]ÛÜ™[ˆVQT—ÕVT‘WÓSQWÓPT
+JH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹’S•JNÂ‚BBY[ÙHYˆ
+Z\Ôİ]XÈ	‰ˆÙ^]ÛÜ™OOH[HŠH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUJNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH•[œÚYYˆÙ^]ÛÜ™OOH”Ü\™Q[“X\ˆÙ^]ÛÜ™OOH•ÛÔÚYYˆÙ^]ÛÜ™OOH•[™›ÙÙÙYˆÙ^]ÛÜ™OOH“›Ñ\\İˆÙ^]ÛÜ™OOH“›Ñ\Ù]ŠH™\Ë”ÚY[™ÈH^Y\”ÚY[™ÖÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH‘š[\“[ÙHŠHÂ‚BBBXÛÛœİ˜[H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBZYˆ
+˜[OOH“›Û™Hˆ˜[OOH•˜[œÜ\™[ˆ˜[OOH›[™ˆ˜[OOHY]]™Hˆ˜[OOHY[Hˆ˜[OOH“[Ù[]Hˆ˜[OOH“[Ù[]LŠH™\Ë‘š[\“[ÙHHš[\“[ÙVİ˜[NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•™\^[š[RYŠH™\Ë•™\^[š[RYH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆÙ^]ÛÜ™OOH‘[Z\ÜÚ]™QØZ[ˆŠHYˆ
+\Ôİ]XÊH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUJNÂ‚BBY[ÙHYˆ
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆÙ^]ÛÜ™OOH‘œ™\Û™[ÛÛÜˆŠHYˆ
+\Ôİ]XÊH™\ÖÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+NÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBY[ÙHYˆ
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ
+Ù^]ÛÜ™OOH‘œ™\Û™[ÜXÚ]HˆÙ^]ÛÜ™OOH‘œ™\Û™[X[PÛÛÜˆŠJHYˆ
+\Ôİ]XÊH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUJNÂ‚BBY[ÙHÂ‚BBB[]˜[H\œÙS[X™\Šİ]JNÂ‚BBBZYˆ
+˜[OOH[
+H˜[H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH˜[Â‚BB_B‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB\\œÙPÛÛ[Y[
+İ]JNÂ‚BB\\œÙTÜXÙJİ]JNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆ™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙSX]\šX[ÉJİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈH×NÂ‚B\\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİØšˆHÂ‚BBBT™[™\“[ÙNˆ‚BBBS^Y\œÎˆ×B‚BB_NÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH“^Y\ˆŠHØš‹“^Y\œËœ\Ú
+\œÙS^Y\Šİ]K[Ù[
+JNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH”š[Üš]T[™HˆÙ^]ÛÜ™OOH”™[™\“[ÙHŠHØš–ÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOHÛÛœİ[ÛÛÜˆˆÙ^]ÛÜ™OOH”ÛÜš[\Ñ˜\–ˆˆÙ^]ÛÜ™OOH‘[™\ÛÛ][ÛˆŠHØš‹”™[™\“[ÙHHX]\šX[™[™\“[ÙVÚÙ^]ÛÜ™NÂ‚BBBY[ÙHYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆ[Ù[•™\œÚ[ÛˆHLL	‰ˆÙ^]ÛÜ™OOH”ÚY\ˆŠHØš–ÚÙ^]ÛÜ™HH\œÙTİš[™Êİ]JNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ•[šÛ›İÛˆX]\šX[›Ü\Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_B‚BB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB\™\Ëœ\Ú
+ØšŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[“X]\šX[ÈH™\ÎÂ‚_B‚]˜\ˆÙ[ÜÙ]\\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠÙ[ÜÙ]\\JHÂ‚BQÙ[ÜÙ]\\VÑÙ[ÜÙ]\\VÈ’S•—HHHH’S•Â‚BQÙ[ÜÙ]\\VÑÙ[ÜÙ]\\VÈ‘“ĞU—HHWHH‘“ĞUÂ‚B\™]\›ˆÙ[ÜÙ]\\NÂ‚_JÙ[ÜÙ]\\HßJNÂ‚Y[˜İ[Ûˆ\œÙQÙ[ÜÙ]\
+İ]KÛİ[\“Øš‹\JHÂ‚BXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚BXÛÛœİ\œˆH™]È
+\HOOHÙ[ÜÙ]\\K‘“ĞUÈ›Ø]Ì\œ˜^HˆZ[\œ˜^JJÛİ[
+ˆÛİ[\“ØšŠNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BY›Üˆ
+][™^HÈ[™^Ûİ[È
+ÊÚ[™^
+HÂ‚BB\\œÙP\œ˜^Jİ]K\œ‹[™^
+ˆÛİ[\“ØšŠNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\™]\›ˆ\œÂ‚_B‚Y[˜İ[Ûˆ\œÙQÙ[ÜÙ]
+İ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBU™\XÙ\Îˆ[‚BBS›Ü›X[Îˆ[‚BBU™\XÙ\Îˆ×K‚BBU™\^Ü›İ\ˆ™]ÈZ[\œ˜^J
+K‚BBQ˜XÙ\Îˆ[‚BBQÜ›İ\Îˆ[‚BBUİ[Ü›İ\ĞÛİ[ˆ[‚BBSZ[š[][Q^[ˆ[‚BBSX^[][Q^[ˆ[‚BBP›İ[™Ô˜Y]\Îˆ‚BBP[š[\Îˆ×K‚BBSX]\šX[Qˆ[‚BBTÙ[Xİ[Û‘Ü›İ\ˆ[‚BBU[œÙ[XİX›Nˆ˜[ÙB‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH•™\XÙ\ÈˆÙ^]ÛÜ™OOH“›Ü›X[ÈˆÙ^]ÛÜ™OOH•™\XÙ\ÈŠHÂ‚BBB[]Ûİ[\“ØšˆHÎÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•™\XÙ\ÈŠHÛİ[\“ØšˆHÂ‚BBBXÛÛœİ\œˆH\œÙQÙ[ÜÙ]\
+İ]KÛİ[\“Øš‹Ù[ÜÙ]\\K‘“ĞU
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•™\XÙ\ÈŠH™\Ë•™\XÙ\Ëœ\Ú
+\œŠNÂ‚BBBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•™\^Ü›İ\ŠHÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH™]ÈZ[\œ˜^J™\Ë•™\XÙ\Ë›[™İÈÊNÂ‚BBB\\œÙP\œ˜^Jİ]K™\ÖÚÙ^]ÛÜ™K
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH‘˜XÙ\ÈŠHÂ‚BBBXÛÛœİÜ›İ\Ûİ[H\œÙS[X™\Šİ]JNÂ‚BBBXÛÛœİ[™^Ûİ[H\œÙS[X™\Šİ]JNÂ‚BBB[]ÜÈHÂ‚BBB\™\Ë‘˜XÙ\ÈH™]ÈZ[M\œ˜^J[™^Ûİ[
+NÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBBZYˆ
+\œÙRÙ^]ÛÜ™
+İ]JHOOH•šX[™Û\ÈŠH›İÑ\œ›ÜŠİ]K[™^XİY˜XÙ\È\HŠNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBBY›Üˆ
+]ÈHÈÈÜ›İ\Ûİ[È
+ÊÙÊHÂ‚BBBBXÛÛœİÛİ[H\œÙP\œ˜^PÛİ[Y
+İ]K™\Ë‘˜XÙ\ËÜÊNÂ‚BBBBZYˆ
+XÛİ[
+H›İÑ\œ›ÜŠİ]K™^XİY\œ˜^HŠNÂ‚BBBB\ÜÈ
+ÏHÛİ[Â‚BBBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBBZYˆ
+ÜÈOOH[™^Ûİ[[™^Ûİ[	HÈOOH
+H›İÑ\œ›ÜŠİ]K›Z\ÛX]ÚY˜XÙ\È\œ˜^HŠNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH‘Ü›İ\ÈŠHÂ‚BBBXÛÛœİÜ›İ\ÈH×NÂ‚BBB\\œÙS[X™\Šİ]JNÂ‚BBB\™\Ë•İ[Ü›İ\ĞÛİ[H\œÙS[X™\Šİ]JNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBBYÜ›İ\Ëœ\Ú
+\œÙP\œ˜^Jİ]JJNÂ‚BBBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BBB\™\Ë‘Ü›İ\ÈHÜ›İ\ÎÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH“Z[š[][Q^[ˆÙ^]ÛÜ™OOH“X^[][Q^[ŠHÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+NÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH›İ[™Ô˜Y]\ÈˆÙ^]ÛÜ™OOH“X]\šX[QˆÙ^]ÛÜ™OOH”Ù[Xİ[Û‘Ü›İ\ŠHÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH[š[HŠHÂ‚BBBXÛÛœİ×İ[\ÙYØš—HH\œÙSØš™Xİ
+İ]JNÂ‚BBBZYˆ
+Øš‹[HOOH›ÚY
+HØš‹[HHNÂ‚BBB\™\Ë[š[\Ëœ\Ú
+ØšŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•[œÙ[XİX›HŠHÂ‚BBB\™\Ë•[œÙ[XİX›HHYNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_H[ÙHYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH“]™[Ù‘]Z[ŠHÂ‚BBBB\™\Ë“]™[Ù‘]Z[H\œÙS[X™\Šİ]JNÂ‚BBBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_H[ÙHYˆ
+Ù^]ÛÜ™OOH“˜[YHŠHÂ‚BBBB\™\Ë“˜[YHH\œÙTİš[™Êİ]JNÂ‚BBBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•[™Ù[ÈŠH™\Ë•[™Ù[ÈH\œÙQÙ[ÜÙ]\
+İ]KÙ[ÜÙ]\\K‘“ĞU
+NÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH”ÚÚ[•ÙZYÚÈŠH™\Ë”ÚÚ[•ÙZYÚÈH\œÙQÙ[ÜÙ]\
+İ]KÙ[ÜÙ]\\K’S•
+NÂ‚BB_B‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[‘Ù[ÜÙ]Ëœ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙQÙ[ÜÙ][š[Jİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBQÙ[ÜÙ]YˆLK‚BBP[NˆK‚BBPÛÛÜˆ[‚BBQ›YÜÎˆ‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Ù^]ÛÜ™OOH[HŠHYˆ
+\Ôİ]XÊH™\Ë[HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙH™\Ë[HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUJNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOHÛÛÜˆŠHYˆ
+\Ôİ]XÊHÂ‚BBB\™\ËÛÛÜˆH\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+NÂ‚BBB\™\ËÛÛÜ‹œ™]™\œÙJ
+NÂ‚BB_H[ÙHÂ‚BBB\™\ËÛÛÜˆH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBBY›Üˆ
+ÛÛœİÙ^HÙˆ™\ËÛÛÜ‹’Ù^\ÊHÂ‚BBBBZÙ^K•™XİÜ‹œ™]™\œÙJ
+NÂ‚BBBBZYˆ
+Ù^K’[•[ŠHÂ‚BBBBBZÙ^K’[•[‹œ™]™\œÙJ
+NÂ‚BBBBBZÙ^K“İ][‹œ™]™\œÙJ
+NÂ‚BBBB_B‚BBB_B‚BB_B‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH‘›ÜÚYİÈŠH™\Ë‘›YÜÈHÙ[ÜÙ][š[Q›YÜÖÚÙ^]ÛÜ™NÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[‘Ù[ÜÙ][š[\Ëœ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙS›ÙIJİ]K\K[Ù[
+HÂ‚BXÛÛœİ›ÙHHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ›YÜÎˆ›ÙU\Vİ\WB‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH•š\ÚXš[]HŠHÂ‚BBB[]™XİÜ•\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH”›İ][ÛˆŠH™XİÜ•\HH[š[U™XİÜ•\I‹‘“ĞUÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH•š\ÚXš[]HŠH™XİÜ•\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBB[›ÙVÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K™XİÜ•\JNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOHš[›Ø\™YØÚÖˆˆÙ^]ÛÜ™OOHš[›Ø\™YØÚÖHˆÙ^]ÛÜ™OOHš[›Ø\™YØÚÖˆÙ^]ÛÜ™OOHš[›Ø\™YˆÙ^]ÛÜ™OOHØ[Y\˜P[˜ÚÜ™YŠH›ÙK‘›YÜÈH›ÙQ›YÜÖÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH‘Û[š\š]ŠHÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBBXÛÛœİ˜[H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBZYˆ
+˜[OOH•˜[œÛ][ÛˆŠH›ÙK‘›YÜÈH›ÙQ›YÜË‘Û[š\š]˜[œÛ][ÛÂ‚BBBY[ÙHYˆ
+˜[OOH”›İ][ÛˆŠH›ÙK‘›YÜÈH›ÙQ›YÜË‘Û[š\š]›İ][ÛÂ‚BBBY[ÙHYˆ
+˜[OOH”ØØ[[™ÈŠH›ÙK‘›YÜÈH›ÙQ›YÜË‘Û[š\š]ØØ[[™ÎÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH”]ŠH›ÙVÚÙ^]ÛÜ™HH\œÙTİš[™Êİ]JNÂ‚BBY[ÙHÂ‚BBB[]˜[H\œÙRÙ^]ÛÜ™
+İ]JH\œÙS[X™\Šİ]JNÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH‘Ù[ÜÙ]Yˆ	‰ˆ˜[OOH“][\HˆÙ^]ÛÜ™OOH‘Ù[ÜÙ][š[RYˆ	‰ˆ˜[OOH“›Û™HŠH˜[H[Â‚BBB[›ÙVÚÙ^]ÛÜ™HH˜[Â‚BB_B‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB\\œÙPÛÛ[Y[
+İ]JNÂ‚BB\\œÙTÜXÙJİ]JNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[“›Ù\ÖÛ›ÙK“Øš™XİYHH›ÙNÂ‚B\™]\›ˆ›ÙNÂ‚_B‚Y[˜İ[Ûˆ\œÙP›Û™Jİ]K[Ù[
+HÂ‚BXÛÛœİ›ÙHH\œÙS›ÙIJİ]K›Û™H‹[Ù[
+NÂ‚B[[Ù[›Û™\Ëœ\Ú
+›ÙJNÂ‚_B‚Y[˜İ[Ûˆ\œÙR[\Šİ]K[Ù[
+HÂ‚BXÛÛœİ›ÙHH\œÙS›ÙIJİ]K’[\ˆ‹[Ù[
+NÂ‚B[[Ù[’[\œËœ\Ú
+›ÙJNÂ‚_B‚Y[˜İ[Ûˆ\œÙP]XÚY[
+İ]K[Ù[
+HÂ‚BXÛÛœİ›ÙHH\œÙS›ÙIJİ]K]XÚY[‹[Ù[
+NÂ‚B[[Ù[]XÚY[Ëœ\Ú
+›ÙJNÂ‚_B‚Y[˜İ[Ûˆ\œÙT]›İÚ[ÉJİ]K[Ù[
+HÂ‚BXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚BXÛÛœİ™\ÈH×NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BB\™\Ëœ\Ú
+\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+JNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”]›İÚ[ÈH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙQ]™[Øš™Xİ
+İ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ]™[˜XÚÎˆ[‚BBQ›YÜÎˆ›ÙU\K‘]™[Øš™Xİ‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH‘]™[˜XÚÈŠHÂ‚BBBXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚BBB\™\Ë‘]™[˜XÚÈH\œÙP\œ˜^Jİ]K™]ÈZ[Ì\œ˜^JÛİ[
+K
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈŠH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]KÙ^]ÛÜ™OOH”›İ][ÛˆˆÈ[š[U™XİÜ•\I‹‘“ĞUˆ[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[‘]™[Øš™XİËœ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙPÛÛ\Ú[Û”Ú\Jİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBTÚ\NˆÛÛ\Ú[Û”Ú\U\K›Ş‚BBU™\XÙ\Îˆ[‚BBQ›YÜÎˆ›ÙU\KÛÛ\Ú[Û”Ú\B‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH”Ü\™HŠH™\Ë”Ú\HHÛÛ\Ú[Û”Ú\U\K”Ü\™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH›ŞŠH™\Ë”Ú\HHÛÛ\Ú[Û”Ú\U\K›ŞÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH•™\XÙ\ÈŠHÂ‚BBBXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚BBBXÛÛœİ™\XÙ\ÈH™]È›Ø]Ì\œ˜^JÛİ[
+ˆÊNÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBBY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBBB\\œÙP\œ˜^Jİ]K™\XÙ\ËH
+ˆÊNÂ‚BBBB\İšXİ\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BBB\™\Ë•™\XÙ\ÈH™\XÙ\ÎÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈŠH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]KÙ^]ÛÜ™OOH”›İ][ÛˆˆÈ[š[U™XİÜ•\I‹‘“ĞUˆ[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[ÛÛ\Ú[Û”Ú\\Ëœ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙQÛØ˜[Ù\]Y[˜Ù\ÉJİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈH×NÂ‚BXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBZYˆ
+\œÙRÙ^]ÛÜ™
+İ]JHOOH‘\˜][ÛˆŠH™\Ëœ\Ú
+\œÙS[X™\Šİ]JJNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\ÈH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙU[šÛ›İÛ›ØÚÊİ]JHÂ‚B[]Ü[™YÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOH›ÚY	‰ˆİ]K˜Ú\Š
+HOOHÈŠH
+ÊÜİ]KœÜÎÂ‚B[Ü[™YHNÂ‚BJÊÜİ]KœÜÎÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOH›ÚY	‰ˆÜ[™Yˆ
+HÂ‚BBZYˆ
+İ]K˜Ú\Š
+HOOHÈŠH
+ÊÛÜ[™YÂ‚BBY[ÙHYˆ
+İ]K˜Ú\Š
+HOOHŸHŠHK[Ü[™YÂ‚BBJÊÜİ]KœÜÎÂ‚B_B‚B\\œÙTÜXÙJİ]JNÂ‚_B‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\Šİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBS˜[YNˆ[‚BBQ›YÜÎˆ‚B_NÂ‚B\™\Ë“˜[YHH\œÙTİš[™Êİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Ù^]ÛÜ™OOH“Øš™XİYˆÙ^]ÛÜ™OOH”\™[ŠH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH‘[Z]\•\Ù\ÓQˆÙ^]ÛÜ™OOH‘[Z]\•\Ù\ÕĞHŠH™\Ë‘›YÜÈH\XÛQ[Z]\‘›YÜÖÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH‘[Z\ÜÚ[Û”˜]HˆÙ^]ÛÜ™OOH‘Ü˜]š]HˆÙ^]ÛÜ™OOH“Û™Ú]YHˆÙ^]ÛÜ™OOH“]]YHŠJHÂ‚BBB[]\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOH‘[Z\ÜÚ[Û”˜]HˆÙ^]ÛÜ™OOH‘Ü˜]š]HˆÙ^]ÛÜ™OOH“Û™Ú]YHˆÙ^]ÛÜ™OOH“]]YHŠH\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH”›İ][ÛˆŠH\HH[š[U™XİÜ•\I‹‘“ĞUÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K\JNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH”\XÛHŠHÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBB[]Ù^]ÛÜ™ˆH\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBB[]\Ôİ]XÌˆH˜[ÙNÂ‚BBBBZYˆ
+Ù^]ÛÜ™ˆOOHœİ]XÈŠHÂ‚BBBBBZ\Ôİ]XÌˆHYNÂ‚BBBBBZÙ^]ÛÜ™ˆH\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBB_B‚BBBBZYˆ
+Z\Ôİ]XÌˆ	‰ˆ
+Ù^]ÛÜ™ˆOOH“Y™TÜ[ˆˆÙ^]ÛÜ™ˆOOH’[š]™[ØÚ]HŠJH™\ÖÚÙ^]ÛÜ™—HH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUJNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™ˆOOH“Y™TÜ[ˆˆÙ^]ÛÜ™ˆOOH’[š]™[ØÚ]HŠH™\ÖÚÙ^]ÛÜ™—HH\œÙS[X™\Šİ]JNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™ˆOOH”]ŠH™\Ë”]H\œÙTİš[™Êİ]JNÂ‚BBBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB_H[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”\XÛQ[Z]\œËœ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\ŒŠİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ›YÜÎˆ›ÙU\K”\XÛQ[Z]\‹‚BBQœ˜[YQ›YÜÎˆ‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH”ÜYYˆÙ^]ÛÜ™OOH“]]YHˆÙ^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOH‘[Z\ÜÚ[Û”˜]HˆÙ^]ÛÜ™OOH•ÚYˆÙ^]ÛÜ™OOH“[™İˆÙ^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH‘Ü˜]š]HˆÙ^]ÛÜ™OOH•˜\šX][ÛˆŠJHÂ‚BBB[]\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBB\İÚ]Ú
+Ù^]ÛÜ™
+HÂ‚BBBBXØ\ÙH”›İ][Ûˆ‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUÂ‚BBBBBXœ™XZÎÂ‚BBBBXØ\ÙH”ÜYY‚‚BBBBXØ\ÙH“]]YH‚‚BBBBXØ\ÙH•š\ÚXš[]H‚‚BBBBXØ\ÙH‘[Z\ÜÚ[Û”˜]H‚‚BBBBXØ\ÙH•ÚY‚‚BBBBXØ\ÙH“[™İ‚‚BBBBXØ\ÙH‘Ü˜]š]H‚‚BBBBXØ\ÙH•˜\šX][Ûˆ‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBBBBXœ™XZÎÂ‚BBB_B‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K\JNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•˜\šX][ÛˆˆÙ^]ÛÜ™OOH‘Ü˜]š]HˆÙ^]ÛÜ™OOH”™\XÙXX›RYˆÙ^]ÛÜ™OOH”š[Üš]T[™HŠH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH”ÛÜš[\Ñ˜\–ˆˆÙ^]ÛÜ™OOH•[œÚYYˆÙ^]ÛÜ™OOH“[™Q[Z]\ˆˆÙ^]ÛÜ™OOH•[™›ÙÙÙYˆÙ^]ÛÜ™OOH“[Ù[ÜXÙHˆÙ^]ÛÜ™OOH–T]XYŠH™\Ë‘›YÜÈH\XÛQ[Z]\Œ‘›YÜÖÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH›İŠH™\Ë‘œ˜[YQ›YÜÈH\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XY\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[Â‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH’XYˆÙ^]ÛÜ™OOH•Z[ŠH™\Ë‘œ˜[YQ›YÜÈH\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜÖÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH”Ü]Z\ŠH™\ÖÚÙ^]ÛÜ™HHYNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH‘Û[š\š]ŠHÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBBXÛÛœİ˜[H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBZYˆ
+˜[OOH•˜[œÛ][ÛˆŠH™\Ë‘›YÜÈH›ÙQ›YÜË‘Û[š\š]˜[œÛ][ÛÂ‚BBBY[ÙHYˆ
+˜[OOH”›İ][ÛˆŠH™\Ë‘›YÜÈH›ÙQ›YÜË‘Û[š\š]›İ][ÛÂ‚BBBY[ÙHYˆ
+˜[OOH”ØØ[[™ÈŠH™\Ë‘›YÜÈH›ÙQ›YÜË‘Û[š\š]ØØ[[™ÎÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH”ÙYÛY[ÛÛÜˆŠHÂ‚BBBXÛÛœİÛÛÜœÈH×NÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBBXÛÛœİÛÛÜ\œˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBBB\\œÙP\œ˜^Jİ]KÛÛÜ\œ‹
+NÂ‚BBBBXÛÛœİ[\HÛÛÜ\œ–ÌNÂ‚BBBBXÛÛÜ\œ–ÌHHÛÛÜ\œ–Ì—NÂ‚BBBBXÛÛÜ\œ–Ì—HH[\Â‚BBBBXÛÛÜœËœ\Ú
+ÛÛÜ\œŠNÂ‚BBBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BBB\™\Ë”ÙYÛY[ÛÛÜˆHÛÛÜœÎÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH[HŠHÂ‚BBB\™\Ë[HH™]ÈZ[\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]K™\Ë[K
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH”\XÛTØØ[[™ÈŠHÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH™]È›Ø]Ì\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]K™\ÖÚÙ^]ÛÜ™K
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH“Y™TÜ[•U[š[HˆÙ^]ÛÜ™OOH‘XØ^UU[š[HˆÙ^]ÛÜ™OOH•Z[U[š[HˆÙ^]ÛÜ™OOH•Z[XØ^UU[š[HŠHÂ‚BBB\™\ÖÚÙ^]ÛÜ™HH™]ÈZ[Ì\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]K™\ÖÚÙ^]ÛÜ™K
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•˜[œÜ\™[ˆÙ^]ÛÜ™OOH›[™ˆÙ^]ÛÜ™OOHY]]™HˆÙ^]ÛÜ™OOH[RÙ^HˆÙ^]ÛÜ™OOH“[Ù[]HˆÙ^]ÛÜ™OOH“[Ù[]LŠH™\Ë‘š[\“[ÙHH\XÛQ[Z]\Œ‘š[\“[ÙVÚÙ^]ÛÜ™NÂ‚BBY[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”\XÛQ[Z]\œÌ‹œ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙPØ[Y\˜Jİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ[‚BBTÜÚ][Ûˆ[‚BBQšY[Ù•šY]Îˆ‚BBS™X\Û\ˆ‚BBQ˜\Û\ˆ‚BBU\™Ù]ÜÚ][Ûˆ[‚B_NÂ‚B\™\Ë“˜[YHH\œÙTİš[™Êİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH”ÜÚ][ÛˆŠHÂ‚BBB\™\Ë”ÜÚ][ÛˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]K™\Ë”ÜÚ][Û‹
+NÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH‘šY[Ù•šY]ÈˆÙ^]ÛÜ™OOH“™X\Û\ˆÙ^]ÛÜ™OOH‘˜\Û\ŠH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH•\™Ù]ŠHÂ‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BBB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBBXÛÛœİÙ^]ÛÜ™ˆH\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBBZYˆ
+Ù^]ÛÜ™ˆOOH”ÜÚ][ÛˆŠHÂ‚BBBBB\™\Ë•\™Ù]ÜÚ][ÛˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBBBB\\œÙP\œ˜^Jİ]K™\Ë•\™Ù]ÜÚ][Û‹
+NÂ‚BBBB_H[ÙHYˆ
+Ù^]ÛÜ™ˆOOH•˜[œÛ][ÛˆŠH™\Ë•\™Ù]˜[œÛ][ÛˆH\œÙP[š[U™XİÜŠİ]K[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BBB_B‚BBB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆŠH™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]KÙ^]ÛÜ™OOH”›İ][ÛˆˆÈ[š[U™XİÜ•\I‹‘“ĞUHˆ[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[Ø[Y\˜\Ëœ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙSYÚ
+İ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ›YÜÎˆ›ÙU\K“YÚ‚BBSYÚ\Nˆ‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOHÛÛÜˆˆÙ^]ÛÜ™OOH’[[œÚ]HˆÙ^]ÛÜ™OOH[X’[[œÚ]HˆÙ^]ÛÜ™OOH[XÛÛÜˆˆÙ^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH][X][Û”İ\ˆÙ^]ÛÜ™OOH][X][Û‘[™ŠJHÂ‚BBB[]\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBB\İÚ]Ú
+Ù^]ÛÜ™
+HÂ‚BBBBXØ\ÙH”›İ][Ûˆ‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUÂ‚BBBBBXœ™XZÎÂ‚BBBBXØ\ÙH•š\ÚXš[]H‚‚BBBBXØ\ÙH’[[œÚ]H‚‚BBBBXØ\ÙH[X’[[œÚ]H‚‚BBBBXØ\ÙH][X][Û”İ\‚‚BBBBXØ\ÙH][X][Û‘[™‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBBBBXœ™XZÎÂ‚BBB_B‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K\JNÂ‚BBBZYˆ
+Ù^]ÛÜ™OOHÛÛÜˆˆÙ^]ÛÜ™OOH[XÛÛÜˆŠH›Üˆ
+ÛÛœİÙ^HÙˆ™\ÖÚÙ^]ÛÜ™K’Ù^\ÊHÂ‚BBBBZÙ^K•™XİÜ‹œ™]™\œÙJ
+NÂ‚BBBBZYˆ
+Ù^K’[•[ŠHÂ‚BBBBBZÙ^K’[•[‹œ™]™\œÙJ
+NÂ‚BBBBBZÙ^K“İ][‹œ™]™\œÙJ
+NÂ‚BBBB_B‚BBB_B‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH“Û[šY\™Xİ[Û˜[ˆÙ^]ÛÜ™OOH‘\™Xİ[Û˜[ˆÙ^]ÛÜ™OOH[XšY[ŠH™\Ë“YÚ\HHYÚ\VÚÙ^]ÛÜ™NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOHÛÛÜˆˆÙ^]ÛÜ™OOH[XÛÛÜˆŠHÂ‚BBBXÛÛœİÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]KÛÛÜ‹
+NÂ‚BBBXÛÛœİ[\HÛÛÜ–ÌNÂ‚BBBXÛÛÜ–ÌHHÛÛÜ–Ì—NÂ‚BBBXÛÛÜ–Ì—HH[\Â‚BBB\™\ÖÚÙ^]ÛÜ™HHÛÛÜÂ‚BB_H[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[“YÚËœ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙU^\™P[š[\ÉJİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈH×NÂ‚B\\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİØšˆHßNÂ‚BB\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BB]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈŠHØš–ÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]KÙ^]ÛÜ™OOH”›İ][ÛˆˆÈ[š[U™XİÜ•\I‹‘“ĞUˆ[š[U™XİÜ•\I‹‘“ĞUÊNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ•[šÛ›İÛˆ^\™H[š[H›Ü\Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BBB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB_B‚BB\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚BB\™\Ëœ\Ú
+ØšŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[•^\™P[š[\ÈH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙTšX˜›Û‘[Z]\Šİ]K[Ù[
+HÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ›YÜÎˆ›ÙU\K”šX˜›Û‘[Z]\‹‚BBRZYÚX›İ™Nˆ[‚BBRZYÚ™[İÎˆ[‚BBP[Nˆ[‚BBPÛÛÜˆ[‚BBSY™TÜ[ˆ[‚BBU^\™TÛİˆ[‚BBQ[Z\ÜÚ[Û”˜]Nˆ[‚BBT›İÜÎˆ[‚BBPÛÛ[[œÎˆ[‚BBSX]\šX[Qˆ‚BBQÜ˜]š]Nˆ[‚BBUš\ÚXš[]Nˆ[‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOH’ZYÚX›İ™HˆÙ^]ÛÜ™OOH’ZYÚ™[İÈˆÙ^]ÛÜ™OOH•˜[œÛ][ÛˆˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH[HˆÙ^]ÛÜ™OOH•^\™TÛİŠJHÂ‚BBB[]\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBB\İÚ]Ú
+Ù^]ÛÜ™
+HÂ‚BBBBXØ\ÙH”›İ][Ûˆ‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUÂ‚BBBBBXœ™XZÎÂ‚BBBBXØ\ÙH•š\ÚXš[]H‚‚BBBBXØ\ÙH’ZYÚX›İ™H‚‚BBBBXØ\ÙH’ZYÚ™[İÈ‚‚BBBBXØ\ÙH[H‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBBBBXœ™XZÎÂ‚BBBBXØ\ÙH•^\™TÛİ‚‚BBBBB]\HH[š[U™XİÜ•\I‹’S•NÂ‚BBBBBXœ™XZÎÂ‚BBB_B‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K\JNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOHÛÛÜˆŠHÂ‚BBBXÛÛœİÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBB\\œÙP\œ˜^Jİ]KÛÛÜ‹
+NÂ‚BBBXÛÛœİ[\HÛÛÜ–ÌNÂ‚BBBXÛÛÜ–ÌHHÛÛÜ–Ì—NÂ‚BBBXÛÛÜ–Ì—HH[\Â‚BBB\™\ÖÚÙ^]ÛÜ™HHÛÛÜÂ‚BB_H[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”šX˜›Û‘[Z]\œËœ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚Y[˜İ[Ûˆ\œÙQ˜XÙQ–	Jİ]K[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÑ\œ›ÜŠİ]K•[™^XİY[Ù[Ú[šÈ˜XÙQ–ŠNÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBT]ˆˆ‚‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOH”]ŠH™\Ë”]H\œÙTİš[™Êİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[‘˜XÙQ–H[Ù[‘˜XÙQ–×NÂ‚B[[Ù[‘˜XÙQ–œ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙPš[™ÜÙIJİ]K[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÑ\œ›ÜŠİ]K•[™^XİY[Ù[Ú[šÈš[™ÜÙHŠNÂ‚BXÛÛœİ™\ÈHÈX]šXÙ\Îˆ×HNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B\\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BXÛÛœİÛİ[H\œÙS[X™\Šİ]JNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚BY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBXÛÛœİX]š^H™]È›Ø]Ì\œ˜^JLŠNÂ‚BB\\œÙP\œ˜^Jİ]KX]š^
+NÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚BB\™\Ë“X]šXÙ\Ëœ\Ú
+X]š^
+NÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[š[™ÜÙ\ÈH[Ù[š[™ÜÙ\È×NÂ‚B[[Ù[š[™ÜÙ\Ëœ\Ú
+™\ÊNÂ‚_B‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\”ÜÛÜ›‰Jİ]K[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÑ\œ›ÜŠİ]K•[™^XİY[Ù[Ú[šÈ\XÛQ[Z]\”ÜÛÜ›ˆŠNÂ‚BXÛÛœİ™\ÈHÂ‚BBS˜[YNˆ\œÙTİš[™Êİ]JK‚BBSØš™XİYˆ[‚BBT\™[ˆ[‚BBT]›İÚ[ˆ[‚BBQ›YÜÎˆ›ÙU\K”\XÛQ[Z]\‚‚B_NÂ‚B\İšXİ\œÙTŞ[X›Û
+İ]KÈŠNÂ‚B]Ú[H
+İ]K˜Ú\Š
+HOOHŸHŠHÂ‚BB[]Ù^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB[]\Ôİ]XÈH˜[ÙNÂ‚BBZYˆ
+ZÙ^]ÛÜ™
+H›İÑ\œ›ÜŠİ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™OOHœİ]XÈŠHÂ‚BBBZ\Ôİ]XÈHYNÂ‚BBBZÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BB_B‚BBZYˆ
+Z\Ôİ]XÈ	‰ˆ
+Ù^]ÛÜ™OOH“Y™TÜ[ˆˆÙ^]ÛÜ™OOH‘[Z\ÜÚ[Û”˜]HˆÙ^]ÛÜ™OOH”ÜYYˆÙ^]ÛÜ™OOHÛÛÜˆˆÙ^]ÛÜ™OOH[HˆÙ^]ÛÜ™OOH•š\ÚXš[]HˆÙ^]ÛÜ™OOH”›İ][ÛˆˆÙ^]ÛÜ™OOH”ØØ[[™ÈˆÙ^]ÛÜ™OOH•˜[œÛ][ÛˆŠJHÂ‚BBB[]\HH[š[U™XİÜ•\I‹‘“ĞUÎÂ‚BBB\İÚ]Ú
+Ù^]ÛÜ™
+HÂ‚BBBBXØ\ÙH“Y™TÜ[ˆ‚‚BBBBXØ\ÙH‘[Z\ÜÚ[Û”˜]H‚‚BBBBXØ\ÙH”ÜYY‚‚BBBBXØ\ÙH[H‚‚BBBBXØ\ÙH•š\ÚXš[]H‚‚BBBBB]\HH[š[U™XİÜ•\I‹‘“ĞUNÂ‚BBBBBXœ™XZÎÂ‚BBB_B‚BBB\™\ÖÚÙ^]ÛÜ™HH\œÙP[š[U™XİÜŠİ]K\JNÂ‚BB_H[ÙHYˆ
+Ù^]ÛÜ™OOH“Y™TÜ[ˆˆÙ^]ÛÜ™OOH‘[Z\ÜÚ[Û”˜]HˆÙ^]ÛÜ™OOH”ÜYYˆÙ^]ÛÜ™OOH[HŠH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOHÛÛÜˆŠH™\ÖÚÙ^]ÛÜ™HH\œÙP\œ˜^Jİ]K™]È›Ø]Ì\œ˜^JÊK
+NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH”™\XÙXX›RYŠH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH”]ˆÙ^]ÛÜ™OOH[š[Uš\ÚXš[]QİZYHŠH™\ÖÚÙ^]ÛÜ™HH\œÙTİš[™Êİ]JNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH•[œÚYYˆÙ^]ÛÜ™OOH”ÛÜš[\Ñ˜\–ˆˆÙ^]ÛÜ™OOH•[™›ÙÙÙYŠHÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•[œÚYYŠH™\Ë‘›YÜÈH\XÛQ[Z]\”ÜÛÜ›‘›YÜË•[œÚYYÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH•[™›ÙÙÙYŠH™\Ë‘›YÜÈH\XÛQ[Z]\”ÜÛÜ›‘›YÜË•[™›ÙÙÙYÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH”ÛÜš[\Ñ˜\–ˆŠH™\Ë‘›YÜÈH\XÛQ[Z]\”ÜÛÜ›‘›YÜË”ÛÜš[\Ñ˜\–Â‚BB_H[ÙH™\ÖÚÙ^]ÛÜ™HH\œÙS[X™\Šİ]JNÂ‚BB\\œÙTŞ[X›Û
+İ]K‹ŠNÂ‚B_B‚B\İšXİ\œÙTŞ[X›Û
+İ]KŸHŠNÂ‚B[[Ù[”\XÛQ[Z]\”ÜÛÜ›œÈH[Ù[”\XÛQ[Z]\”ÜÛÜ›œÈ×NÂ‚B[[Ù[”\XÛQ[Z]\”ÜÛÜ›œËœ\Ú
+™\ÊNÂ‚B[[Ù[“›Ù\ÖÜ™\Ë“Øš™XİYHH™\ÎÂ‚_B‚]˜\ˆ\œÙ\œÉHHÂ‚BU™\œÚ[Ûˆ\œÙU™\œÚ[Û‰K‚BS[Ù[ˆ\œÙS[Ù[[™›ÉK‚BTÙ\]Y[˜Ù\Îˆ\œÙTÙ\]Y[˜Ù\ÉK‚BU^\™\Îˆ\œÙU^\™\ÉK‚BSX]\šX[Îˆ\œÙSX]\šX[ÉK‚BQÙ[ÜÙ]ˆ\œÙQÙ[ÜÙ]‚BQÙ[ÜÙ][š[Nˆ\œÙQÙ[ÜÙ][š[K‚BP›Û™Nˆ\œÙP›Û™K‚BR[\ˆ\œÙR[\‹‚BP]XÚY[ˆ\œÙP]XÚY[‚BT]›İÚ[Îˆ\œÙT]›İÚ[ÉK‚BQ]™[Øš™Xİˆ\œÙQ]™[Øš™Xİ‚BPÛÛ\Ú[Û”Ú\Nˆ\œÙPÛÛ\Ú[Û”Ú\K‚BQÛØ˜[Ù\]Y[˜Ù\Îˆ\œÙQÛØ˜[Ù\]Y[˜Ù\ÉK‚BT\XÛQ[Z]\ˆ\œÙT\XÛQ[Z]\‹‚BT\XÛQ[Z]\Œˆ\œÙT\XÛQ[Z]\Œ‹‚BPØ[Y\˜Nˆ\œÙPØ[Y\˜K‚BSYÚˆ\œÙSYÚ‚BU^\™P[š[\Îˆ\œÙU^\™P[š[\ÉK‚BTšX˜›Û‘[Z]\ˆ\œÙTšX˜›Û‘[Z]\‹‚BQ˜XÙQ–ˆ\œÙQ˜XÙQ–	K‚BPš[™ÜÙNˆ\œÙPš[™ÜÙIK‚BT\XÛQ[Z]\”ÜÛÜ›ˆ\œÙT\XÛQ[Z]\”ÜÛÜ›‰B‚_NÂ‚Y[˜İ[Ûˆ\œÙJİŠHÂ‚BXÛÛœİİ]HH™]Èİ]IJİŠNÂ‚BXÛÛœİ[Ù[HÂ‚BBU™\œÚ[Ûˆ‚BBR[™›ÎˆÂ‚BBBS˜[YNˆˆ‹‚BBBSZ[š[][Q^[ˆ[‚BBBSX^[][Q^[ˆ[‚BBBP›İ[™Ô˜Y]\Îˆ‚BBBP›[™[YNˆML‚BB_K‚BBTÙ\]Y[˜Ù\Îˆ×K‚BBQÛØ˜[Ù\]Y[˜Ù\Îˆ×K‚BBU^\™\Îˆ×K‚BBSX]\šX[Îˆ×K‚BBU^\™P[š[\Îˆ×K‚BBQÙ[ÜÙ]Îˆ×K‚BBQÙ[ÜÙ][š[\Îˆ×K‚BBP›Û™\Îˆ×K‚BBR[\œÎˆ×K‚BBP]XÚY[Îˆ×K‚BBQ]™[Øš™XİÎˆ×K‚BBT\XÛQ[Z]\œÎˆ×K‚BBT\XÛQ[Z]\œÌˆ×K‚BBPØ[Y\˜\Îˆ×K‚BBSYÚÎˆ×K‚BBTšX˜›Û‘[Z]\œÎˆ×K‚BBPÛÛ\Ú[Û”Ú\\Îˆ×K‚BBT]›İÚ[Îˆ×K‚BBS›Ù\Îˆ×B‚B_NÂ‚B]Ú[H
+İ]KœÜÈİ]Kœİ‹›[™İ
+HÂ‚BB]Ú[H
+\œÙPÛÛ[Y[
+İ]JJNÂ‚BBXÛÛœİÙ^]ÛÜ™H\œÙRÙ^]ÛÜ™
+İ]JNÂ‚BBZYˆ
+Ù^]ÛÜ™
+HYˆ
+Ù^]ÛÜ™[ˆ\œÙ\œÉJH\œÙ\œÉVÚÙ^]ÛÜ™Jİ]K[Ù[
+NÂ‚BBY[ÙH\œÙU[šÛ›İÛ›ØÚÊİ]JNÂ‚BBY[ÙHœ™XZÎÂ‚B_B‚BY›Üˆ
+]HHÈH[Ù[“›Ù\Ë›[™İÈ
+ÊÚJHYˆ
+[Ù[”]›İÚ[ÖÚWJH[Ù[“›Ù\ÖÚWK”]›İÚ[H[Ù[”]›İÚ[ÖÚWNÂ‚B\™]\›ˆ[Ù[Â‚_B‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[ÛˆYÜ\œÙKÂ‚]˜\ˆ’Q×ÑS‘PS‰HHYNÂ‚]˜\ˆ“Ó‘IHHLNÂ‚]˜\ˆ[š[U™XİÜ•\IHHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ[š[U™XİÜ•\JHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ’S•H—HHHH’S•HÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUH—HHWHH‘“ĞUHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUÈ—HH—HH‘“ĞUÈÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞU—HH×HH‘“ĞUÂ‚B\™]\›ˆ[š[U™XİÜ•\NÂ‚_J[š[U™XİÜ•\IHßJNÂ‚]˜\ˆ[š[U™XİÜ”Ú^™IHHÂ‚BVĞ[š[U™XİÜ•\IK’S•WNˆK‚BVĞ[š[U™XİÜ•\IK‘“ĞUWNˆK‚BVĞ[š[U™XİÜ•\IK‘“ĞU×NˆË‚BVĞ[š[U™XİÜ•\IK‘“ĞUNˆ‚_NÂ‚]˜\ˆİ]HHÛ\ÜÈÂ‚BXÛÛœİXİÜŠ\œ˜^PY™™\ŠHÂ‚BB]\Ë˜XˆH\œ˜^PY™™\Â‚BB]\ËœÜÈHÂ‚BB]\Ë›[™İH\œ˜^PY™™\‹˜]S[™İÂ‚BB]\ËšY]ÈH™]È]UšY]Ê\Ë˜XŠNÂ‚BB]\ËZ[H™]ÈZ[\œ˜^J\Ë˜XŠNÂ‚B_B‚BZÙ^]ÛÜ™
+
+HÂ‚BBXÛÛœİ™\ÈHİš[™Ë™œ›ÛPÚ\ÛÙJ\ËZ[İ\ËœÜ×K\ËZ[İ\ËœÜÈ
+ÈWK\ËZ[İ\ËœÜÈ
+È—K\ËZ[İ\ËœÜÈ
+È×JNÂ‚BB]\ËœÜÈ
+ÏHÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚BY^XİÙ^]ÛÜ™
+Ù^]ÛÜ™\œ›Ü•^
+HÂ‚BBZYˆ
+\ËšÙ^]ÛÜ™
+
+HOOHÙ^]ÛÜ™
+H›İÈ™]È\œ›ÜŠ\œ›Ü•^
+NÂ‚B_B‚B]Z[
+
+HÂ‚BB\™]\›ˆ\ËšY]Ë™Ù]Z[
+\ËœÜÊÊÊNÂ‚B_B‚B]Z[MŠ
+HÂ‚BBXÛÛœİ™\ÈH\ËšY]Ë™Ù]Z[MŠ\ËœÜË’Q×ÑS‘PS‰JNÂ‚BB]\ËœÜÈ
+ÏHÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚BZ[ÌŠ
+HÂ‚BBXÛÛœİ™\ÈH\ËšY]Ë™Ù][ÌŠ\ËœÜË’Q×ÑS‘PS‰JNÂ‚BB]\ËœÜÈ
+ÏHÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚BY›Ø]ÌŠ
+HÂ‚BBXÛÛœİ™\ÈH\ËšY]Ë™Ù]›Ø]ÌŠ\ËœÜË’Q×ÑS‘PS‰JNÂ‚BB]\ËœÜÈ
+ÏHÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚BY›Ø]Ì\œ˜^J[ŠHÂ‚BBXÛÛœİ™\ÈH™]È›Ø]Ì\œ˜^J[ŠNÂ‚BBY›Üˆ
+]HHÈH[È
+ÊÚJH™\ÖÚWHH\Ë™›Ø]ÌŠ
+NÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚B]Z[\œ˜^J[ŠHÂ‚BBXÛÛœİ™\ÈH™]ÈZ[\œ˜^J[ŠNÂ‚BBY›Üˆ
+]HHÈH[È
+ÊÚJH™\ÖÚWHH\ËZ[
+
+NÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚B\İŠ[™İ
+HÂ‚BB[]İš[™Ó[™İH[™İÂ‚BB]Ú[H
+\ËZ[İ\ËœÜÈ
+Èİš[™Ó[™İHWHOOH	‰ˆİš[™Ó[™İˆ
+HK\İš[™Ó[™İÂ‚BBXÛÛœİ™\ÈHİš[™Ë™œ›ÛPÚ\ÛÙK˜\Jİš[™Ë\ËZ[œÛXÙJ\ËœÜË\ËœÜÈ
+Èİš[™Ó[™İ
+JNÂ‚BB]\ËœÜÈ
+ÏH[™İÂ‚BB\™]\›ˆ™\ÎÂ‚B_B‚BX[š[U™XİÜŠ\JHÂ‚BBXÛÛœİ™\ÈHÈÙ^\Îˆ×HNÂ‚BBXÛÛœİ\Ò[H\HOOH[š[U™XİÜ•\IK’S•NÂ‚BBXÛÛœİ™XİÜ”Ú^™HH[š[U™XİÜ”Ú^™IVİ\WNÂ‚BBXÛÛœİÙ^\ĞÛİ[H\Ëš[ÌŠ
+NÂ‚BB\™\Ë“[™U\HH\Ëš[ÌŠ
+NÂ‚BB\™\Ë‘ÛØ˜[Ù\RYH\Ëš[ÌŠ
+NÂ‚BBZYˆ
+™\Ë‘ÛØ˜[Ù\RYOOH“Ó‘IJH™\Ë‘ÛØ˜[Ù\RYH[Â‚BBY›Üˆ
+]HHÈHÙ^\ĞÛİ[È
+ÊÚJHÂ‚BBBXÛÛœİ[š[RÙ^Qœ˜[YHHßNÂ‚BBBX[š[RÙ^Qœ˜[YK‘œ˜[YHH\Ëš[ÌŠ
+NÂ‚BBBZYˆ
+\Ò[
+H[š[RÙ^Qœ˜[YK•™XİÜˆH™]È[Ì\œ˜^J™XİÜ”Ú^™JNÂ‚BBBY[ÙH[š[RÙ^Qœ˜[YK•™XİÜˆH™]È›Ø]Ì\œ˜^J™XİÜ”Ú^™JNÂ‚BBBY›Üˆ
+]ˆHÈˆ™XİÜ”Ú^™NÈ
+ÊÚŠHYˆ
+\Ò[
+H[š[RÙ^Qœ˜[YK•™XİÜ–Ú—HH\Ëš[ÌŠ
+NÂ‚BBBY[ÙH[š[RÙ^Qœ˜[YK•™XİÜ–Ú—HH\Ë™›Ø]ÌŠ
+NÂ‚BBBZYˆ
+™\Ë“[™U\HOOH[™U\K’\›Z]H™\Ë“[™U\HOOH[™U\K™^šY\ŠH›Üˆ
+ÛÛœİ\ÙˆÈ’[•[ˆ‹“İ][ˆ—JHÂ‚BBBBX[š[RÙ^Qœ˜[YVÜ\HH™]È›Ø]Ì\œ˜^J™XİÜ”Ú^™JNÂ‚BBBBY›Üˆ
+]ˆHÈˆ™XİÜ”Ú^™NÈ
+ÊÚŠHYˆ
+\Ò[
+H[š[RÙ^Qœ˜[YVÜ\VÚ—HH\Ëš[ÌŠ
+NÂ‚BBBBY[ÙH[š[RÙ^Qœ˜[YVÜ\VÚ—HH\Ë™›Ø]ÌŠ
+NÂ‚BBB_B‚BBB\™\Ë’Ù^\Ëœ\Ú
+[š[RÙ^Qœ˜[YJNÂ‚BB_B‚BB\™]\›ˆ™\ÎÂ‚B_B‚_NÂ‚Y[˜İ[Ûˆ\œÙQ^[
+Øš‹İ]JHÂ‚B[Øš‹›İ[™Ô˜Y]\ÈHİ]K™›Ø]ÌŠ
+NÂ‚BY›Üˆ
+ÛÛœİÙ^HÙˆÈ“Z[š[][Q^[‹“X^[][Q^[—JHÂ‚BB[Øš–ÚÙ^WHH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJHØš–ÚÙ^WVÚWHHİ]K™›Ø]ÌŠ
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙU™\œÚ[ÛŠ[Ù[İ]JHÂ‚B[[Ù[•™\œÚ[ÛˆHİ]Kš[ÌŠ
+NÂ‚_B‚]˜\ˆSÑSÓSQWÓS‘Õ	HHÌÍÂ‚Y[˜İ[Ûˆ\œÙS[Ù[[™›Ê[Ù[İ]JHÂ‚B[[Ù[’[™›Ë“˜[YHHİ]KœİŠSÑSÓSQWÓS‘Õ	JNÂ‚B\İ]Kš[ÌŠ
+NÂ‚B\\œÙQ^[
+[Ù[’[™›Ëİ]JNÂ‚B[[Ù[’[™›Ë›[™[YHHİ]Kš[ÌŠ
+NÂ‚_B‚]˜\ˆSÑSÔÑTUQSÑWÓSQWÓS‘Õ	HHÂ‚Y[˜İ[Ûˆ\œÙTÙ\]Y[˜Ù\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ˜[YHHİ]KœİŠSÑSÔÑTUQSÑWÓSQWÓS‘Õ	JNÂ‚BBXÛÛœİÙ\]Y[˜ÙHHßNÂ‚BB\Ù\]Y[˜ÙK“˜[YHH˜[YNÂ‚BBXÛÛœİ[\˜[H™]ÈZ[Ì\œ˜^JŠNÂ‚BBZ[\˜[ÌHHİ]Kš[ÌŠ
+NÂ‚BBZ[\˜[ÌWHHİ]Kš[ÌŠ
+NÂ‚BB\Ù\]Y[˜ÙK’[\˜[H[\˜[Â‚BB\Ù\]Y[˜ÙK“[İ™TÜYYHİ]K™›Ø]ÌŠ
+NÂ‚BB\Ù\]Y[˜ÙK“›Û“ÛÜ[™ÈHİ]Kš[ÌŠ
+HˆÂ‚BB\Ù\]Y[˜ÙK”˜\š]HHİ]K™›Ø]ÌŠ
+NÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BB\\œÙQ^[
+Ù\]Y[˜ÙKİ]JNÂ‚BB[[Ù[”Ù\]Y[˜Ù\Ëœ\Ú
+Ù\]Y[˜ÙJNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙSX]\šX[Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BBXÛÛœİX]\šX[HÈ^Y\œÎˆ×HNÂ‚BB[X]\šX[”š[Üš]T[™HHİ]Kš[ÌŠ
+NÂ‚BB[X]\šX[”™[™\“[ÙHHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆ[Ù[•™\œÚ[ÛˆLL
+HX]\šX[”ÚY\ˆHİ]KœİŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+“VTÈ‹’[˜ÛÜœ™XİX]\šX[È›Ü›X]ŠNÂ‚BBXÛÛœİ^Y\œĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBY›Üˆ
+]HHÈH^Y\œĞÛİ[È
+ÊÚJHÂ‚BBBXÛÛœİİ\ÜÌˆHİ]KœÜÎÂ‚BBBXÛÛœİÚ^™LˆHİ]Kš[ÌŠ
+NÂ‚BBBXÛÛœİ^Y\ˆHßNÂ‚BBB[^Y\‹‘š[\“[ÙHHİ]Kš[ÌŠ
+NÂ‚BBB[^Y\‹”ÚY[™ÈHİ]Kš[ÌŠ
+NÂ‚BBB[^Y\‹•^\™RQHİ]Kš[ÌŠ
+NÂ‚BBB[^Y\‹•™\^[š[RYHİ]Kš[ÌŠ
+NÂ‚BBBZYˆ
+^Y\‹•™\^[š[RYOOH“Ó‘IJH^Y\‹•™\^[š[RYH[Â‚BBB[^Y\‹ÛÛÜ™YHİ]Kš[ÌŠ
+NÂ‚BBB[^Y\‹[HHİ]K™›Ø]ÌŠ
+NÂ‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBBB[^Y\‹‘[Z\ÜÚ]™QØZ[ˆHİ]K™›Ø]ÌŠ
+NÂ‚BBBBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÊHÂ‚BBBBB[^Y\‹‘œ™\Û™[ÛÛÜˆHİ]K™›Ø]Ì\œ˜^JÊNÂ‚BBBBB[^Y\‹‘œ™\Û™[ÜXÚ]HHİ]K™›Ø]ÌŠ
+NÂ‚BBBBB[^Y\‹‘œ™\Û™[X[PÛÛÜˆHİ]K™›Ø]ÌŠ
+NÂ‚BBBB_B‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHLL
+HÂ‚BBBB[^Y\‹”ÚY\•\RYHİ]Kš[ÌŠ
+NÂ‚BBBBXÛÛœİ^\™PÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBBBY›Üˆ
+]ˆHÈˆ^\™PÛİ[È
+ÊÚŠHÂ‚BBBBBXÛÛœİ^\™RYHİ]Kš[ÌŠ
+NÂ‚BBBBB\İ]Kš[ÌŠ
+NÂ‚BBBBBXÛÛœİ^\™U\HHÂ‚BBBBBZYˆ
+İ]KšÙ^]ÛÜ™
+
+HOOH’ÓUˆŠH^Y\–ÓVQT—ÕVT‘WÒQÓPTİ^\™U\WWHHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK’S•JNÂ‚BBBBBY[ÙHÂ‚BBBBBB[^Y\–ÓVQT—ÕVT‘WÒQÓPTİ^\™U\WWHH^\™RYÂ‚BBBBBB\İ]KœÜÈOHÂ‚BBBBB_B‚BBBB_B‚BBB_B‚BBB]Ú[H
+İ]KœÜÈİ\ÜÌˆ
+ÈÚ^™LŠHÂ‚BBBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBBZYˆ
+Ù^]ÛÜ™OOH’ÓUHŠH^Y\‹[HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓUˆŠH^Y\‹•^\™RQHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK’S•JNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓUHˆ	‰ˆ[Ù[•™\œÚ[ÛˆHL
+H^Y\‹‘[Z\ÜÚ]™QØZ[ˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÑÌÈˆ	‰ˆ[Ù[•™\œÚ[ÛˆHYLÊH^Y\‹‘œ™\Û™[ÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÑĞHˆ	‰ˆ[Ù[•™\œÚ[ÛˆHYLÊH^Y\‹‘œ™\Û™[ÜXÚ]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ñ•Èˆ	‰ˆ[Ù[•™\œÚ[ÛˆHYLÊH^Y\‹‘œ™\Û™[X[PÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBBY[ÙH›İÈ™]È\œ›ÜŠ•[šÛ›İÛˆ^Y\ˆÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BBB_B‚BBB[X]\šX[“^Y\œËœ\Ú
+^Y\ŠNÂ‚BB_B‚BB[[Ù[“X]\šX[Ëœ\Ú
+X]\šX[
+NÂ‚B_B‚_B‚]˜\ˆSÑSÕVT‘WÔUÓS‘Õ	HHMÂ‚Y[˜İ[Ûˆ\œÙU^\™\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ^\™HHßNÂ‚BB]^\™K”™\XÙXX›RYHİ]Kš[ÌŠ
+NÂ‚BB]^\™K’[XYÙHHİ]KœİŠSÑSÕVT‘WÔUÓS‘Õ	JNÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BB]^\™K‘›YÜÈHİ]Kš[ÌŠ
+NÂ‚BB[[Ù[•^\™\Ëœ\Ú
+^\™JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙQÙ[ÜÙ]Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİÙ[ÜÙ]HßNÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+•”•‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ™\XÙ\ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]•™\XÙ\ÈH™]È›Ø]Ì\œ˜^J™\XÙ\ĞÛİ[
+ˆÊNÂ‚BBY›Üˆ
+]HHÈH™\XÙ\ĞÛİ[
+ˆÎÈ
+ÊÚJHÙ[ÜÙ]•™\XÙ\ÖÚWHHİ]K™›Ø]ÌŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+“”“TÈ‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ›Ü›X[ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]“›Ü›X[ÈH™]È›Ø]Ì\œ˜^J›Ü›X[ĞÛİ[
+ˆÊNÂ‚BBY›Üˆ
+]HHÈH›Ü›X[ĞÛİ[
+ˆÎÈ
+ÊÚJHÙ[ÜÙ]“›Ü›X[ÖÚWHHİ]K™›Ø]ÌŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+”T‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİš[Z]]™PÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBY›Üˆ
+]HHÈHš[Z]]™PÛİ[È
+ÊÚJHYˆ
+İ]Kš[ÌŠ
+HOOH
+H›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+”Ó•‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ˜XÙQÜ›İ\Ûİ[Hİ]Kš[ÌŠ
+NÂ‚BBY›Üˆ
+]HHÈH˜XÙQÜ›İ\Ûİ[È
+ÊÚJHİ]Kš[ÌŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+”•‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ[™XÙ\ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]‘˜XÙ\ÈH™]ÈZ[M\œ˜^J[™XÙ\ĞÛİ[
+NÂ‚BBY›Üˆ
+]HHÈH[™XÙ\ĞÛİ[È
+ÊÚJHÙ[ÜÙ]‘˜XÙ\ÖÚWHHİ]KZ[MŠ
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+‘Ó‘‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ™\XÙ\ÑÜ›İ\Ûİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]•™\^Ü›İ\H™]ÈZ[\œ˜^J™\XÙ\ÑÜ›İ\Ûİ[
+NÂ‚BBY›Üˆ
+]HHÈH™\XÙ\ÑÜ›İ\Ûİ[È
+ÊÚJHÙ[ÜÙ]•™\^Ü›İ\ÚWHHİ]KZ[
+
+NÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+“UĞÈ‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİÜ›İ\ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]‘Ü›İ\ÈH×NÂ‚BBY›Üˆ
+]HHÈHÜ›İ\ĞÛİ[È
+ÊÚJHÙ[ÜÙ]‘Ü›İ\ÖÚWHH™]È\œ˜^Jİ]Kš[ÌŠ
+JNÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+“PUÈ‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBYÙ[ÜÙ]•İ[Ü›İ\ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BB[]Ü›İ\[™^HÂ‚BB[]Ü›İ\Ûİ[\ˆHÂ‚BBY›Üˆ
+]HHÈHÙ[ÜÙ]•İ[Ü›İ\ĞÛİ[È
+ÊÚJHÂ‚BBBZYˆ
+Ü›İ\[™^HÙ[ÜÙ]‘Ü›İ\ÖÙÜ›İ\Ûİ[\—K›[™İ
+HÂ‚BBBBYÜ›İ\[™^HÂ‚BBBBYÜ›İ\Ûİ[\ŠÊÎÂ‚BBB_B‚BBBYÙ[ÜÙ]‘Ü›İ\ÖÙÜ›İ\Ûİ[\—VÙÜ›İ\[™^
+Ê×HHİ]Kš[ÌŠ
+NÂ‚BB_B‚BBYÙ[ÜÙ]“X]\šX[QHİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]”Ù[Xİ[Û‘Ü›İ\Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]•[œÙ[XİX›HHİ]Kš[ÌŠ
+HˆÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBBYÙ[ÜÙ]“]™[Ù‘]Z[Hİ]Kš[ÌŠ
+NÂ‚BBBYÙ[ÜÙ]“˜[YHHİ]KœİŠ
+NÂ‚BB_B‚BB\\œÙQ^[
+Ù[ÜÙ]İ]JNÂ‚BBXÛÛœİÙ[ÜÙ][š[PÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ][š[\ÈH×NÂ‚BBY›Üˆ
+]HHÈHÙ[ÜÙ][š[PÛİ[È
+ÊÚJHÂ‚BBBXÛÛœİÙ[ÜÙ][š[HHßNÂ‚BBB\\œÙQ^[
+Ù[ÜÙ][š[Kİ]JNÂ‚BBBYÙ[ÜÙ][š[\Ëœ\Ú
+Ù[ÜÙ][š[JNÂ‚BB_B‚BB[]Ù^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÚ[H
+JHÂ‚BBBZYˆ
+İ]KœÜÈHİ]K›[™İ
+H›İÈ™]È\œ›ÜŠ•[™^XİYSÑˆŠNÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH•S‘ÈŠHÂ‚BBBBZYˆ
+Ù[ÜÙ]•[™Ù[ÊH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİÙ[ÜÙ]][\H[™Ù[ÈŠNÂ‚BBBBXÛÛœİ[ˆHİ]Kš[ÌŠ
+NÂ‚BBBBYÙ[ÜÙ]•[™Ù[ÈHİ]K™›Ø]Ì\œ˜^J[ˆ
+ˆ
+NÂ‚BBB_H[ÙHYˆ
+Ù^]ÛÜ™OOH”ÒÒSˆŠHÂ‚BBBBZYˆ
+Ù[ÜÙ]”ÚÚ[•ÙZYÚÊH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİÙ[ÜÙ]][\HÚÚ[•ÙZYÚÈŠNÂ‚BBBBXÛÛœİ[ˆHİ]Kš[ÌŠ
+NÂ‚BBBBYÙ[ÜÙ]”ÚÚ[•ÙZYÚÈHİ]KZ[\œ˜^J[ŠNÂ‚BBB_H[ÙHYˆ
+Ù^]ÛÜ™OOH•UTÈŠHœ™XZÎÂ‚BBBZÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BB_B‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH•UTÈŠH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBXÛÛœİ^\™PÚ[šĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ]•™\XÙ\ÈH×NÂ‚BBY›Üˆ
+]HHÈH^\™PÚ[šĞÛİ[È
+ÊÚJHÂ‚BBB\İ]K™^XİÙ^]ÛÜ™
+•U”È‹’[˜ÛÜœ™XİÙ[ÜÙ]È›Ü›X]ŠNÂ‚BBBXÛÛœİ^\™PÛÛÜ™ĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBBXÛÛœİ™\XÙ\ÈH™]È›Ø]Ì\œ˜^J^\™PÛÛÜ™ĞÛİ[
+ˆŠNÂ‚BBBY›Üˆ
+]ˆHÈˆ^\™PÛÛÜ™ĞÛİ[
+ˆÈ
+ÊÚŠH™\XÙ\ÖÚ—HHİ]K™›Ø]ÌŠ
+NÂ‚BBBYÙ[ÜÙ]•™\XÙ\Ëœ\Ú
+™\XÙ\ÊNÂ‚BB_B‚BB[[Ù[‘Ù[ÜÙ]Ëœ\Ú
+Ù[ÜÙ]
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙQÙ[ÜÙ][š[\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[š[Tİ\ÜÈHİ]KœÜÎÂ‚BBXÛÛœİ[š[TÚ^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİÙ[ÜÙ][š[HHßNÂ‚BBYÙ[ÜÙ][š[K[HHİ]K™›Ø]ÌŠ
+NÂ‚BBYÙ[ÜÙ][š[K‘›YÜÈHİ]Kš[ÌŠ
+NÂ‚BBYÙ[ÜÙ][š[KÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJHÙ[ÜÙ][š[KÛÛÜ–ÚWHHİ]K™›Ø]ÌŠ
+NÂ‚BBYÙ[ÜÙ][š[K‘Ù[ÜÙ]YHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+Ù[ÜÙ][š[K‘Ù[ÜÙ]YOOH“Ó‘IJHÙ[ÜÙ][š[K‘Ù[ÜÙ]YH[Â‚BB]Ú[H
+İ]KœÜÈ[š[Tİ\ÜÈ
+È[š[TÚ^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ÑĞSÈŠHÙ[ÜÙ][š[K[HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÑĞPÈŠHÙ[ÜÙ][š[KÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİÙ[ÜÙ][š[HÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[‘Ù[ÜÙ][š[\Ëœ\Ú
+Ù[ÜÙ][š[JNÂ‚B_B‚_B‚]˜\ˆSÑSÓ“ÑWÓSQWÓS‘Õ	HHÂ‚Y[˜İ[Ûˆ\œÙS›ÙJ[Ù[›ÙKİ]JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚BXÛÛœİÚ^™HHİ]Kš[ÌŠ
+NÂ‚B[›ÙK“˜[YHHİ]KœİŠSÑSÓ“ÑWÓSQWÓS‘Õ	JNÂ‚B[›ÙK“Øš™XİYHİ]Kš[ÌŠ
+NÂ‚BZYˆ
+›ÙK“Øš™XİYOOH“Ó‘IJH›ÙK“Øš™XİYH[Â‚B[›ÙK”\™[Hİ]Kš[ÌŠ
+NÂ‚BZYˆ
+›ÙK”\™[OOH“Ó‘IJH›ÙK”\™[H[Â‚B[›ÙK‘›YÜÈHİ]Kš[ÌŠ
+NÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBZYˆ
+Ù^]ÛÜ™OOH’ÑÕˆŠH›ÙK•˜[œÛ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÑÔ•ŠH›ÙK”›İ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞU
+NÂ‚BBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÑÔĞÈŠH›ÙK”ØØ[[™ÈHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™Xİ›ÙHÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚B_B‚B[[Ù[“›Ù\ÖÛ›ÙK“Øš™XİYHH›ÙNÂ‚_B‚Y[˜İ[Ûˆ\œÙP›Û™\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ›Û™HHßNÂ‚BB\\œÙS›ÙJ[Ù[›Û™Kİ]JNÂ‚BBX›Û™K‘Ù[ÜÙ]YHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+›Û™K‘Ù[ÜÙ]YOOH“Ó‘IJH›Û™K‘Ù[ÜÙ]YH[Â‚BBX›Û™K‘Ù[ÜÙ][š[RYHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+›Û™K‘Ù[ÜÙ][š[RYOOH“Ó‘IJH›Û™K‘Ù[ÜÙ][š[RYH[Â‚BB[[Ù[›Û™\Ëœ\Ú
+›Û™JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙR[\œÊ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[\ˆHßNÂ‚BB\\œÙS›ÙJ[Ù[[\‹İ]JNÂ‚BB[[Ù[’[\œËœ\Ú
+[\ŠNÂ‚B_B‚_B‚]˜\ˆSÑSĞUPÒQS•ÔUÓS‘Õ	HHMÂ‚Y[˜İ[Ûˆ\œÙP]XÚY[Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ]XÚY[İ\Hİ]KœÜÎÂ‚BBXÛÛœİ]XÚY[Ú^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ]XÚY[HßNÂ‚BB\\œÙS›ÙJ[Ù[]XÚY[İ]JNÂ‚BBX]XÚY[”]Hİ]KœİŠSÑSĞUPÒQS•ÔUÓS‘Õ	JNÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BBX]XÚY[]XÚY[QHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+İ]KœÜÈ]XÚY[İ\
+È]XÚY[Ú^™JHÂ‚BBB\İ]K™^XİÙ^]ÛÜ™
+’ĞUˆ‹’[˜ÛÜœ™Xİ]XÚY[Ú[šÈ]HŠNÂ‚BBBX]XÚY[•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BB_B‚BB[[Ù[]XÚY[Ëœ\Ú
+]XÚY[
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙT]›İÚ[Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİÚ[ĞÛİ[HÚ^™HÈLÂ‚BY›Üˆ
+]HHÈHÚ[ĞÛİ[È
+ÊÚJHÂ‚BB[[Ù[”]›İÚ[ÖÚWHH™]È›Ø]Ì\œ˜^JÊNÂ‚BB[[Ù[”]›İÚ[ÖÚWVÌHHİ]K™›Ø]ÌŠ
+NÂ‚BB[[Ù[”]›İÚ[ÖÚWVÌWHHİ]K™›Ø]ÌŠ
+NÂ‚BB[[Ù[”]›İÚ[ÖÚWVÌ—HHİ]K™›Ø]ÌŠ
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙQ]™[Øš™XİÊ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ]™[Øš™XİHßNÂ‚BB\\œÙS›ÙJ[Ù[]™[Øš™Xİİ]JNÂ‚BB\İ]K™^XİÙ^]ÛÜ™
+’ÑU•‹’[˜ÛÜœ™Xİ]™[Øš™XİÚ[šÈ]HŠNÂ‚BBXÛÛœİ]™[˜XÚĞÛİ[Hİ]Kš[ÌŠ
+NÂ‚BBY]™[Øš™Xİ‘]™[˜XÚÈH™]ÈZ[Ì\œ˜^J]™[˜XÚĞÛİ[
+NÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BBY›Üˆ
+]HHÈH]™[˜XÚĞÛİ[È
+ÊÚJH]™[Øš™Xİ‘]™[˜XÚÖÚWHHİ]Kš[ÌŠ
+NÂ‚BB[[Ù[‘]™[Øš™XİËœ\Ú
+]™[Øš™Xİ
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙPÛÛ\Ú[Û”Ú\\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİÛÛ\Ú[Û”Ú\HHßNÂ‚BB\\œÙS›ÙJ[Ù[ÛÛ\Ú[Û”Ú\Kİ]JNÂ‚BBXÛÛ\Ú[Û”Ú\K”Ú\HHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K›Ş
+HÛÛ\Ú[Û”Ú\K•™\XÙ\ÈH™]È›Ø]Ì\œ˜^JŠNÂ‚BBY[ÙHÛÛ\Ú[Û”Ú\K•™\XÙ\ÈH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]HHÈHÛÛ\Ú[Û”Ú\K•™\XÙ\Ë›[™İÈ
+ÊÚJHÛÛ\Ú[Û”Ú\K•™\XÙ\ÖÚWHHİ]K™›Ø]ÌŠ
+NÂ‚BBZYˆ
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K”Ü\™JHÛÛ\Ú[Û”Ú\K›İ[™Ô˜Y]\ÈHİ]K™›Ø]ÌŠ
+NÂ‚BB[[Ù[ÛÛ\Ú[Û”Ú\\Ëœ\Ú
+ÛÛ\Ú[Û”Ú\JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙQÛØ˜[Ù\]Y[˜Ù\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\ÈH×NÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JH[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ëœ\Ú
+İ]Kš[ÌŠ
+JNÂ‚_B‚]˜\ˆSÑSÔT•PÓWÑSRUT—ÔUÓS‘Õ	HHMÂ‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\œÊ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[Z]\”İ\Hİ]KœÜÎÂ‚BBXÛÛœİ[Z]\”Ú^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ[Z]\ˆHßNÂ‚BB\\œÙS›ÙJ[Ù[[Z]\‹İ]JNÂ‚BBY[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹‘Ü˜]š]HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“Û™Ú]YHHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“]]YHHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹”]Hİ]KœİŠSÑSÔT•PÓWÑSRUT—ÔUÓS‘Õ	JNÂ‚BB\İ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹“Y™TÜ[ˆHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹’[š]™[ØÚ]HHİ]K™›Ø]ÌŠ
+NÂ‚BB]Ú[H
+İ]KœÜÈ[Z]\”İ\
+È[Z]\”Ú^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ÔUˆŠH[Z]\‹•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔQHŠH[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔQÈŠH[Z]\‹‘Ü˜]š]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔˆŠH[Z]\‹“Û™Ú]YHHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔŠH[Z]\‹“]]YHHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔSŠH[Z]\‹“Y™TÜ[ˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔTÈŠH[Z]\‹’[š]™[ØÚ]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™Xİ\XÛH[Z]\ˆÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[”\XÛQ[Z]\œËœ\Ú
+[Z]\ŠNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\œÌŠ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[Z]\”İ\Hİ]KœÜÎÂ‚BBXÛÛœİ[Z]\”Ú^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ[Z]\ˆHßNÂ‚BB\\œÙS›ÙJ[Ù[[Z]\‹İ]JNÂ‚BBY[Z]\‹”ÜYYHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹•˜\šX][ÛˆHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“]]YHHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹‘Ü˜]š]HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“Y™TÜ[ˆHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹•ÚYHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“[™İHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹‘š[\“[ÙHHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹”›İÜÈHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹ÛÛ[[œÈHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİœ˜[YQ›YÜÈHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹‘œ˜[YQ›YÜÈHÂ‚BBZYˆ
+œ˜[YQ›YÜÈOOHœ˜[YQ›YÜÈOOHŠH[Z]\‹‘œ˜[YQ›YÜÈH\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XYÂ‚BBZYˆ
+œ˜[YQ›YÜÈOOHHœ˜[YQ›YÜÈOOHŠH[Z]\‹‘œ˜[YQ›YÜÈH\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[Â‚BBY[Z]\‹•Z[[™İHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹•[YHHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹”ÙYÛY[ÛÛÜˆH×NÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJHÂ‚BBBY[Z]\‹”ÙYÛY[ÛÛÜ–ÚWHH™]È›Ø]Ì\œ˜^JÊNÂ‚BBBY›Üˆ
+]ˆHÈˆÎÈ
+ÊÚŠH[Z]\‹”ÙYÛY[ÛÛÜ–ÚWVÚ—HHİ]K™›Ø]ÌŠ
+NÂ‚BB_B‚BBY[Z]\‹[HH™]ÈZ[\œ˜^JÊNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJH[Z]\‹[VÚWHHİ]KZ[
+
+NÂ‚BBY[Z]\‹”\XÛTØØ[[™ÈH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJH[Z]\‹”\XÛTØØ[[™ÖÚWHHİ]K™›Ø]ÌŠ
+NÂ‚BBY›Üˆ
+ÛÛœİ\ÙˆÂ‚BBBH“Y™TÜ[•U[š[H‹‚BBBH‘XØ^UU[š[H‹‚BBBH•Z[U[š[H‹‚BBBH•Z[XØ^UU[š[H‚‚BBWJHÂ‚BBBY[Z]\–Ü\HH™]ÈZ[Ì\œ˜^JÊNÂ‚BBBY›Üˆ
+]HHÈHÎÈ
+ÊÚJH[Z]\–Ü\VÚWHHİ]Kš[ÌŠ
+NÂ‚BB_B‚BBY[Z]\‹•^\™RQHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+[Z]\‹•^\™RQOOH“Ó‘IJH[Z]\‹•^\™RQH[Â‚BBY[Z]\‹”Ü]Z\Hİ]Kš[ÌŠ
+HˆÂ‚BBY[Z]\‹”š[Üš]T[™HHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹”™\XÙXX›RYHİ]Kš[ÌŠ
+NÂ‚BB]Ú[H
+İ]KœÜÈ[Z]\”İ\
+È[Z]\”Ú^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’Ô•ˆŠH[Z]\‹•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô‘HŠH[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô•ÈŠH[Z]\‹•ÚYHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô“ˆŠH[Z]\‹“[™İHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô”ÈŠH[Z]\‹”ÜYYHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô“ŠH[Z]\‹“]]YHHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô‘ÈŠH[Z]\‹‘Ü˜]š]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô”ˆŠH[Z]\‹•˜\šX][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™Xİ\XÛH[Z]\ŒˆÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[”\XÛQ[Z]\œÌ‹œ\Ú
+[Z]\ŠNÂ‚B_B‚_B‚]˜\ˆSÑSĞĞSQTWÓSQWÓS‘Õ	HHÂ‚Y[˜İ[Ûˆ\œÙPØ[Y\˜\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİØ[Y\˜Tİ\Hİ]KœÜÎÂ‚BBXÛÛœİØ[Y\˜TÚ^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİØ[Y\˜HHßNÂ‚BBXØ[Y\˜K“˜[YHHİ]KœİŠSÑSĞĞSQTWÓSQWÓS‘Õ	JNÂ‚BBXØ[Y\˜K”ÜÚ][ÛˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBXØ[Y\˜K”ÜÚ][Û–ÌHHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K”ÜÚ][Û–ÌWHHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K”ÜÚ][Û–Ì—HHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K‘šY[Ù•šY]ÈHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K‘˜\Û\Hİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K“™X\Û\Hİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K•\™Ù]ÜÚ][ÛˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBXØ[Y\˜K•\™Ù]ÜÚ][Û–ÌHHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K•\™Ù]ÜÚ][Û–ÌWHHİ]K™›Ø]ÌŠ
+NÂ‚BBXØ[Y\˜K•\™Ù]ÜÚ][Û–Ì—HHİ]K™›Ø]ÌŠ
+NÂ‚BB]Ú[H
+İ]KœÜÈØ[Y\˜Tİ\
+ÈØ[Y\˜TÚ^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ĞÕˆŠHØ[Y\˜K•˜[œÛ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÕˆŠHØ[Y\˜K•\™Ù]˜[œÛ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ĞÔ“ŠHØ[Y\˜K”›İ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİØ[Y\˜HÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[Ø[Y\˜\Ëœ\Ú
+Ø[Y\˜JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙSYÚÊ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİYÚİ\Hİ]KœÜÎÂ‚BBXÛÛœİYÚÚ^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİYÚHßNÂ‚BB\\œÙS›ÙJ[Ù[YÚİ]JNÂ‚BB[YÚ“YÚ\HHİ]Kš[ÌŠ
+NÂ‚BB[YÚ][X][Û”İ\Hİ]K™›Ø]ÌŠ
+NÂ‚BB[YÚ][X][Û‘[™Hİ]K™›Ø]ÌŠ
+NÂ‚BB[YÚÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]ˆHÈˆÎÈ
+ÊÚŠHYÚÛÛÜ–Ú—HHİ]K™›Ø]ÌŠ
+NÂ‚BB[YÚ’[[œÚ]HHİ]K™›Ø]ÌŠ
+NÂ‚BB[YÚ[XÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]ˆHÈˆÎÈ
+ÊÚŠHYÚ[XÛÛÜ–Ú—HHİ]K™›Ø]ÌŠ
+NÂ‚BB[YÚ[X’[[œÚ]HHİ]K™›Ø]ÌŠ
+NÂ‚BB]Ú[H
+İ]KœÜÈYÚİ\
+ÈYÚÚ^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ÓUˆŠHYÚ•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓPÈŠHYÚÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓRHŠHYÚ’[[œÚ]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓÈŠHYÚ[XÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ó’HŠHYÚ[X’[[œÚ]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓTÈŠHYÚ][X][Û”İ\Hİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK’S•JNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÓQHŠHYÚ][X][Û‘[™Hİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK’S•JNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİYÚÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[“YÚËœ\Ú
+YÚ
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙU^\™P[š[\Ê[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[š[Tİ\Hİ]KœÜÎÂ‚BBXÛÛœİ[š[TÚ^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ[š[HHßNÂ‚BB]Ú[H
+İ]KœÜÈ[š[Tİ\
+È[š[TÚ^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ÕUŠH[š[K•˜[œÛ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÕTˆŠH[š[K”›İ][ÛˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞU
+NÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÕTÈŠH[š[K”ØØ[[™ÈHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİYÚÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[•^\™P[š[\Ëœ\Ú
+[š[JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙTšX˜›Û‘[Z]\œÊ[Ù[İ]KÚ^™JHÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[Z]\”İ\Hİ]KœÜÎÂ‚BBXÛÛœİ[Z]\”Ú^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ[Z]\ˆHßNÂ‚BB\\œÙS›ÙJ[Ù[[Z]\‹İ]JNÂ‚BBY[Z]\‹’ZYÚX›İ™HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹’ZYÚ™[İÈHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹[HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹ÛÛÜˆH™]È›Ø]Ì\œ˜^JÊNÂ‚BBY›Üˆ
+]ˆHÈˆÎÈ
+ÊÚŠH[Z]\‹ÛÛÜ–Ú—HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹“Y™TÜ[ˆHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹•^\™TÛİHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹”›İÜÈHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹ÛÛ[[œÈHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹“X]\šX[QHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹‘Ü˜]š]HHİ]K™›Ø]ÌŠ
+NÂ‚BB]Ú[H
+İ]KœÜÈ[Z]\”İ\
+È[Z]\”Ú^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’Ô•”ÈŠH[Z]\‹•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô’HŠH[Z]\‹’ZYÚX›İ™HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô’ˆŠH[Z]\‹’ZYÚ™[İÈHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔSŠH[Z]\‹[HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’Ô•ŠH[Z]\‹•^\™TÛİHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK’S•JNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™XİšX˜›Ûˆ[Z]\ˆÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[”šX˜›Û‘[Z]\œËœ\Ú
+[Z]\ŠNÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙQ˜XÙQ–
+[Ù[İ]KÚ^™JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÈ™]È\œ›ÜŠ“Z\ÛX]ÚY™\œÚ[ÛˆÚ[šÈŠNÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B[[Ù[‘˜XÙQ–H[Ù[‘˜XÙQ–×NÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ˜XÙQ–HÂ‚BBBS˜[YNˆˆ‹‚BBBT]ˆˆ‚‚BB_NÂ‚BBY˜XÙQ–“˜[YHHİ]KœİŠ
+NÂ‚BBY˜XÙQ–”]Hİ]KœİŠŒ
+NÂ‚BB[[Ù[‘˜XÙQ–œ\Ú
+˜XÙQ–
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ\œÙPš[™ÜÙJ[Ù[İ]KÚ^™JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÈ™]È\œ›ÜŠ“Z\ÛX]ÚY™\œÚ[ÛˆÚ[šÈŠNÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B[[Ù[š[™ÜÙ\ÈH[Ù[š[™ÜÙ\È×NÂ‚BXÛÛœİ[ˆHİ]Kš[ÌŠ
+NÂ‚BXÛÛœİš[™ÜÙHHÈX]šXÙ\Îˆ×HNÂ‚BY›Üˆ
+]HHÈH[È
+ÊÚJHÂ‚BBXÛÛœİX]š^Hİ]K™›Ø]Ì\œ˜^JLŠNÂ‚BBXš[™ÜÙK“X]šXÙ\Ëœ\Ú
+X]š^
+NÂ‚B_B‚B[[Ù[š[™ÜÙ\Ëœ\Ú
+š[™ÜÙJNÂ‚BZYˆ
+İ]KœÜÈOOHİ\ÜÈ
+ÈÚ^™JH›İÈ™]È\œ›ÜŠ“Z\ÛX]ÚYš[™ÜÙH]HŠNÂ‚_B‚Y[˜İ[Ûˆ\œÙT\XÛQ[Z]\”ÜÛÜ›Š[Ù[İ]KÚ^™JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL
+H›İÈ™]È\œ›ÜŠ“Z\ÛX]ÚY™\œÚ[ÛˆÚ[šÈŠNÂ‚BXÛÛœİİ\ÜÈHİ]KœÜÎÂ‚B[[Ù[”\XÛQ[Z]\”ÜÛÜ›œÈH[Ù[”\XÛQ[Z]\”ÜÛÜ›œÈ×NÂ‚B]Ú[H
+İ]KœÜÈİ\ÜÈ
+ÈÚ^™JHÂ‚BBXÛÛœİ[Z]\”İ\Hİ]KœÜÎÂ‚BBXÛÛœİ[Z]\”Ú^™HHİ]Kš[ÌŠ
+NÂ‚BBXÛÛœİ[Z]\ˆHßNÂ‚BB\\œÙS›ÙJ[Ù[[Z]\‹İ]JNÂ‚BBY[Z]\‹“Y™TÜ[ˆHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹”ÜYYHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹ÛÛÜˆHİ]K™›Ø]Ì\œ˜^JÊNÂ‚BBY[Z]\‹[HHİ]K™›Ø]ÌŠ
+NÂ‚BBY[Z]\‹”™\XÙXX›RYHİ]Kš[ÌŠ
+NÂ‚BBY[Z]\‹”]Hİ]KœİŠŒ
+NÂ‚BBY[Z]\‹[š[Uš\ÚXš[]QİZYHHİ]KœİŠŒ
+NÂ‚BB]Ú[H
+İ]KœÜÈ[Z]\”İ\
+È[Z]\”Ú^™JHÂ‚BBBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBBZYˆ
+Ù^]ÛÜ™OOH’ÔHŠH[Z]\‹[HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔÈŠH[Z]\‹ÛÛÜˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUÊNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔHŠH[Z]\‹‘[Z\ÜÚ[Û”˜]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔŠH[Z]\‹“Y™TÜ[ˆHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔÈŠH[Z]\‹”ÜYYHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙHYˆ
+Ù^]ÛÜ™OOH’ÔˆŠH[Z]\‹•š\ÚXš[]HHİ]K˜[š[U™XİÜŠ[š[U™XİÜ•\IK‘“ĞUJNÂ‚BBBY[ÙH›İÈ™]È\œ›ÜŠ’[˜ÛÜœ™Xİ\XÛH[Z]\ˆÜÛÜ›ˆÚ[šÈ]Hˆ
+ÈÙ^]ÛÜ™
+NÂ‚BB_B‚BB[[Ù[”\XÛQ[Z]\”ÜÛÜ›œËœ\Ú
+[Z]\ŠNÂ‚B_B‚_B‚]˜\ˆ\œÙ\œÈHÂ‚BU‘T”Îˆ\œÙU™\œÚ[Û‹‚BSSÑˆ\œÙS[Ù[[™›Ë‚BTÑTTÎˆ\œÙTÙ\]Y[˜Ù\Ë‚BSUÎˆ\œÙSX]\šX[Ë‚BUVÎˆ\œÙU^\™\Ë‚BQÑSÔÎˆ\œÙQÙ[ÜÙ]Ë‚BQÑSĞNˆ\œÙQÙ[ÜÙ][š[\Ë‚BP“Ó‘Nˆ\œÙP›Û™\Ë‚BRSˆ\œÙR[\œË‚BPUÒˆ\œÙP]XÚY[Ë‚BTU•ˆ\œÙT]›İÚ[Ë‚BQU•Îˆ\œÙQ]™[Øš™XİË‚BPÓQˆ\œÙPÛÛ\Ú[Û”Ú\\Ë‚BQÓ”Îˆ\œÙQÛØ˜[Ù\]Y[˜Ù\Ë‚BT‘SNˆ\œÙT\XÛQ[Z]\œË‚BT‘Lˆ\œÙT\XÛQ[Z]\œÌ‹‚BPĞSTÎˆ\œÙPØ[Y\˜\Ë‚BSUNˆ\œÙSYÚË‚BUSˆ\œÙU^\™P[š[\Ë‚BT’Pˆ\œÙTšX˜›Û‘[Z]\œË‚BQQ–ˆ\œÙQ˜XÙQ–‚BP”ÔÎˆ\œÙPš[™ÜÙK‚BPÓÔ“ˆ\œÙT\XÛQ[Z]\”ÜÛÜ›‚‚_NÂ‚Y[˜İ[Ûˆ\œÙIJ\œ˜^PY™™\ŠHÂ‚BXÛÛœİİ]HH™]Èİ]J\œ˜^PY™™\ŠNÂ‚BZYˆ
+İ]KšÙ^]ÛÜ™
+
+HOOH“QŠH›İÈ™]È\œ›ÜŠ“›İHY[Ù[ŠNÂ‚BXÛÛœİ[Ù[HÂ‚BBU™\œÚ[Ûˆ‚BBR[™›ÎˆÂ‚BBBS˜[YNˆˆ‹‚BBBSZ[š[][Q^[ˆ[‚BBBSX^[][Q^[ˆ[‚BBBP›İ[™Ô˜Y]\Îˆ‚BBBP›[™[YNˆML‚BB_K‚BBTÙ\]Y[˜Ù\Îˆ×K‚BBQÛØ˜[Ù\]Y[˜Ù\Îˆ×K‚BBU^\™\Îˆ×K‚BBSX]\šX[Îˆ×K‚BBU^\™P[š[\Îˆ×K‚BBQÙ[ÜÙ]Îˆ×K‚BBQÙ[ÜÙ][š[\Îˆ×K‚BBP›Û™\Îˆ×K‚BBR[\œÎˆ×K‚BBP]XÚY[Îˆ×K‚BBQ]™[Øš™XİÎˆ×K‚BBT\XÛQ[Z]\œÎˆ×K‚BBT\XÛQ[Z]\œÌˆ×K‚BBPØ[Y\˜\Îˆ×K‚BBSYÚÎˆ×K‚BBTšX˜›Û‘[Z]\œÎˆ×K‚BBPÛÛ\Ú[Û”Ú\\Îˆ×K‚BBT]›İÚ[Îˆ×K‚BBS›Ù\Îˆ×B‚B_NÂ‚B]Ú[H
+İ]KœÜÈİ]K›[™İ
+HÂ‚BBXÛÛœİÙ^]ÛÜ™Hİ]KšÙ^]ÛÜ™
+
+NÂ‚BBXÛÛœİÚ^™HHİ]Kš[ÌŠ
+NÂ‚BBZYˆ
+Ù^]ÛÜ™[ˆ\œÙ\œÊH\œÙ\œÖÚÙ^]ÛÜ™J[Ù[İ]KÚ^™JNÂ‚BBY[ÙHİ]KœÜÈ
+ÏHÚ^™NÂ‚B_B‚BY›Üˆ
+]HHÈH[Ù[“›Ù\Ë›[™İÈ
+ÊÚJHYˆ
+[Ù[“›Ù\ÖÚWH	‰ˆ[Ù[”]›İÚ[ÖÚWJH[Ù[“›Ù\ÖÚWK”]›İÚ[H[Ù[”]›İÚ[ÖÚWNÂ‚B[[Ù[’[™›Ë“[QÙ[ÜÙ]ÈH[Ù[‘Ù[ÜÙ]Ë›[™İÂ‚B[[Ù[’[™›Ë“[QÙ[ÜÙ][š[\ÈH[Ù[‘Ù[ÜÙ][š[\Ë›[™İÂ‚B[[Ù[’[™›Ë“[P›Û™\ÈH[Ù[›Û™\Ë›[™İÂ‚B[[Ù[’[™›Ë“[SYÚÈH[Ù[“YÚË›[™İÂ‚B[[Ù[’[™›Ë“[P]XÚY[ÈH[Ù[]XÚY[Ë›[™İÂ‚B[[Ù[’[™›Ë“[Q]™[ÈH[Ù[‘]™[Øš™XİË›[™İÂ‚B[[Ù[’[™›Ë“[T\XÛQ[Z]\œÈH[Ù[”\XÛQ[Z]\œË›[™İÂ‚B[[Ù[’[™›Ë“[T\XÛQ[Z]\œÌˆH[Ù[”\XÛQ[Z]\œÌ‹›[™İÂ‚B[[Ù[’[™›Ë“[TšX˜›Û‘[Z]\œÈH[Ù[”šX˜›Û‘[Z]\œË›[™İÂ‚B\™]\›ˆ[Ù[Â‚_B‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[ÛˆYÙÙ[™\˜]KÂ‚]˜\ˆ“ĞUÔ‘TÒPÒSÓˆHÂ‚]˜\ˆTÒSÓ‰HHYKMÂ‚Y[˜İ[Ûˆ\Ó›İ[\U™XÌÊ™XË˜[H
+HÂ‚B\™]\›ˆX]˜XœÊ™XÖÌHH˜[
+HˆTÒSÓ‰HX]˜XœÊ™XÖÌWHH˜[
+HˆTÒSÓ‰HX]˜XœÊ™XÖÌ—HH˜[
+HˆTÒSÓ‰NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]UXŠX”Ú^™HHJHÂ‚BZYˆ
+X”Ú^™HOOH
+H™]\›ˆˆÂ‚B[]™\ÈH‚HÂ‚BY›Üˆ
+]HHNÈHX”Ú^™NÈ
+ÊÚJH™\È
+ÏH‚HÂ‚B\™]\›ˆ™\ÎÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]UÜ˜\Yİš[™Ê˜[
+HÂ‚B\™]\›ˆ‰İ˜[H˜Â‚_B‚Y[˜İ[ÛˆÙ[™\˜]UÜ˜\Yİš[™ÓÜ“[X™\Š˜[
+HÂ‚BZYˆ
+\[Ùˆ˜[OOH›[X™\ˆŠH™]\›ˆİš[™Ê˜[
+NÂ‚B\™]\›ˆÙ[™\˜]UÜ˜\Yİš[™Ê˜[
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›ØÚÔİ\
+›ØÚÓ˜[YKİX’[™›ÈH[X”Ú^™HH
+HÂ‚B\™]\›ˆÙ[™\˜]UXŠX”Ú^™JH
+È›ØÚÓ˜[YH
+Èˆˆ
+È
+İX’[™›ÈOOH[ÈÙ[™\˜]UÜ˜\Yİš[™ÓÜ“[X™\ŠİX’[™›ÊH
+ÈˆˆˆˆŠH
+È×ˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›ØÚÑ[™
+X”Ú^™HH
+HÂ‚B\™]\›ˆÙ[™\˜]UXŠX”Ú^™JH
+ÈŸWˆÂ‚_B‚]˜\ˆ˜Z[[™Ö™\›Ô™YÑ^HÊ‹ŠÏÊL
+ÉÎÂ‚]˜\ˆ˜Z[[™Ö™\›Ô™YÑ^ˆH×Œ
+ÉÎÂ‚]˜\ˆ™YØ]]™V™\›Ô™YÑ^H×‹L	ÎÂ‚Y[˜İ[ÛˆÙ[™\˜]S[X™\Š˜[
+HÂ‚B\™]\›ˆ˜[Ñš^Y
+“ĞUÔ‘TÒPÒSÓŠKœ™\XÙJ˜Z[[™Ö™\›Ô™YÑ^‰HŠKœ™\XÙJ˜Z[[™Ö™\›Ô™YÑ^‹ˆŠKœ™\XÙJ™YØ]]™V™\›Ô™YÑ^ŒŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P\œ˜^J\œ‹™]™\œÙHH˜[ÙJHÂ‚B[]ZYHHˆÂ‚BZYˆ
+™]™\œÙJH›Üˆ
+]HH\œ‹›[™İHNÈHHÈKZJHÂ‚BBZYˆ
+H\œ‹›[™İHJHZYH
+ÏH‹Â‚BB[ZYH
+ÏHÙ[™\˜]S[X™\Š\œ–ÚWJNÂ‚B_B‚BY[ÙH›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJHÂ‚BBZYˆ
+Hˆ
+HZYH
+ÏH‹Â‚BB[ZYH
+ÏHÙ[™\˜]S[X™\Š\œ–ÚWJNÂ‚B_B‚B\™]\›ˆÈˆ
+ÈZYH
+ÈˆHÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]UR[\œ˜^J\œŠHÂ‚B[]ZYHHˆÂ‚BY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJHÂ‚BBZYˆ
+Hˆ
+HZYH
+ÏH‹Â‚BB[ZYH
+ÏHİš[™Ê\œ–ÚWJNÂ‚B_B‚B\™]\›ˆÈˆ
+ÈZYH
+ÈˆHÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Tİ]XÊ\Ôİ]XÊHÂ‚B\™]\›ˆ\Ôİ]XÈÈœİ]XÈˆˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T›Ü
+˜[YK˜[\Ôİ]XËX”Ú^™HHJHÂ‚B\™]\›ˆ	ÙÙ[™\˜]UXŠX”Ú^™JH
+ÈÙ[™\˜]Tİ]XÊ\Ôİ]XÊH
+È˜[Y_H	İ˜[K˜Â‚_B‚Y[˜İ[ÛˆÙ[™\˜]R[›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YKİš[™Ê˜[
+K\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q›Ø]›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YKÙ[™\˜]S[X™\Š˜[
+K\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Tİš[™Ô›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YK˜[\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YKÙ[™\˜]UÜ˜\Yİš[™Ê˜[
+K\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q›Ø]\œ˜^T›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YKÙ[™\˜]P\œ˜^J˜[
+K\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]UR[\œ˜^T›Ü
+˜[YK˜[\Ôİ]XÈH[X”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]T›Ü
+˜[YKÙ[™\˜]UR[\œ˜^J˜[
+K\Ôİ]XËX”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›ÛÛX[”›Ü
+˜[YKX”Ú^™HHJHÂ‚B\™]\›ˆÙ[™\˜]UXŠX”Ú^™JH
+È˜[YH
+È‹ˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]R[›ÜY“›İ[\J˜[YK˜[Y˜][˜[H\Ôİ]XÈH[X”Ú^™HHJHÂ‚BZYˆ
+˜[OOHY˜][˜[	‰ˆ˜[OOH[	‰ˆ˜[OOH›ÚY
+H™]\›ˆÙ[™\˜]R[›Ü
+˜[YK˜[\Ôİ]XËX”Ú^™JNÂ‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q›Ø]›ÜY“›İ[\J˜[YK˜[Y˜][˜[H\Ôİ]XÈH[X”Ú^™HHJHÂ‚BZYˆ
+X]˜XœÊ˜[HY˜][˜[
+HˆTÒSÓ‰JH™]\›ˆÙ[™\˜]Q›Ø]›Ü
+˜[YK˜[\Ôİ]XËX”Ú^™JNÂ‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S[™U\J[™U\JHÂ‚B\İÚ]Ú
+[™U\JHÂ‚BBXØ\ÙH[™U\K‘Û[\œˆ™]\›ˆ‘Û[\œÂ‚BBXØ\ÙH[™U\K“[™X\ˆ™]\›ˆ“[™X\ˆÂ‚BBXØ\ÙH[™U\K™^šY\ˆ™]\›ˆ™^šY\ˆÂ‚BBXØ\ÙH[™U\K’\›Z]Nˆ™]\›ˆ’\›Z]HÂ‚B_B‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P[š[RÙ^Qœ˜[YJÙ^KX”Ú^™HH‹™]™\œÙHH˜[ÙJHÂ‚B[]™\ÈHÙ[™\˜]UXŠX”Ú^™JH
+ÈÙ^K‘œ˜[YH
+Èˆˆ
+È
+Ù^K•™XİÜ‹›[™İOOHHÈÙ[™\˜]S[X™\ŠÙ^K•™XİÜ–ÌJHˆÙ[™\˜]P\œ˜^JÙ^K•™XİÜ‹™]™\œÙJJH
+È‹ˆÂ‚BZYˆ
+Ù^K’[•[ŠHÂ‚BB\™\È
+ÏHÙ[™\˜]UXŠX”Ú^™H
+ÈJH
+È’[•[ˆˆ
+È
+Ù^K’[•[‹›[™İOOHHÈÙ[™\˜]S[X™\ŠÙ^K’[•[–ÌJHˆÙ[™\˜]P\œ˜^JÙ^K’[•[‹™]™\œÙJJH
+È‹ˆÂ‚BB\™\È
+ÏHÙ[™\˜]UXŠX”Ú^™H
+ÈJH
+È“İ][ˆˆ
+È
+Ù^K“İ][‹›[™İOOHHÈÙ[™\˜]S[X™\ŠÙ^K“İ][–ÌJHˆÙ[™\˜]P\œ˜^JÙ^K“İ][‹™]™\œÙJJH
+È‹ˆÂ‚B_B‚B\™]\›ˆ™\ÎÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P[š[U™XİÜ”›Ü
+˜[YK˜[Y˜][˜[HX”Ú^™HHK™]™\œÙHH˜[ÙJHÂ‚BZYˆ
+˜[OOH[˜[OOH›ÚY
+H™]\›ˆˆÂ‚BZYˆ
+\[Ùˆ˜[OOH›[X™\ˆŠHYˆ
+\[ÙˆY˜][˜[OOH›[X™\ˆˆ	‰ˆX]˜XœÊ˜[HY˜][˜[
+HTÒSÓ‰JH™]\›ˆˆÂ‚BY[ÙH™]\›ˆÙ[™\˜]Q›Ø]›Ü
+˜[YK˜[YKX”Ú^™JNÂ‚BY[ÙH™]\›ˆÙ[™\˜]P›ØÚÔİ\
+˜[YK˜[’Ù^\Ë›[™İX”Ú^™JH
+ÈÙ[™\˜]P›ÛÛX[”›Ü
+Ù[™\˜]S[™U\J˜[“[™U\JKX”Ú^™H
+ÈJH
+È
+˜[‘ÛØ˜[Ù\RYOOH[ÈÙ[™\˜]R[›Ü
+‘ÛØ˜[Ù\RY‹˜[‘ÛØ˜[Ù\RY[X”Ú^™H
+ÈJHˆˆŠH
+È˜[’Ù^\Ë›X\
+
+Ù^JHOˆÙ[™\˜]P[š[RÙ^Qœ˜[YJÙ^KX”Ú^™H
+ÈK™]™\œÙJJKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+X”Ú^™JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U™\œÚ[Û‰J[Ù[
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+•™\œÚ[ÛˆŠH
+ÈÙ[™\˜]R[›Ü
+‘›Ü›X]™\œÚ[Ûˆ‹[Ù[•™\œÚ[ÛŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S[Ù[
+[Ù[
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+“[Ù[‹[Ù[’[™›Ë“˜[YJH
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[QÙ[ÜÙ]È‹[Ù[‘Ù[ÜÙ]Ë›[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[QÙ[ÜÙ][š[\È‹[Ù[‘Ù[ÜÙ][š[\Ë›[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[R[\œÈ‹[Ù[’[\œË›[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[P›Û™\È‹[Ù[›Û™\Ë›[™İ
+H
+È
+[Ù[“YÚË›[™İÈÙ[™\˜]R[›ÜY“›İ[\J“[SYÚÈ‹[Ù[“YÚË›[™İ
+HˆˆŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[P]XÚY[È‹[Ù[]XÚY[Ë›[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[Q]™[È‹[Ù[‘]™[Øš™XİË›[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“[T\XÛQ[Z]\œÈ‹[Ù[”\XÛQ[Z]\œË›[™İ
+H
+È
+[Ù[”\XÛQ[Z]\œÌ‹›[™İÈÙ[™\˜]R[›ÜY“›İ[\J“[T\XÛQ[Z]\œÌˆ‹[Ù[”\XÛQ[Z]\œÌ‹›[™İ
+HˆˆŠH
+È
+[Ù[”šX˜›Û‘[Z]\œË›[™İÈÙ[™\˜]R[›ÜY“›İ[\J“[TšX˜›Û‘[Z]\œÈ‹[Ù[”šX˜›Û‘[Z]\œË›[™İ
+HˆˆŠH
+ÈÙ[™\˜]R[›Ü
+›[™[YH‹[Ù[’[™›Ë›[™[YJH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“Z[š[][Q^[‹[Ù[’[™›Ë“Z[š[][Q^[
+H
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“X^[][Q^[‹[Ù[’[™›Ë“X^[][Q^[
+H
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J›İ[™Ô˜Y]\È‹[Ù[’[™›Ë›İ[™Ô˜Y]\ÊH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TÙ\]Y[˜Ù\ÉJ[Ù[
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”Ù\]Y[˜Ù\È‹[Ù[”Ù\]Y[˜Ù\Ë›[™İ
+H
+È[Ù[”Ù\]Y[˜Ù\Ë›X\
+Ù[™\˜]TÙ\]Y[˜ÙPÚ[šÊKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TÙ\]Y[˜ÙPÚ[šÊÙ\]Y[˜ÙJHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+[š[H‹Ù\]Y[˜ÙK“˜[YKJH
+ÈÙ[™\˜]UR[\œ˜^T›Ü
+’[\˜[‹Ù\]Y[˜ÙK’[\˜[[ŠH
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J”˜\š]H‹Ù\]Y[˜ÙK”˜\š]K[ŠH
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J“[İ™TÜYY‹Ù\]Y[˜ÙK“[İ™TÜYY[ŠH
+È
+Ù\]Y[˜ÙK“›Û“ÛÜ[™ÈÈÙ[™\˜]P›ÛÛX[”›Ü
+“›Û“ÛÜ[™È‹ŠHˆˆŠH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“Z[š[][Q^[‹Ù\]Y[˜ÙK“Z[š[][Q^[[ŠH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“X^[][Q^[‹Ù\]Y[˜ÙK“X^[][Q^[[ŠH
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J›İ[™Ô˜Y]\È‹Ù\]Y[˜ÙK›İ[™Ô˜Y]\Ë[ŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÛØ˜[Ù\]Y[˜Ù\ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\È[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘ÛØ˜[Ù\]Y[˜Ù\È‹[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İ
+H
+È[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›X\
+
+\˜][ÛŠHOˆÙ[™\˜]R[›Ü
+‘\˜][Ûˆ‹\˜][ÛŠJKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™\ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[•^\™\Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+•^\™\È‹[Ù[•^\™\Ë›[™İ
+H
+È[Ù[•^\™\Ë›X\
+Ù[™\˜]U^\™PÚ[šÊKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™PÚ[šÊ^\™JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+š]X\‹[JH
+ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+’[XYÙH‹^\™K’[XYÙK[ŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\J”™\XÙXX›RY‹^\™K”™\XÙXX›RY[ŠH
+È
+^\™K‘›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ÚYÈÙ[™\˜]P›ÛÛX[”›Ü
+•Ü˜\ÚY‹ŠHˆˆŠH
+È
+^\™K‘›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ZYÚÈÙ[™\˜]P›ÛÛX[”›Ü
+•Ü˜\ZYÚ‹ŠHˆˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SX]\šX[ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[“X]\šX[Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+“X]\šX[È‹[Ù[“X]\šX[Ë›[™İ
+H
+È[Ù[“X]\šX[Ë›X\
+
+]
+HOˆÙ[™\˜]SX]\šX[Ú[šÊ[Ù[]
+JKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SX]\šX[Ú[šÊ[Ù[X]\šX[
+HÂ‚B[]ÚY\ˆHˆÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆ[Ù[•™\œÚ[ÛˆLL	‰ˆX]\šX[”ÚY\ŠHÚY\ˆHÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+”ÚY\ˆ‹X]\šX[”ÚY\‹˜[ÙKŠNÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+“X]\šX[‹[JH
+È
+X]\šX[”™[™\“[ÙH	ˆX]\šX[™[™\“[ÙKÛÛœİ[ÛÛÜˆÈÙ[™\˜]P›ÛÛX[”›Ü
+ÛÛœİ[ÛÛÜˆ‹ŠHˆˆŠH
+È
+X]\šX[”™[™\“[ÙH	ˆX]\šX[™[™\“[ÙK”ÛÜš[\Ñ˜\–ˆÈÙ[™\˜]P›ÛÛX[”›Ü
+”ÛÜš[\Ñ˜\–ˆ‹ŠHˆˆŠH
+È
+X]\šX[”™[™\“[ÙH	ˆX]\šX[™[™\“[ÙK‘[™\ÛÛ][ÛˆÈÙ[™\˜]P›ÛÛX[”›Ü
+‘[™\ÛÛ][Ûˆ‹ŠHˆˆŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\J”š[Üš]T[™H‹X]\šX[”š[Üš]T[™K[ŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\J”™[™\“[ÙH‹X]\šX[”™[™\“[ÙK[ŠH
+ÈÚY\ˆ
+ÈX]\šX[“^Y\œË›X\
+
+]
+HOˆÙ[™\˜]S^Y\Ú[šÊ[Ù[]
+JKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Qš[\“[ÙJš[\“[ÙJHÂ‚B\İÚ]Ú
+š[\“[ÙJHÂ‚BBXØ\ÙHš[\“[ÙK“›Û™Nˆ™]\›ˆ“›Û™HÂ‚BBXØ\ÙHš[\“[ÙK•˜[œÜ\™[ˆ™]\›ˆ•˜[œÜ\™[Â‚BBXØ\ÙHš[\“[ÙK›[™ˆ™]\›ˆ›[™Â‚BBXØ\ÙHš[\“[ÙKY]]™Nˆ™]\›ˆY]]™HÂ‚BBXØ\ÙHš[\“[ÙKY[Nˆ™]\›ˆY[HÂ‚BBXØ\ÙHš[\“[ÙK“[Ù[]Nˆ™]\›ˆ“[Ù[]HÂ‚BBXØ\ÙHš[\“[ÙK“[Ù[]Lˆ™]\›ˆ“[Ù[]LÂ‚B_B‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S^Y\Ú[šÊ[Ù[^Y\ŠHÂ‚B[]ZYHHˆÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BB[ZYH
+ÏH^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘[Z\ÜÚ]™QØZ[ˆ‹^Y\‹‘[Z\ÜÚ]™QØZ[‹KÊHˆˆÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÊHÂ‚BBB[ZYH
+ÏH^Y\‹‘œ™\Û™[ÛÛÜˆOOH›ÚYÈÙ[™\˜]PÛÛÜ”›Ü
+‘œ™\Û™[ÛÛÜˆ‹^Y\‹‘œ™\Û™[ÛÛÜ‹YKÊHˆˆÂ‚BBB[ZYH
+ÏH^Y\‹‘œ™\Û™[ÜXÚ]HOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘œ™\Û™[ÜXÚ]H‹^Y\‹‘œ™\Û™[ÜXÚ]KÊHˆˆÂ‚BBB[ZYH
+ÏH^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘œ™\Û™[X[PÛÛÜˆ‹^Y\‹‘œ™\Û™[X[PÛÛÜ‹ÊHˆˆÂ‚BB_B‚B_B‚BZYˆ
+[Ù[•™\œÚ[ÛˆHLL
+HÂ‚BB[ZYH
+ÏHÙ[™\˜]R[›Ü
+”ÚY\•\RY‹^Y\‹”ÚY\•\RY[ÊNÂ‚BBSVQT—ÕVT‘WÒQÓPTœÛXÙJJK™›Ü‘XXÚ
+
+˜[YJHOˆÂ‚BBBXÛÛœİ˜[H^Y\–Û˜[YWNÂ‚BBBZYˆ
+˜[OOH›ÚY
+HZYH
+ÏHÙ[™\˜]P[š[U™XİÜ”›Ü
+˜[YK˜[[ÊNÂ‚BB_JNÂ‚B_B‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+“^Y\ˆ‹[ŠH
+ÈÙ[™\˜]Tİš[™Ô›Ü
+‘š[\“[ÙH‹Ù[™\˜]Qš[\“[ÙJ^Y\‹‘š[\“[ÙJK[ÊH
+È
+^Y\‹[HOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+[H‹^Y\‹[KKÊHˆˆŠH
+È
+^Y\‹•^\™RQOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•^\™RQ‹^Y\‹•^\™RQ[ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë•ÛÔÚYYÈÙ[™\˜]P›ÛÛX[”›Ü
+•ÛÔÚYY‹ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë•[œÚYYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[œÚYY‹ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë•[™›ÙÙÙYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[™›ÙÙÙY‹ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë”Ü\™Q[“X\ÈÙ[™\˜]P›ÛÛX[”›Ü
+”Ü\™Q[“X\‹ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\\İÈÙ[™\˜]P›ÛÛX[”›Ü
+“›Ñ\\İ‹ÊHˆˆŠH
+È
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\Ù]ÈÙ[™\˜]P›ÛÛX[”›Ü
+“›Ñ\Ù]‹ÊHˆˆŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\JÛÛÜ™Y‹^Y\‹ÛÛÜ™Y[ÊH
+ÈÙ[™\˜]R[›ÜY“›İ[\J•™\^[š[RY‹^Y\‹•™\^[š[RY[[ÊH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+ŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™P[š[\ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[•^\™P[š[\Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+•^\™P[š[\È‹[Ù[•^\™P[š[\Ë›[™İ
+H
+È[Ù[•^\™P[š[\Ë›X\
+Ù[™\˜]U^\™P[š[PÚ[šÊKš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™P[š[PÚ[šÊ^\™P[š[JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+•™\^[š[H‹[JH
+È
+^\™P[š[K•˜[œÛ][ÛˆÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•˜[œÛ][Ûˆ‹^\™P[š[K•˜[œÛ][Û‹[ŠHˆˆŠH
+È
+^\™P[š[K”›İ][ÛˆÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”›İ][Ûˆ‹^\™P[š[K”›İ][Û‹[ŠHˆˆŠH
+È
+^\™P[š[K”ØØ[[™ÈÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”ØØ[[™È‹^\™P[š[K”ØØ[[™Ë[ŠHˆˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ]Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆ[Ù[‘Ù[ÜÙ]Ë›X\
+
+]
+HOˆÙ[™\˜]QÙ[ÜÙ]Ú[šÊ[Ù[]
+JKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]Ú[šÊ[Ù[Ù[ÜÙ]
+HÂ‚B[]ZYHHˆÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HZYH
+ÏH
+Ù[ÜÙ]“]™[Ù‘]Z[OOH›ÚYÈÙ[™\˜]R[›Ü
+“]™[Ù‘]Z[‹Ù[ÜÙ]“]™[Ù‘]Z[
+HˆˆŠH
+È
+Ù[ÜÙ]“˜[YHÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+“˜[YH‹Ù[ÜÙ]“˜[YJHˆˆŠH
+È
+Ù[ÜÙ]•[™Ù[ÈÈÙ[™\˜]QÙ[ÜÙ]\œ˜^J•[™Ù[È‹Ù[ÜÙ]•[™Ù[Ë
+HˆˆŠH
+È
+Ù[ÜÙ]”ÚÚ[•ÙZYÚÈÈÙ[™\˜]QÙ[ÜÙ]\œ˜^J”ÚÚ[•ÙZYÚÈ‹Ù[ÜÙ]”ÚÚ[•ÙZYÚË
+HˆˆŠNÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘Ù[ÜÙ]ŠH
+ÈÙ[™\˜]QÙ[ÜÙ]\œ˜^J•™\XÙ\È‹Ù[ÜÙ]•™\XÙ\ËÊH
+ÈÙ[™\˜]QÙ[ÜÙ]\œ˜^J“›Ü›X[È‹Ù[ÜÙ]“›Ü›X[ËÊH
+ÈÙ[™\˜]QÙ[ÜÙ]\œ˜^J•™\XÙ\È‹Ù[ÜÙ]•™\XÙ\ÖÌKŠH
+ÈÙ[™\˜]QÙ[ÜÙ]™\^Ü›İ\
+Ù[ÜÙ]•™\^Ü›İ\
+H
+ÈÙ[™\˜]QÙ[ÜÙ]˜XÙ\ÊÙ[ÜÙ]‘˜XÙ\ÊH
+ÈÙ[™\˜]QÙ[ÜÙ]Ü›İ\ÊÙ[ÜÙ]‘Ü›İ\ÊH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“Z[š[][Q^[‹Ù[ÜÙ]“Z[š[][Q^[
+H
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“X^[][Q^[‹Ù[ÜÙ]“X^[][Q^[
+H
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J›İ[™Ô˜Y]\È‹Ù[ÜÙ]›İ[™Ô˜Y]\ÊH
+ÈÙ[™\˜]QÙ[ÜÙ][š[R[™›ÜÊÙ[ÜÙ][š[\ÊH
+ÈÙ[™\˜]R[›Ü
+“X]\šX[Q‹Ù[ÜÙ]“X]\šX[Q
+H
+ÈÙ[™\˜]R[›Ü
+”Ù[Xİ[Û‘Ü›İ\‹Ù[ÜÙ]”Ù[Xİ[Û‘Ü›İ\
+H
+È
+Ù[ÜÙ]•[œÙ[XİX›HÈÙ[™\˜]P›ÛÛX[”›Ü
+•[œÙ[XİX›HŠHˆˆŠH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]\œ˜^J˜[YK\œ‹[[S[™İ
+HÂ‚B[]ZYHHˆÂ‚BXÛÛœİ[[PÛİ[H\œ‹›[™İÈ[[S[™İÂ‚BY›Üˆ
+]HHÈH[[PÛİ[È
+ÊÚJHZYH
+ÏHÙ[™\˜]UXŠŠH
+ÈÙ[™\˜]P\œ˜^J\œ‹œÛXÙJH
+ˆ[[S[™İ
+H
+ÈJH
+ˆ[[S[™İ
+JH
+È‹ˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+˜[YK[[PÛİ[JH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]™\^Ü›İ\
+\œŠHÂ‚BZYˆ
+X\œ‹›[™İ
+H™]\›ˆˆÂ‚B[]ZYHHˆÂ‚BY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJHZYH
+ÏHÙ[™\˜]UXŠŠH
+È\œ–ÚWH
+È‹ˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+•™\^Ü›İ\‹[JH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]˜XÙ\Ê\œŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+˜XÙ\ÈH	Ø\œ‹›[™İX[JH
+ÈÙ[™\˜]P›ØÚÔİ\
+•šX[™Û\È‹[ŠH
+ÈÙ[™\˜]UXŠÊH
+ÈÙ[™\˜]UR[\œ˜^J\œŠH
+È‹ˆˆ
+ÈÙ[™\˜]P›ØÚÑ[™
+ŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]Ü›İ\ÊÜ›İ\ÊHÂ‚B[]İ[X]šXÙ\ÈHÂ‚B[]ZYHHˆÂ‚BY›Üˆ
+ÛÛœİÜ›İ\ÙˆÜ›İ\ÊHÂ‚BB]İ[X]šXÙ\È
+ÏHÜ›İ\›[™İÂ‚BB[ZYH
+ÏHÙ[™\˜]UXŠŠH
+È“X]šXÙ\Èˆ
+ÈÙ[™\˜]UR[\œ˜^JÜ›İ\
+H
+È‹ˆÂ‚B_B‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+Ü›İ\È	ÙÜ›İ\Ë›[™İH	İİ[X]šXÙ\ßX[JH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ][š[R[™›ÜÊ[š[\ÊHÂ‚BZYˆ
+X[š[\ÊH™]\›ˆˆÂ‚B\™]\›ˆ[š[\Ë›X\
+Ù[™\˜]QÙ[ÜÙ][š[R[™›ĞÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ][š[R[™›ĞÚ[šÊ[š[JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+[š[H‹[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“Z[š[][Q^[‹[š[K“Z[š[][Q^[[ŠH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“X^[][Q^[‹[š[K“X^[][Q^[[ŠH
+ÈÙ[™\˜]Q›Ø]›ÜY“›İ[\J›İ[™Ô˜Y]\È‹[š[K›İ[™Ô˜Y]\Ë[ŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ][š[\ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ][š[\Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆ[Ù[‘Ù[ÜÙ][š[\Ë›X\
+Ù[™\˜]QÙ[ÜÙ][š[PÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PÛÛÜ”›Ü
+˜[YKÛÛÜ‹\Ôİ]XËX”Ú^™HHJHÂ‚BZYˆ
+ÛÛÜŠHYˆ
+ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÂ‚BBZYˆ
+Z\Ôİ]XÈ\Ó›İ[\U™XÌÊÛÛÜ‹JJHÂ‚BBB[]ZYHHˆÂ‚BBBY›Üˆ
+]HHÈHHÈKZJHÂ‚BBBBZYˆ
+HŠHZYH
+ÏH‹Â‚BBBB[ZYH
+ÏHÙ[™\˜]S[X™\ŠÛÛÜ–ÚWJNÂ‚BBB_B‚BBB\™]\›ˆ	ÙÙ[™\˜]UXŠX”Ú^™J_IÚ\Ôİ]XÈÈœİ]XÈˆˆˆŸIÛ˜[Y_HÈ	ÛZY_HK˜Â‚BB_B‚B_H[ÙH™]\›ˆÙ[™\˜]P[š[U™XİÜ”›Ü
+˜[YKÛÛÜ‹[X”Ú^™KYJNÂ‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ][š[PÚ[šÊÙ[ÜÙ][š[JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘Ù[ÜÙ][š[HŠH
+ÈÙ[™\˜]R[›Ü
+‘Ù[ÜÙ]Y‹Ù[ÜÙ][š[K‘Ù[ÜÙ]Y
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+[H‹Ù[ÜÙ][š[K[KJH
+ÈÙ[™\˜]PÛÛÜ”›Ü
+ÛÛÜˆ‹Ù[ÜÙ][š[KÛÛÜ‹YJH
+È
+Ù[ÜÙ][š[K‘›YÜÈ	ˆÙ[ÜÙ][š[Q›YÜË‘›ÜÚYİÈÈÙ[™\˜]P›ÛÛX[”›Ü
+‘›ÜÚYİÈŠHˆˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S›ÙT›ÜÊ›ÙJHÂ‚B\™]\›ˆÙ[™\˜]R[›Ü
+“Øš™XİY‹›ÙK“Øš™XİY
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J”\™[‹›ÙK”\™[[
+H
+ÈÙ[™\˜]S›ÙQÛ[š\š]
+›ÙK‘›YÜÊH
+È
+›ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YÈÙ[™\˜]P›ÛÛX[”›Ü
+š[›Ø\™YŠHˆˆŠH
+È
+›ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖÈÙ[™\˜]P›ÛÛX[”›Ü
+š[›Ø\™YØÚÖŠHˆˆŠH
+È
+›ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖHÈÙ[™\˜]P›ÛÛX[”›Ü
+š[›Ø\™YØÚÖHŠHˆˆŠH
+È
+›ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖˆÈÙ[™\˜]P›ÛÛX[”›Ü
+š[›Ø\™YØÚÖˆŠHˆˆŠH
+È
+›ÙK‘›YÜÈ	ˆ›ÙQ›YÜËØ[Y\˜P[˜ÚÜ™YÈÙ[™\˜]P›ÛÛX[”›Ü
+Ø[Y\˜P[˜ÚÜ™YŠHˆˆŠH
+È
+›ÙK•˜[œÛ][ÛˆOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•˜[œÛ][Ûˆ‹›ÙK•˜[œÛ][ÛŠHˆˆŠH
+È
+›ÙK”›İ][ÛˆOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”›İ][Ûˆ‹›ÙK”›İ][ÛŠHˆˆŠH
+È
+›ÙK”ØØ[[™ÈOOH›ÚYÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”ØØ[[™È‹›ÙK”ØØ[[™ÊHˆˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S›ÙQÛ[š\š]
+›YÜÊHÂ‚BXÛÛœİ›YÜÔİœÈH×NÂ‚BZYˆ
+›YÜÈ	ˆ›ÙQ›YÜË‘Û[š\š]˜[œÛ][ÛŠH›YÜÔİœËœ\Ú
+•˜[œÛ][ÛˆŠNÂ‚BZYˆ
+›YÜÈ	ˆ›ÙQ›YÜË‘Û[š\š]›İ][ÛŠH›YÜÔİœËœ\Ú
+”›İ][ÛˆŠNÂ‚BZYˆ
+›YÜÈ	ˆ›ÙQ›YÜË‘Û[š\š]ØØ[[™ÊH›YÜÔİœËœ\Ú
+”ØØ[[™ÈŠNÂ‚BZYˆ
+Y›YÜÔİœË›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆÙ[™\˜]UXŠJH
+È‘Û[š\š]Èˆ
+È›YÜÔİœËš›Ú[Š‹ŠH
+ÈˆKˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›Û™\ÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[›Û™\Ë›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆ[Ù[›Û™\Ë›X\
+Ù[™\˜]P›Û™PÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›Û™PÚ[šÊ›Û™JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+›Û™H‹›Û™K“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ›Û™JH
+È
+›Û™K‘Ù[ÜÙ]YOOH[ÈÙ[™\˜]R[›Ü
+‘Ù[ÜÙ]Y‹›Û™K‘Ù[ÜÙ]Y
+HˆÙ[™\˜]Tİš[™Ô›Ü
+‘Ù[ÜÙ]Y‹“][\HŠJH
+È
+›Û™K‘Ù[ÜÙ][š[RYOOH[ÈÙ[™\˜]R[›Ü
+‘Ù[ÜÙ][š[RY‹›Û™K‘Ù[ÜÙ][š[RY
+HˆÙ[™\˜]Tİš[™Ô›Ü
+‘Ù[ÜÙ][š[RY‹“›Û™HŠJH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SYÚÉJ[Ù[
+HÂ‚BZYˆ
+[[Ù[“YÚË›[™İ
+H™]\›ˆˆÂ‚B\™]\›ˆ[Ù[“YÚË›X\
+Ù[™\˜]SYÚÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SYÚÚ[šÊYÚ
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+“YÚ‹YÚ“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊYÚ
+H
+ÈÙ[™\˜]P›ÛÛX[”›Ü
+Ù[™\˜]SYÚ\JYÚ“YÚ\JJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+][X][Û”İ\‹YÚ][X][Û”İ\
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+][X][Û‘[™‹YÚ][X][Û‘[™
+H
+ÈÙ[™\˜]PÛÛÜ”›Ü
+ÛÛÜˆ‹YÚÛÛÜ‹YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+’[[œÚ]H‹YÚ’[[œÚ]K[
+H
+ÈÙ[™\˜]PÛÛÜ”›Ü
+[XÛÛÜˆ‹YÚ[XÛÛÜ‹YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+[X’[[œÚ]H‹YÚ[X’[[œÚ]K[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹YÚ•š\ÚXš[]KJH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SYÚ\JYÚ\JHÂ‚B\İÚ]Ú
+YÚ\JHÂ‚BBXØ\ÙHYÚ\K“Û[šY\™Xİ[Û˜[ˆ™]\›ˆ“Û[šY\™Xİ[Û˜[Â‚BBXØ\ÙHYÚ\K‘\™Xİ[Û˜[ˆ™]\›ˆ‘\™Xİ[Û˜[Â‚BBXØ\ÙHYÚ\K[XšY[ˆ™]\›ˆ[XšY[Â‚B_B‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]R[\œÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[’[\œË›X\
+Ù[™\˜]R[\Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]R[\Ú[šÊ[\ŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+’[\ˆ‹[\‹“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ[\ŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P]XÚY[ÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[]XÚY[Ë›X\
+Ù[™\˜]P]XÚY[Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P]XÚY[Ú[šÊ]XÚY[
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+]XÚY[‹]XÚY[“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ]XÚY[
+H
+ÈÙ[™\˜]R[›Ü
+]XÚY[Q‹]XÚY[]XÚY[Q
+H
+È
+]XÚY[”]ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+”]‹]XÚY[”]
+HˆˆŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹]XÚY[•š\ÚXš[]KJH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T]›İÚ[ÉJ[Ù[
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”]›İÚ[È‹[Ù[”]›İÚ[Ë›[™İ
+H
+È[Ù[”]›İÚ[Ë›X\
+
+Ú[
+HOˆ	ÙÙ[™\˜]UXŠ
+_IÙÙ[™\˜]P\œ˜^JÚ[
+_K˜
+Kš›Ú[ŠˆŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\œÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[”\XÛQ[Z]\œË›X\
+Ù[™\˜]T\XÛQ[Z]\Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\Ú[šÊ[Z]\ŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”\XÛQ[Z]\ˆ‹[Z]\‹“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ[Z]\ŠH
+È
+[Z]\‹‘›YÜÈ	ˆ\XÛQ[Z]\‘›YÜË‘[Z]\•\Ù\ÓQÈÙ[™\˜]P›ÛÛX[”›Ü
+‘[Z]\•\Ù\ÓQŠHˆˆŠH
+È
+[Z]\‹‘›YÜÈ	ˆ\XÛQ[Z]\‘›YÜË‘[Z]\•\Ù\ÕĞHÈÙ[™\˜]P›ÛÛX[”›Ü
+‘[Z]\•\Ù\ÕĞHŠHˆˆŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘[Z\ÜÚ[Û”˜]H‹[Z]\‹‘[Z\ÜÚ[Û”˜]JH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘Ü˜]š]H‹[Z]\‹‘Ü˜]š]JH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“Û™Ú]YH‹[Z]\‹“Û™Ú]YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“]]YH‹[Z]\‹“]]YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹[Z]\‹•š\ÚXš[]JH
+ÈÙ[™\˜]P›ØÚÔİ\
+”\XÛH‹[JH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“Y™TÜ[ˆ‹[Z]\‹“Y™TÜ[‹[ŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+’[š]™[ØÚ]H‹[Z]\‹’[š]™[ØÚ]K[ŠH
+ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+”]‹[Z]\‹”]˜[ÙKŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\œÌ‰J[Ù[
+HÂ‚B\™]\›ˆ[Ù[”\XÛQ[Z]\œÌ‹›X\
+Ù[™\˜]T\XÛQ[Z]\ŒÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\œÌ‘š[\“[ÙJš[\“[ÙJHÂ‚B\İÚ]Ú
+š[\“[ÙJHÂ‚BBXØ\ÙH\XÛQ[Z]\Œ‘š[\“[ÙK›[™ˆ™]\›ˆ›[™Â‚BBXØ\ÙH\XÛQ[Z]\Œ‘š[\“[ÙKY]]™Nˆ™]\›ˆY]]™HÂ‚BBXØ\ÙH\XÛQ[Z]\Œ‘š[\“[ÙK“[Ù[]Nˆ™]\›ˆ“[Ù[]HÂ‚BBXØ\ÙH\XÛQ[Z]\Œ‘š[\“[ÙK“[Ù[]Lˆ™]\›ˆ“[Ù[]LÂ‚BBXØ\ÙH\XÛQ[Z]\Œ‘š[\“[ÙK[RÙ^Nˆ™]\›ˆ[RÙ^HÂ‚B_B‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TÙYÛY[ÛÛÜŠÛÛÜœÊHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”ÙYÛY[ÛÛÜˆ‹[JH
+ÈÛÛÜœË›X\
+
+ÛÛÜŠHOˆÙ[™\˜]PÛÛÜ”›Ü
+ÛÛÜˆ‹ÛÛÜ‹˜[ÙKŠJKš›Ú[ŠˆŠH
+ÈÙ[™\˜]UXŠ
+H
+ÈŸKˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\Œ‘œ˜[YQ›YÜÊœ˜[YQ›YÜÊHÂ‚BZYˆ
+œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XY	‰ˆœ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[
+H™]\›ˆ›İÂ‚BY[ÙHYˆ
+œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XY
+H™]\›ˆ’XYÂ‚BY[ÙHYˆ
+œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[
+H™]\›ˆ•Z[Â‚B\™]\›ˆˆÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\ŒÚ[šÊ\XÛQ[Z]\ŒŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”\XÛQ[Z]\Œˆ‹\XÛQ[Z]\Œ‹“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ\XÛQ[Z]\ŒŠH
+ÈÙ[™\˜]P›ÛÛX[”›Ü
+Ù[™\˜]T\XÛQ[Z]\œÌ‘š[\“[ÙJ\XÛQ[Z]\Œ‹‘š[\“[ÙJJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”ÜYY‹\XÛQ[Z]\Œ‹”ÜYY[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•˜\šX][Ûˆ‹\XÛQ[Z]\Œ‹•˜\šX][Û‹[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“]]YH‹\XÛQ[Z]\Œ‹“]]YK[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘Ü˜]š]H‹\XÛQ[Z]\Œ‹‘Ü˜]š]K[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘[Z\ÜÚ[Û”˜]H‹\XÛQ[Z]\Œ‹‘[Z\ÜÚ[Û”˜]K[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•ÚY‹\XÛQ[Z]\Œ‹•ÚY[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“[™İ‹\XÛQ[Z]\Œ‹“[™İ[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹\XÛQ[Z]\Œ‹•š\ÚXš[]KJH
+ÈÙ[™\˜]TÙYÛY[ÛÛÜŠ\XÛQ[Z]\Œ‹”ÙYÛY[ÛÛÜŠH
+ÈÙ[™\˜]UR[\œ˜^T›Ü
+[H‹\XÛQ[Z]\Œ‹[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+”\XÛTØØ[[™È‹\XÛQ[Z]\Œ‹”\XÛTØØ[[™ÊH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+“Y™TÜ[•U[š[H‹\XÛQ[Z]\Œ‹“Y™TÜ[•U[š[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+‘XØ^UU[š[H‹\XÛQ[Z]\Œ‹‘XØ^UU[š[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+•Z[U[š[H‹\XÛQ[Z]\Œ‹•Z[U[š[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+•Z[XØ^UU[š[H‹\XÛQ[Z]\Œ‹•Z[XØ^UU[š[JH
+ÈÙ[™\˜]R[›ÜY“›İ[\J”›İÜÈ‹\XÛQ[Z]\Œ‹”›İÜË
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\JÛÛ[[œÈ‹\XÛQ[Z]\Œ‹ÛÛ[[œË
+H
+ÈÙ[™\˜]R[›Ü
+•^\™RQ‹\XÛQ[Z]\Œ‹•^\™RQ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J•[YH‹\XÛQ[Z]\Œ‹•[YK
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J“Y™TÜ[ˆ‹\XÛQ[Z]\Œ‹“Y™TÜ[‹
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J•Z[[™İ‹\XÛQ[Z]\Œ‹•Z[[™İ
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J”š[Üš]T[™H‹\XÛQ[Z]\Œ‹”š[Üš]T[™K
+H
+ÈÙ[™\˜]R[›ÜY“›İ[\J”™\XÙXX›RY‹\XÛQ[Z]\Œ‹”™\XÙXX›RY[
+H
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË”ÛÜš[\Ñ˜\–ˆÈÙ[™\˜]P›ÛÛX[”›Ü
+”ÛÜš[\Ñ˜\–ˆŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË“[™Q[Z]\ˆÈÙ[™\˜]P›ÛÛX[”›Ü
+“[™Q[Z]\ˆŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË“[Ù[ÜXÙHÈÙ[™\˜]P›ÛÛX[”›Ü
+“[Ù[ÜXÙHŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË•[œÚYYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[œÚYYŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË•[™›ÙÙÙYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[™›ÙÙÙYŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹‘›YÜÈ	ˆ\XÛQ[Z]\Œ‘›YÜË–T]XYÈÙ[™\˜]P›ÛÛX[”›Ü
+–T]XYŠHˆˆŠH
+È
+\XÛQ[Z]\Œ‹”Ü]Z\ÈÙ[™\˜]P›ÛÛX[”›Ü
+”Ü]Z\ŠHˆˆŠH
+ÈÙ[™\˜]P›ÛÛX[”›Ü
+Ù[™\˜]T\XÛQ[Z]\Œ‘œ˜[YQ›YÜÊ\XÛQ[Z]\Œ‹‘œ˜[YQ›YÜÊJH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TšX˜›Û‘[Z]\œÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[”šX˜›Û‘[Z]\œË›X\
+Ù[™\˜]TšX˜›Û‘[Z]\Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TšX˜›Û‘[Z]\Ú[šÊšX˜›Û‘[Z]\ŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”šX˜›Û‘[Z]\ˆ‹šX˜›Û‘[Z]\‹“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊšX˜›Û‘[Z]\ŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+’ZYÚX›İ™H‹šX˜›Û‘[Z]\‹’ZYÚX›İ™K[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+’ZYÚ™[İÈ‹šX˜›Û‘[Z]\‹’ZYÚ™[İË[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+[H‹šX˜›Û‘[Z]\‹[K[
+H
+ÈÙ[™\˜]PÛÛÜ”›Ü
+ÛÛÜˆ‹šX˜›Û‘[Z]\‹ÛÛÜ‹YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•^\™TÛİ‹šX˜›Û‘[Z]\‹•^\™TÛİ[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹šX˜›Û‘[Z]\‹•š\ÚXš[]KJH
+ÈÙ[™\˜]R[›Ü
+‘[Z\ÜÚ[Û”˜]H‹šX˜›Û‘[Z]\‹‘[Z\ÜÚ[Û”˜]JH
+ÈÙ[™\˜]R[›Ü
+“Y™TÜ[ˆ‹šX˜›Û‘[Z]\‹“Y™TÜ[ŠH
+ÈÙ[™\˜]R[›ÜY“›İ[\J‘Ü˜]š]H‹šX˜›Û‘[Z]\‹‘Ü˜]š]K
+H
+ÈÙ[™\˜]R[›Ü
+”›İÜÈ‹šX˜›Û‘[Z]\‹”›İÜÊH
+ÈÙ[™\˜]R[›Ü
+ÛÛ[[œÈ‹šX˜›Û‘[Z]\‹ÛÛ[[œÊH
+ÈÙ[™\˜]R[›Ü
+“X]\šX[Q‹šX˜›Û‘[Z]\‹“X]\šX[Q
+H
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q]™[Øš™XİÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[‘]™[Øš™XİË›X\
+Ù[™\˜]Q]™[Øš™XİÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q]™[˜XÚÊ]™[˜XÚÊHÂ‚B[]ZYHHˆÂ‚BY›Üˆ
+]HHÈH]™[˜XÚË›[™İÈ
+ÊÚJHZYH
+ÏHÙ[™\˜]UXŠŠH
+È]™[˜XÚÖÚWH
+È‹ˆÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘]™[˜XÚÈ‹]™[˜XÚË›[™İJH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q]™[Øš™XİÚ[šÊ]™[Øš™Xİ
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘]™[Øš™Xİ‹]™[Øš™Xİ“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ]™[Øš™Xİ
+H
+ÈÙ[™\˜]Q]™[˜XÚÊ]™[Øš™Xİ‘]™[˜XÚÊH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PØ[Y\˜\ÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[Ø[Y\˜\Ë›X\
+Ù[™\˜]PØ[Y\˜PÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PØ[Y\˜PÚ[šÊØ[Y\˜JHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+Ø[Y\˜H‹Ø[Y\˜K“˜[YJH
+ÈÙ[™\˜]Q›Ø]›Ü
+‘šY[Ù•šY]È‹Ø[Y\˜K‘šY[Ù•šY]ÊH
+ÈÙ[™\˜]Q›Ø]›Ü
+‘˜\Û\‹Ø[Y\˜K‘˜\Û\
+H
+ÈÙ[™\˜]Q›Ø]›Ü
+“™X\Û\‹Ø[Y\˜K“™X\Û\
+H
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+”ÜÚ][Ûˆ‹Ø[Y\˜K”ÜÚ][ÛŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•˜[œÛ][Ûˆ‹Ø[Y\˜K•˜[œÛ][ÛŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”›İ][Ûˆ‹Ø[Y\˜K”›İ][ÛŠH
+ÈÙ[™\˜]P›ØÚÔİ\
+•\™Ù]‹[JH
+ÈÙ[™\˜]Q›Ø]\œ˜^T›Ü
+”ÜÚ][Ûˆ‹Ø[Y\˜K•\™Ù]ÜÚ][Û‹[ŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•˜[œÛ][Ûˆ‹Ø[Y\˜K•\™Ù]˜[œÛ][Û‹[ŠH
+ÈÙ[™\˜]P›ØÚÑ[™
+JH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PÛÛ\Ú[Û”Ú\\ÉJ[Ù[
+HÂ‚B\™]\›ˆ[Ù[ÛÛ\Ú[Û”Ú\\Ë›X\
+Ù[™\˜]PÛÛ\Ú[Û”Ú\PÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PÛÛ\Ú[Û”Ú\PÚ[šÊÛÛ\Ú[Û”Ú\JHÂ‚B[]ZYNÂ‚BZYˆ
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K›Ş
+HÂ‚BB[ZYHHÙ[™\˜]P›ÛÛX[”›Ü
+›ŞŠNÂ‚BB[ZYH
+ÏHÙ[™\˜]P›ØÚÔİ\
+•™\XÙ\È‹‹JH
+ÈÙ[™\˜]UXŠŠH
+ÈÙ[™\˜]P\œ˜^JÛÛ\Ú[Û”Ú\K•™\XÙ\ËœÛXÙJÊJH
+È‹ˆˆ
+ÈÙ[™\˜]UXŠŠH
+ÈÙ[™\˜]P\œ˜^JÛÛ\Ú[Û”Ú\K•™\XÙ\ËœÛXÙJËŠJH
+È‹ˆˆ
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚B_H[ÙHÂ‚BB[ZYHHÙ[™\˜]P›ÛÛX[”›Ü
+”Ü\™HŠNÂ‚BB[ZYH
+ÏHÙ[™\˜]P›ØÚÔİ\
+•™\XÙ\È‹KJH
+ÈÙ[™\˜]UXŠŠH
+ÈÙ[™\˜]P\œ˜^JÛÛ\Ú[Û”Ú\K•™\XÙ\ÊH
+È‹ˆˆ
+ÈÙ[™\˜]P›ØÚÑ[™
+JH
+ÈÙ[™\˜]Q›Ø]›Ü
+›İ[™Ô˜Y]\È‹ÛÛ\Ú[Û”Ú\K›İ[™Ô˜Y]\ÊNÂ‚B_B‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+ÛÛ\Ú[Û”Ú\H‹ÛÛ\Ú[Û”Ú\K“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊÛÛ\Ú[Û”Ú\JH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q˜XÙQ–	J[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[‘˜XÙQ–
+H™]\›ˆˆÂ‚B\™]\›ˆ[Ù[‘˜XÙQ–›X\
+Ù[™\˜]Q˜XÙQ–Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q˜XÙQ–Ú[šÊ˜XÙQ–
+HÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+‘˜XÙQ–‹˜XÙQ–“˜[YJH
+ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+”]‹˜XÙQ–”]
+H
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Pš[™ÜÙJ[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[š[™ÜÙ\ÊH™]\›ˆˆÂ‚B\™]\›ˆ[Ù[š[™ÜÙ\Ë›X\
+Ù[™\˜]Pš[™ÜÙPÚ[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Pš[™ÜÙPÚ[šÊš[™ÜÙJHÂ‚BXÛÛœİZYHHÙ[™\˜]P›ØÚÔİ\
+“X]šXÙ\È‹š[™ÜÙK“X]šXÙ\Ë›[™İJH
+Èš[™ÜÙK“X]šXÙ\Ë›X\
+
+][JHOˆÂ‚BB\™]\›ˆÙ[™\˜]UXŠŠH
+ÈÙ[™\˜]P\œ˜^J][JH
+È‹Â‚B_JKš›Ú[Š—ˆŠH
+È—ˆˆ
+ÈÙ[™\˜]P›ØÚÑ[™
+JNÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+š[™ÜÙHŠH
+ÈZYH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\”ÜÛÜ›Š[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[”\XÛQ[Z]\”ÜÛÜ›œÊH™]\›ˆˆÂ‚B\™]\›ˆ[Ù[”\XÛQ[Z]\”ÜÛÜ›œË›X\
+Ù[™\˜]T\XÛQ[Z]\”ÜÛÜ›Ú[šÊKš›Ú[ŠˆŠNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\”ÜÛÜ›Ú[šÊ[Z]\ŠHÂ‚B\™]\›ˆÙ[™\˜]P›ØÚÔİ\
+”\XÛQ[Z]\”ÜÛÜ›ˆ‹[Z]\‹“˜[YJH
+ÈÙ[™\˜]S›ÙT›ÜÊ[Z]\ŠH
+È
+[Z]\‹‘›YÜÈ	ˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜË•[œÚYYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[œÚYYŠHˆˆŠH
+È
+[Z]\‹‘›YÜÈ	ˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜË”ÛÜš[\Ñ˜\–ˆÈÙ[™\˜]P›ÛÛX[”›Ü
+”ÛÜš[\Ñ˜\–ˆŠHˆˆŠH
+È
+[Z]\‹‘›YÜÈ	ˆ\XÛQ[Z]\”ÜÛÜ›‘›YÜË•[™›ÙÙÙYÈÙ[™\˜]P›ÛÛX[”›Ü
+•[™›ÙÙÙYŠHˆˆŠH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+“Y™TÜ[ˆ‹[Z]\‹“Y™TÜ[‹[
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+‘[Z\ÜÚ[Û”˜]H‹[Z]\‹‘[Z\ÜÚ[Û”˜]K
+H
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+”ÜYY‹[Z]\‹”ÜYY
+H
+ÈÙ[™\˜]PÛÛÜ”›Ü
+ÛÛÜˆ‹[Z]\‹ÛÛÜ‹YJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+[H‹[Z]\‹[KJH
+ÈÙ[™\˜]R[›ÜY“›İ[\J”™\XÙXX›RY‹[Z]\‹”™\XÙXX›RY[
+H
+ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+”]‹[Z]\‹”]˜[ÙJH
+ÈÙ[™\˜]UÜ˜\Yİš[™Ô›Ü
+[š[Uš\ÚXš[]QİZYH‹[Z]\‹[š[Uš\ÚXš[]QİZYK˜[ÙJH
+ÈÙ[™\˜]P[š[U™XİÜ”›Ü
+•š\ÚXš[]H‹[Z]\‹•š\ÚXš[]JH
+ÈÙ[™\˜]P›ØÚÑ[™
+
+NÂ‚_B‚]˜\ˆÙ[™\˜]ÜœÉHHÂ‚BYÙ[™\˜]U™\œÚ[Û‰K‚BYÙ[™\˜]S[Ù[‚BYÙ[™\˜]TÙ\]Y[˜Ù\ÉK‚BYÙ[™\˜]QÛØ˜[Ù\]Y[˜Ù\ÉK‚BYÙ[™\˜]U^\™\ÉK‚BYÙ[™\˜]SX]\šX[ÉK‚BYÙ[™\˜]U^\™P[š[\ÉK‚BYÙ[™\˜]QÙ[ÜÙ]ÉK‚BYÙ[™\˜]QÙ[ÜÙ][š[\ÉK‚BYÙ[™\˜]P›Û™\ÉK‚BYÙ[™\˜]SYÚÉK‚BYÙ[™\˜]R[\œÉK‚BYÙ[™\˜]P]XÚY[ÉK‚BYÙ[™\˜]T]›İÚ[ÉK‚BYÙ[™\˜]T\XÛQ[Z]\œÉK‚BYÙ[™\˜]T\XÛQ[Z]\œÌ‰K‚BYÙ[™\˜]TšX˜›Û‘[Z]\œÉK‚BYÙ[™\˜]Q]™[Øš™XİÉK‚BYÙ[™\˜]PØ[Y\˜\ÉK‚BYÙ[™\˜]PÛÛ\Ú[Û”Ú\\ÉK‚BYÙ[™\˜]Q˜XÙQ–	K‚BYÙ[™\˜]Pš[™ÜÙK‚BYÙ[™\˜]T\XÛQ[Z]\”ÜÛÜ›‚‚WNÂ‚Y[˜İ[ÛˆÙ[™\˜]J[Ù[
+HÂ‚B[]™\ÈHˆÂ‚BY›Üˆ
+ÛÛœİÙ[™\˜]ÜˆÙˆÙ[™\˜]ÜœÉJH™\È
+ÏHÙ[™\˜]ÜŠ[Ù[
+NÂ‚B\™]\›ˆ™\ÎÂ‚_B‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[ÛˆYÙÙ[™\˜]KÂ‚]˜\ˆ’Q×ÑS‘PSˆHYNÂ‚]˜\ˆ“Ó‘HHLNÂ‚]˜\ˆİ™X[HHÛ\ÜÈÂ‚BXÛÛœİXİÜŠ\œ˜^PY™™\ŠHÂ‚BB]\Ë˜XˆH\œ˜^PY™™\Â‚BB]\ËZ[H™]ÈZ[\œ˜^J\Ë˜XŠNÂ‚BB]\ËšY]ÈH™]È]UšY]Ê\Ë˜XŠNÂ‚BB]\ËœÜÈHÂ‚B_B‚BZÙ^]ÛÜ™
+Ù^]ÛÜ™
+HÂ‚BB]\ËZ[İ\ËœÜ×HHÙ^]ÛÜ™˜Ú\ÛÙP]
+
+NÂ‚BB]\ËZ[İ\ËœÜÈ
+ÈWHHÙ^]ÛÜ™˜Ú\ÛÙP]
+JNÂ‚BB]\ËZ[İ\ËœÜÈ
+È—HHÙ^]ÛÜ™˜Ú\ÛÙP]
+ŠNÂ‚BB]\ËZ[İ\ËœÜÈ
+È×HHÙ^]ÛÜ™˜Ú\ÛÙP]
+ÊNÂ‚BB]\ËœÜÈ
+ÏHÂ‚B_B‚B]Z[
+[JHÂ‚BB]\ËšY]ËœÙ]Z[
+\ËœÜË[JNÂ‚BB]\ËœÜÈ
+ÏHNÂ‚B_B‚B]Z[MŠ[JHÂ‚BB]\ËšY]ËœÙ]Z[MŠ\ËœÜË[K’Q×ÑS‘PSŠNÂ‚BB]\ËœÜÈ
+ÏHÂ‚B_B‚BZ[ÌŠ[JHÂ‚BB]\ËšY]ËœÙ][ÌŠ\ËœÜË[K’Q×ÑS‘PSŠNÂ‚BB]\ËœÜÈ
+ÏHÂ‚B_B‚B]Z[ÌŠ[JHÂ‚BB]\ËšY]ËœÙ]Z[ÌŠ\ËœÜË[K’Q×ÑS‘PSŠNÂ‚BB]\ËœÜÈ
+ÏHÂ‚B_B‚BY›Ø]ÌŠ[JHÂ‚BB]\ËšY]ËœÙ]›Ø]ÌŠ\ËœÜË[K’Q×ÑS‘PSŠNÂ‚BB]\ËœÜÈ
+ÏHÂ‚B_B‚BY›Ø]Ì\œ˜^J\œŠHÂ‚BBY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJH\Ë™›Ø]ÌŠ\œ–ÚWJNÂ‚B_B‚B]Z[\œ˜^J\œŠHÂ‚BBY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJH\ËZ[
+\œ–ÚWJNÂ‚B_B‚B]Z[M\œ˜^J\œŠHÂ‚BBY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJH\ËZ[MŠ\œ–ÚWJNÂ‚B_B‚BZ[Ì\œ˜^J\œŠHÂ‚BBY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJH\Ëš[ÌŠ\œ–ÚWJNÂ‚B_B‚B]Z[Ì\œ˜^J\œŠHÂ‚BBY›Üˆ
+]HHÈH\œ‹›[™İÈ
+ÊÚJH\ËZ[ÌŠ\œ–ÚWJNÂ‚B_B‚B\İŠİ‹[ŠHÂ‚BBY›Üˆ
+]HHÈH[È
+ÊÚK
+Êİ\ËœÜÊH\ËZ[İ\ËœÜ×HHHİ‹›[™İÈİ‹˜Ú\ÛÙP]
+JHˆÂ‚B_B‚BX[š[U™XİÜŠ[š[U™XİÜ‹\JHÂ‚BBXÛÛœİ\Ò[H\HOOH[š[U™XİÜ•\K’S•NÂ‚BB]\Ëš[ÌŠ[š[U™XİÜ‹’Ù^\Ë›[™İ
+NÂ‚BB]\Ëš[ÌŠ[š[U™XİÜ‹“[™U\JNÂ‚BB]\Ëš[ÌŠ[š[U™XİÜ‹‘ÛØ˜[Ù\RYOOH[È[š[U™XİÜ‹‘ÛØ˜[Ù\RYˆ“Ó‘JNÂ‚BBY›Üˆ
+ÛÛœİÙ^Qœ˜[YHÙˆ[š[U™XİÜ‹’Ù^\ÊHÂ‚BBB]\Ëš[ÌŠÙ^Qœ˜[YK‘œ˜[YJNÂ‚BBBZYˆ
+\Ò[
+H\Ëš[Ì\œ˜^JÙ^Qœ˜[YK•™XİÜŠNÂ‚BBBY[ÙH\Ë™›Ø]Ì\œ˜^JÙ^Qœ˜[YK•™XİÜŠNÂ‚BBBZYˆ
+[š[U™XİÜ‹“[™U\HOOH[™U\K’\›Z]H[š[U™XİÜ‹“[™U\HOOH[™U\K™^šY\ŠHYˆ
+\Ò[
+HÂ‚BBBB]\Ëš[Ì\œ˜^JÙ^Qœ˜[YK’[•[ŠNÂ‚BBBB]\Ëš[Ì\œ˜^JÙ^Qœ˜[YK“İ][ŠNÂ‚BBB_H[ÙHÂ‚BBBB]\Ë™›Ø]Ì\œ˜^JÙ^Qœ˜[YK’[•[ŠNÂ‚BBBB]\Ë™›Ø]Ì\œ˜^JÙ^Qœ˜[YK“İ][ŠNÂ‚BBB_B‚BB_B‚B_B‚_NÂ‚Y[˜İ[ÛˆÙ[™\˜]Q^[
+Øš‹İ™X[JHÂ‚B\İ™X[K™›Ø]ÌŠØš‹›İ[™Ô˜Y]\È
+NÂ‚BY›Üˆ
+ÛÛœİÙ^HÙˆÈ“Z[š[][Q^[‹“X^[][Q^[—JHİ™X[K™›Ø]Ì\œ˜^JØš–ÚÙ^WJNÂ‚_B‚]˜\ˆ[š[U™XİÜ•\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ[š[U™XİÜ•\JHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ’S•H—HHHH’S•HÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUH—HHWHH‘“ĞUHÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞUÈ—HH—HH‘“ĞUÈÂ‚BP[š[U™XİÜ•\VĞ[š[U™XİÜ•\VÈ‘“ĞU—HH×HH‘“ĞUÂ‚B\™]\›ˆ[š[U™XİÜ•\NÂ‚_J[š[U™XİÜ•\HßJNÂ‚]˜\ˆ[š[U™XİÜ”Ú^™HHÂ‚BVĞ[š[U™XİÜ•\K’S•WNˆK‚BVĞ[š[U™XİÜ•\K‘“ĞUWNˆK‚BVĞ[š[U™XİÜ•\K‘“ĞU×NˆË‚BVĞ[š[U™XİÜ•\K‘“ĞUNˆ‚_NÂ‚Y[˜İ[Ûˆ]S[™İ[š[U™XİÜŠ[š[U™XİÜ‹\JHÂ‚B\™]\›ˆLˆ
+È[š[U™XİÜ‹’Ù^\Ë›[™İ
+ˆ
+
+È
+ˆ[š[U™XİÜ”Ú^™Vİ\WH
+ˆ
+[š[U™XİÜ‹“[™U\HOOH[™U\K’\›Z]H[š[U™XİÜ‹“[™U\HOOH[™U\K™^šY\ˆÈÈˆJJNÂ‚_B‚Y[˜İ[Ûˆİ[J\œŠHÂ‚B\™]\›ˆ\œ‹œ™YXÙJ
+KŠHOˆÂ‚BB\™]\›ˆH
+ÈÂ‚B_K
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ™\œÚ[ÛŠ
+HÂ‚B\™]\›ˆLÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U™\œÚ[ÛŠ[Ù[İ™X[JHÂ‚B\İ™X[KšÙ^]ÛÜ™
+•‘T”ÈŠNÂ‚B\İ™X[Kš[ÌŠ
+NÂ‚B\İ™X[Kš[ÌŠ[Ù[•™\œÚ[ÛŠNÂ‚_B‚]˜\ˆSÑSÓSQWÓS‘ÕHÌÍÂ‚Y[˜İ[Ûˆ]S[™İ[Ù[[™›Ê
+HÂ‚B\™]\›ˆ
+ÈSÑSÓSQWÓS‘Õ
+È
+È
+ÈÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S[Ù[[™›Ê[Ù[İ™X[JHÂ‚B\İ™X[KšÙ^]ÛÜ™
+“SÑŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ[Ù[[™›Ê
+HH
+NÂ‚B\İ™X[KœİŠ[Ù[’[™›Ë“˜[YKSÑSÓSQWÓS‘Õ
+NÂ‚B\İ™X[Kš[ÌŠ
+NÂ‚BYÙ[™\˜]Q^[
+[Ù[’[™›Ëİ™X[JNÂ‚B\İ™X[Kš[ÌŠ[Ù[’[™›Ë›[™[YJNÂ‚_B‚]˜\ˆSÑSÔÑTUQSÑWÓSQWÓS‘ÕHÂ‚Y[˜İ[Ûˆ]S[™İÙ\]Y[˜ÙJ
+HÂ‚B\™]\›ˆSÑSÔÑTUQSÑWÓSQWÓS‘Õ
+È
+È
+È
+È
+È
+ÈÂ‚_B‚Y[˜İ[Ûˆ]S[™İÙ\]Y[˜Ù\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[”Ù\]Y[˜Ù\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[”Ù\]Y[˜Ù\Ë›X\
+]S[™İÙ\]Y[˜ÙJJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TÙ\]Y[˜Ù\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[”Ù\]Y[˜Ù\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”ÑTTÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İÙ\]Y[˜Ù\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİÙ\]Y[˜ÙHÙˆ[Ù[”Ù\]Y[˜Ù\ÊHÂ‚BB\İ™X[KœİŠÙ\]Y[˜ÙK“˜[YKSÑSÔÑTUQSÑWÓSQWÓS‘Õ
+NÂ‚BB\İ™X[Kš[ÌŠÙ\]Y[˜ÙK’[\˜[ÌJNÂ‚BB\İ™X[Kš[ÌŠÙ\]Y[˜ÙK’[\˜[ÌWJNÂ‚BB\İ™X[K™›Ø]ÌŠÙ\]Y[˜ÙK“[İ™TÜYY
+NÂ‚BB\İ™X[Kš[ÌŠÙ\]Y[˜ÙK“›Û“ÛÜ[™ÈÈHˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠÙ\]Y[˜ÙK”˜\š]JNÂ‚BB\İ™X[Kš[ÌŠ
+NÂ‚BBYÙ[™\˜]Q^[
+Ù\]Y[˜ÙKİ™X[JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İÛØ˜[Ù\]Y[˜Ù\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\È[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+È
+ˆ[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÛØ˜[Ù\]Y[˜Ù\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\È[[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+‘Ó”ÈŠNÂ‚B\İ™X[Kš[ÌŠ[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İ
+ˆ
+NÂ‚BY›Üˆ
+ÛÛœİ\˜][ÛˆÙˆ[Ù[‘ÛØ˜[Ù\]Y[˜Ù\ÊHİ™X[Kš[ÌŠ\˜][ÛŠNÂ‚_B‚Y[˜İ[Ûˆ]S[™İ^Y\Š[Ù[^Y\ŠHÂ‚B\™]\›ˆ
+È
+[Ù[•™\œÚ[ÛˆHLÈˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHYLÈÈŒˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHLLÈ
+ÈVQT—ÕVT‘WÒQÓPTœ™YXÙJ
+XØË˜[YJHOˆÂ‚BB\™]\›ˆXØÈ
+È
+\[Ùˆ^Y\–Û˜[YWHOOH[™Yš[™YˆÈ
+È
+\[Ùˆ^Y\–Û˜[YWHOOH›Øš™XİˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\–Û˜[YWK[š[U™XİÜ•\K’S•JHˆ
+Hˆ
+NÂ‚B_K
+Hˆ
+H
+È
+^Y\‹[HOOH[	‰ˆ\[Ùˆ^Y\‹[HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹[K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Ù[•™\œÚ[ÛˆLL	‰ˆ^Y\‹•^\™RQOOH[	‰ˆ\[Ùˆ^Y\‹•^\™RQOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹•^\™RQ[š[U™XİÜ•\K’S•JHˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHL	‰ˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH›ÚY	‰ˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH[	‰ˆ\[Ùˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹‘[Z\ÜÚ]™QØZ[‹[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[ÛÛÜˆOOH›ÚY	‰ˆ^Y\‹‘œ™\Û™[ÛÛÜˆOOH[	‰ˆJ^Y\‹‘œ™\Û™[ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹‘œ™\Û™[ÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[ÜXÚ]HOOH›ÚY	‰ˆ^Y\‹‘œ™\Û™[ÜXÚ]HOOH[	‰ˆ\[Ùˆ^Y\‹‘œ™\Û™[ÜXÚ]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹‘œ™\Û™[ÜXÚ]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH›ÚY	‰ˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH[	‰ˆ\[Ùˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ^Y\‹‘œ™\Û™[X[PÛÛÜ‹[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İX]\šX[
+[Ù[X]\šX[
+HÂ‚B\™]\›ˆŒ
+È
+[Ù[•™\œÚ[ÛˆHL	‰ˆ[Ù[•™\œÚ[ÛˆLLÈˆ
+H
+Èİ[JX]\šX[“^Y\œË›X\
+
+^Y\ŠHOˆ]S[™İ^Y\Š[Ù[^Y\ŠJJNÂ‚_B‚Y[˜İ[Ûˆ]S[™İX]\šX[Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[“X]\šX[Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[“X]\šX[Ë›X\
+
+X]\šX[
+HOˆ]S[™İX]\šX[
+[Ù[X]\šX[
+JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SX]\šX[Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[“X]\šX[Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+“UÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İX]\šX[Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİX]\šX[Ùˆ[Ù[“X]\šX[ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İX]\šX[
+[Ù[X]\šX[
+JNÂ‚BB\İ™X[Kš[ÌŠX]\šX[”š[Üš]T[™JNÂ‚BB\İ™X[Kš[ÌŠX]\šX[”™[™\“[ÙJNÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆ[Ù[•™\œÚ[ÛˆLL
+Hİ™X[KœİŠX]\šX[”ÚY\ˆˆ‹
+NÂ‚BB\İ™X[KšÙ^]ÛÜ™
+“VTÈŠNÂ‚BB\İ™X[Kš[ÌŠX]\šX[“^Y\œË›[™İ
+NÂ‚BBY›Üˆ
+ÛÛœİ^Y\ˆÙˆX]\šX[“^Y\œÊHÂ‚BBB\İ™X[Kš[ÌŠ]S[™İ^Y\Š[Ù[^Y\ŠJNÂ‚BBB\İ™X[Kš[ÌŠ^Y\‹‘š[\“[ÙJNÂ‚BBB\İ™X[Kš[ÌŠ^Y\‹”ÚY[™ÊNÂ‚BBB\İ™X[Kš[ÌŠ[Ù[•™\œÚ[ÛˆLL	‰ˆ\[Ùˆ^Y\‹•^\™RQOOH›[X™\ˆˆÈ^Y\‹•^\™RQˆ
+NÂ‚BBB\İ™X[Kš[ÌŠ^Y\‹•™\^[š[RYOOH[È^Y\‹•™\^[š[RYˆ“Ó‘JNÂ‚BBB\İ™X[Kš[ÌŠ^Y\‹ÛÛÜ™Y
+NÂ‚BBB\İ™X[K™›Ø]ÌŠ\[Ùˆ^Y\‹[HOOH›[X™\ˆˆÈ^Y\‹[HˆJNÂ‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBBB\İ™X[K™›Ø]ÌŠ\[Ùˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH›[X™\ˆˆÈ^Y\‹‘[Z\ÜÚ]™QØZ[ˆˆJNÂ‚BBBBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÊHÂ‚BBBBB\İ™X[K™›Ø]Ì\œ˜^J^Y\‹‘œ™\Û™[ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^HÈ^Y\‹‘œ™\Û™[ÛÛÜˆˆ™]È›Ø]Ì\œ˜^JÂ‚BBBBBBLK‚BBBBBBLK‚BBBBBBLB‚BBBBBWJJNÂ‚BBBBB\İ™X[K™›Ø]ÌŠ\[Ùˆ^Y\‹‘œ™\Û™[ÜXÚ]HOOH›[X™\ˆˆÈ^Y\‹‘œ™\Û™[ÜXÚ]Hˆ
+NÂ‚BBBBB\İ™X[K™›Ø]ÌŠ\[Ùˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH›[X™\ˆˆÈ^Y\‹‘œ™\Û™[X[PÛÛÜˆˆ
+NÂ‚BBBB_B‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHLL
+HÂ‚BBBB\İ™X[Kš[ÌŠ^Y\‹”ÚY\•\RY
+NÂ‚BBBBXÛÛœİ^\™\ÈHVQT—ÕVT‘WÒQÓPT™š[\Š
+˜[YJHOˆ^Y\–Û˜[YWHOOH›ÚY
+K›[™İÂ‚BBBB\İ™X[Kš[ÌŠ^\™\ÊNÂ‚BBBBY›Üˆ
+]HHÈHVQT—ÕVT‘WÒQÓPT›[™İÈ
+ÊÚJHÂ‚BBBBBXÛÛœİYH^Y\–ÓVQT—ÕVT‘WÒQÓPTÚWWNÂ‚BBBBBZYˆ
+YOOH›ÚY
+HÛÛ[YNÂ‚BBBBB\İ™X[Kš[ÌŠ\[ÙˆYOOH›[X™\ˆˆÈYˆ
+NÂ‚BBBBB\İ™X[Kš[ÌŠ\[ÙˆYOOH›[X™\ˆˆÈHˆ
+NÂ‚BBBBBZYˆ
+\[ÙˆYOOH›Øš™XİŠHÂ‚BBBBBB\İ™X[KšÙ^]ÛÜ™
+’ÓUˆŠNÂ‚BBBBBB\İ™X[K˜[š[U™XİÜŠY[š[U™XİÜ•\K’S•JNÂ‚BBBBB_B‚BBBB_B‚BBB_B‚BBBZYˆ
+^Y\‹[H	‰ˆ\[Ùˆ^Y\‹[HOOH›[X™\ˆŠHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’ÓUHŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹[K[š[U™XİÜ•\K‘“ĞUJNÂ‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆLL	‰ˆ^Y\‹•^\™RQ	‰ˆ\[Ùˆ^Y\‹•^\™RQOOH›[X™\ˆŠHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’ÓUˆŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹•^\™RQ[š[U™XİÜ•\K’S•JNÂ‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHL	‰ˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆ	‰ˆ\[Ùˆ^Y\‹‘[Z\ÜÚ]™QØZ[ˆOOH›[X™\ˆŠHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’ÓUHŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹‘[Z\ÜÚ]™QØZ[‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[ÛÛÜˆ	‰ˆJ^Y\‹‘œ™\Û™[ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JJHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’ÑÌÈŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹‘œ™\Û™[ÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[ÜXÚ]H	‰ˆ\[Ùˆ^Y\‹‘œ™\Û™[ÜXÚ]HOOH›[X™\ˆŠHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’ÑĞHŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹‘œ™\Û™[ÜXÚ]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BBB_B‚BBBZYˆ
+[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆ	‰ˆ\[Ùˆ^Y\‹‘œ™\Û™[X[PÛÛÜˆOOH›[X™\ˆŠHÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+’Ñ•ÈŠNÂ‚BBBB\İ™X[K˜[š[U™XİÜŠ^Y\‹‘œ™\Û™[X[PÛÛÜ‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BBB_B‚BB_B‚B_B‚_B‚]˜\ˆSÑSÕVT‘WÔUÓS‘ÕHMÂ‚Y[˜İ[Ûˆ]S[™İ^\™J
+HÂ‚B\™]\›ˆ
+ÈSÑSÕVT‘WÔUÓS‘Õ
+È
+ÈÂ‚_B‚Y[˜İ[Ûˆ]S[™İ^\™\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[•^\™\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[•^\™\Ë›X\
+
+İ^\™JHOˆ]S[™İ^\™J
+JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[•^\™\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+•VÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ^\™\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ^\™HÙˆ[Ù[•^\™\ÊHÂ‚BB\İ™X[Kš[ÌŠ^\™K”™\XÙXX›RY
+NÂ‚BB\İ™X[KœİŠ^\™K’[XYÙKSÑSÕVT‘WÔUÓS‘Õ
+NÂ‚BB\İ™X[Kš[ÌŠ
+NÂ‚BB\İ™X[Kš[ÌŠ^\™K‘›YÜÊNÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ^\™P[š[J[š[JHÂ‚B\™]\›ˆ
+È
+[š[K•˜[œÛ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠ[š[K•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+[š[K”›İ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠ[š[K”›İ][Û‹[š[U™XİÜ•\K‘“ĞU
+Hˆ
+H
+È
+[š[K”ØØ[[™ÈÈ
+È]S[™İ[š[U™XİÜŠ[š[K”ØØ[[™Ë[š[U™XİÜ•\K‘“ĞUÊHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ^\™P[š[\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[•^\™P[š[\È[[Ù[•^\™P[š[\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[•^\™P[š[\Ë›X\
+
+[š[JHOˆ]S[™İ^\™P[š[J[š[JJJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]U^\™P[š[\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[•^\™P[š[\È[[Ù[•^\™P[š[\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+•SˆŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ^\™P[š[\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[š[HÙˆ[Ù[•^\™P[š[\ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İ^\™P[š[J[š[JJNÂ‚BBZYˆ
+[š[K•˜[œÛ][ÛŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÕUŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[š[K•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚BBZYˆ
+[š[K”›İ][ÛŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÕTˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[š[K”›İ][Û‹[š[U™XİÜ•\K‘“ĞU
+NÂ‚BB_B‚BBZYˆ
+[š[K”ØØ[[™ÊHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÕTÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[š[K”ØØ[[™Ë[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İÙ[ÜÙ]
+[Ù[Ù[ÜÙ]
+HÂ‚B\™]\›ˆLˆ
+È
+ˆÙ[ÜÙ]•™\XÙ\Ë›[™İ
+È
+È
+È
+ˆÙ[ÜÙ]“›Ü›X[Ë›[™İ
+È
+È
+È
+È
+È
+È
+È
+È
+Èˆ
+ˆÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+È
+È
+ÈÙ[ÜÙ]•™\^Ü›İ\›[™İ
+È
+È
+È
+ˆÙ[ÜÙ]‘Ü›İ\Ë›[™İ
+È
+È
+È
+ˆÙ[ÜÙ]•İ[Ü›İ\ĞÛİ[
+È
+È
+È
+È
+[Ù[•™\œÚ[ÛˆHLÈˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHL	‰ˆÙ[ÜÙ]•[™Ù[ÏË›[™İÈ
+È
+ˆÙ[ÜÙ]•[™Ù[Ë›[™İˆ
+H
+È
+[Ù[•™\œÚ[ÛˆHL	‰ˆÙ[ÜÙ]”ÚÚ[•ÙZYÚÏË›[™İÈ
+ÈÙ[ÜÙ]”ÚÚ[•ÙZYÚË›[™İˆ
+H
+È
+È
+È
+ˆÙ[ÜÙ][š[\Ë›[™İ
+È
+È
+Èİ[JÙ[ÜÙ]•™\XÙ\Ë›X\
+
+™\XÙ\ÊHOˆ
+È
+ˆ™\XÙ\Ë›[™İ
+JNÂ‚_B‚Y[˜İ[Ûˆ]S[™İÙ[ÜÙ]Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ]Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[‘Ù[ÜÙ]Ë›X\
+
+Ù[ÜÙ]
+HOˆ]S[™İÙ[ÜÙ]
+[Ù[Ù[ÜÙ]
+JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ]Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ]Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+‘ÑSÔÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İÙ[ÜÙ]Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİÙ[ÜÙ]Ùˆ[Ù[‘Ù[ÜÙ]ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İÙ[ÜÙ]
+[Ù[Ù[ÜÙ]
+JNÂ‚BB\İ™X[KšÙ^]ÛÜ™
+•”•ŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]•™\XÙ\Ë›[™İÈÊNÂ‚BB\İ™X[K™›Ø]Ì\œ˜^JÙ[ÜÙ]•™\XÙ\ÊNÂ‚BB\İ™X[KšÙ^]ÛÜ™
+“”“TÈŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]“›Ü›X[Ë›[™İÈÊNÂ‚BB\İ™X[K™›Ø]Ì\œ˜^JÙ[ÜÙ]“›Ü›X[ÊNÂ‚BB\İ™X[KšÙ^]ÛÜ™
+”TŠNÂ‚BB\İ™X[Kš[ÌŠJNÂ‚BB\İ™X[Kš[ÌŠ
+NÂ‚BB\İ™X[KšÙ^]ÛÜ™
+”Ó•ŠNÂ‚BB\İ™X[Kš[ÌŠJNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+NÂ‚BB\İ™X[KšÙ^]ÛÜ™
+”•ŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+NÂ‚BB\İ™X[KZ[M\œ˜^JÙ[ÜÙ]‘˜XÙ\ÊNÂ‚BB\İ™X[KšÙ^]ÛÜ™
+‘Ó‘ŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]•™\^Ü›İ\›[™İ
+NÂ‚BB\İ™X[KZ[\œ˜^JÙ[ÜÙ]•™\^Ü›İ\
+NÂ‚BB\İ™X[KšÙ^]ÛÜ™
+“UĞÈŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]‘Ü›İ\Ë›[™İ
+NÂ‚BBY›Üˆ
+]HHÈHÙ[ÜÙ]‘Ü›İ\Ë›[™İÈ
+ÊÚJHİ™X[Kš[ÌŠÙ[ÜÙ]‘Ü›İ\ÖÚWK›[™İ
+NÂ‚BB\İ™X[KšÙ^]ÛÜ™
+“PUÈŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]•İ[Ü›İ\ĞÛİ[
+NÂ‚BBY›Üˆ
+ÛÛœİÜ›İ\ÙˆÙ[ÜÙ]‘Ü›İ\ÊH›Üˆ
+ÛÛœİ[™^ÙˆÜ›İ\
+Hİ™X[Kš[ÌŠ[™^
+NÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]“X]\šX[Q
+NÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]”Ù[Xİ[Û‘Ü›İ\
+NÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]•[œÙ[XİX›HÈˆ
+NÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBB\İ™X[Kš[ÌŠ\[ÙˆÙ[ÜÙ]“]™[Ù‘]Z[OOH›[X™\ˆˆÈÙ[ÜÙ]“]™[Ù‘]Z[ˆLJNÂ‚BBB\İ™X[KœİŠÙ[ÜÙ]“˜[YHˆ‹
+NÂ‚BB_B‚BBYÙ[™\˜]Q^[
+Ù[ÜÙ]İ™X[JNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ][š[\Ë›[™İ
+NÂ‚BBY›Üˆ
+ÛÛœİ[š[HÙˆÙ[ÜÙ][š[\ÊHÙ[™\˜]Q^[
+[š[Kİ™X[JNÂ‚BBZYˆ
+[Ù[•™\œÚ[ÛˆHL
+HÂ‚BBBZYˆ
+Ù[ÜÙ]•[™Ù[È	‰ˆÙ[ÜÙ]•[™Ù[Ë›[™İ
+HÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+•S‘ÈŠNÂ‚BBBB\İ™X[Kš[ÌŠÙ[ÜÙ]•[™Ù[Ë›[™İÈ
+NÂ‚BBBB\İ™X[K™›Ø]Ì\œ˜^JÙ[ÜÙ]•[™Ù[ÊNÂ‚BBB_B‚BBBZYˆ
+Ù[ÜÙ]”ÚÚ[•ÙZYÚÈ	‰ˆÙ[ÜÙ]”ÚÚ[•ÙZYÚË›[™İ
+HÂ‚BBBB\İ™X[KšÙ^]ÛÜ™
+”ÒÒSˆŠNÂ‚BBBB\İ™X[Kš[ÌŠÙ[ÜÙ]”ÚÚ[•ÙZYÚË›[™İ
+NÂ‚BBBB\İ™X[KZ[\œ˜^JÙ[ÜÙ]”ÚÚ[•ÙZYÚÊNÂ‚BBB_B‚BB_B‚BB\İ™X[KšÙ^]ÛÜ™
+•UTÈŠNÂ‚BB\İ™X[Kš[ÌŠÙ[ÜÙ]•™\XÙ\Ë›[™İ
+NÂ‚BBY›Üˆ
+ÛÛœİ™\XÙ\ÈÙˆÙ[ÜÙ]•™\XÙ\ÊHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+•U”ÈŠNÂ‚BBB\İ™X[Kš[ÌŠ™\XÙ\Ë›[™İÈŠNÂ‚BBB\İ™X[K™›Ø]Ì\œ˜^J™\XÙ\ÊNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İÙ[ÜÙ][š[J[š[JHÂ‚B\™]\›ˆ
+È
+\[Ùˆ[š[K[HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[š[K[K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[š[KÛÛÜˆ	‰ˆJ[š[KÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÈ
+È]S[™İ[š[U™XİÜŠ[š[KÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İÙ[ÜÙ][š[\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ][š[\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[‘Ù[ÜÙ][š[\Ë›X\
+
+[š[JHOˆ]S[™İÙ[ÜÙ][š[J[š[JJJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]QÙ[ÜÙ][š[\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[‘Ù[ÜÙ][š[\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+‘ÑSĞHŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İÙ[ÜÙ][š[\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[š[HÙˆ[Ù[‘Ù[ÜÙ][š[\ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İÙ[ÜÙ][š[J[š[JJNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[š[K[HOOH›[X™\ˆˆÈ[š[K[HˆJNÂ‚BB\İ™X[Kš[ÌŠ[š[K‘›YÜÊNÂ‚BBZYˆ
+[š[KÛÛÜˆ	‰ˆ[š[KÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÂ‚BBB\İ™X[K™›Ø]ÌŠ[š[KÛÛÜ–ÌJNÂ‚BBB\İ™X[K™›Ø]ÌŠ[š[KÛÛÜ–ÌWJNÂ‚BBB\İ™X[K™›Ø]ÌŠ[š[KÛÛÜ–Ì—JNÂ‚BB_H[ÙHÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BB_B‚BB\İ™X[Kš[ÌŠ[š[K‘Ù[ÜÙ]YOOH[È[š[K‘Ù[ÜÙ]Yˆ“Ó‘JNÂ‚BBZYˆ
+[š[K[HOOH[	‰ˆ\[Ùˆ[š[K[HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÑĞSÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[š[K[K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[š[KÛÛÜˆ	‰ˆJ[š[KÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JJHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÑĞPÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[š[KÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚B_B‚_B‚]˜\ˆSÑSÓ“ÑWÓSQWÓS‘ÕHÂ‚Y[˜İ[Ûˆ]S[™İ›ÙJ›ÙJHÂ‚B\™]\›ˆ
+ÈSÑSÓ“ÑWÓSQWÓS‘Õ
+È
+È
+È
+È
+›ÙK•˜[œÛ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠ›ÙK•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+›ÙK”›İ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠ›ÙK”›İ][Û‹[š[U™XİÜ•\K‘“ĞU
+Hˆ
+H
+È
+›ÙK”ØØ[[™ÈÈ
+È]S[™İ[š[U™XİÜŠ›ÙK”ØØ[[™Ë[š[U™XİÜ•\K‘“ĞUÊHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ›Û™J›Û™JHÂ‚B\™]\›ˆ]S[™İ›ÙJ›Û™JH
+È
+ÈÂ‚_B‚Y[˜İ[Ûˆ]S[™İ›Û™\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[›Û™\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[›Û™\Ë›X\
+]S[™İ›Û™JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]S›ÙJ›ÙKİ™X[JHÂ‚B\İ™X[Kš[ÌŠ]S[™İ›ÙJ›ÙJJNÂ‚B\İ™X[KœİŠ›ÙK“˜[YKSÑSÓ“ÑWÓSQWÓS‘Õ
+NÂ‚B\İ™X[Kš[ÌŠ›ÙK“Øš™XİYOOH[È›ÙK“Øš™XİYˆ“Ó‘JNÂ‚B\İ™X[Kš[ÌŠ›ÙK”\™[OOH[È›ÙK”\™[ˆ“Ó‘JNÂ‚B\İ™X[Kš[ÌŠ›ÙK‘›YÜÊNÂ‚BZYˆ
+›ÙK•˜[œÛ][ÛŠHÂ‚BB\İ™X[KšÙ^]ÛÜ™
+’ÑÕˆŠNÂ‚BB\İ™X[K˜[š[U™XİÜŠ›ÙK•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚B_B‚BZYˆ
+›ÙK”›İ][ÛŠHÂ‚BB\İ™X[KšÙ^]ÛÜ™
+’ÑÔ•ŠNÂ‚BB\İ™X[K˜[š[U™XİÜŠ›ÙK”›İ][Û‹[š[U™XİÜ•\K‘“ĞU
+NÂ‚B_B‚BZYˆ
+›ÙK”ØØ[[™ÊHÂ‚BB\İ™X[KšÙ^]ÛÜ™
+’ÑÔĞÈŠNÂ‚BB\İ™X[K˜[š[U™XİÜŠ›ÙK”ØØ[[™Ë[š[U™XİÜ•\K‘“ĞUÊNÂ‚B_B‚_B‚Y[˜İ[ÛˆÙ[™\˜]P›Û™\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[›Û™\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+“Ó‘HŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ›Û™\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ›Û™HÙˆ[Ù[›Û™\ÊHÂ‚BBYÙ[™\˜]S›ÙJ›Û™Kİ™X[JNÂ‚BB\İ™X[Kš[ÌŠ›Û™K‘Ù[ÜÙ]YOOH[È›Û™K‘Ù[ÜÙ]Yˆ“Ó‘JNÂ‚BB\İ™X[Kš[ÌŠ›Û™K‘Ù[ÜÙ][š[RYOOH[È›Û™K‘Ù[ÜÙ][š[RYˆ“Ó‘JNÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İYÚ
+YÚ
+HÂ‚B\™]\›ˆ
+È]S[™İ›ÙJYÚ
+H
+È
+È
+È
+ÈLˆ
+È
+ÈLˆ
+È
+È
+YÚ•š\ÚXš[]HÈ
+È]S[™İ[š[U™XİÜŠYÚ•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+YÚÛÛÜˆ	‰ˆJYÚÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÈ
+È]S[™İ[š[U™XİÜŠYÚÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+YÚ’[[œÚ]H	‰ˆ\[ÙˆYÚ’[[œÚ]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠYÚ’[[œÚ]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+YÚ][X][Û”İ\	‰ˆ\[ÙˆYÚ][X][Û”İ\OOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠYÚ][X][Û”İ\[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+YÚ][X][Û‘[™	‰ˆ\[ÙˆYÚ][X][Û‘[™OOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠYÚ][X][Û‘[™[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+YÚ[XÛÛÜˆ	‰ˆJYÚ[XÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÈ
+È]S[™İ[š[U™XİÜŠYÚ[XÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+YÚ[X’[[œÚ]H	‰ˆ\[ÙˆYÚ[X’[[œÚ]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠYÚ[X’[[œÚ]K[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İYÚÊ[Ù[
+HÂ‚BZYˆ
+[[Ù[“YÚË›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[“YÚË›X\
+]S[™İYÚ
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]SYÚÊ[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[“YÚË›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+“UHŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İYÚÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİYÚÙˆ[Ù[“YÚÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İYÚ
+YÚ
+JNÂ‚BBYÙ[™\˜]S›ÙJYÚİ™X[JNÂ‚BB\İ™X[Kš[ÌŠYÚ“YÚ\JNÂ‚BB\İ™X[K™›Ø]ÌŠ\[ÙˆYÚ][X][Û”İ\OOH›[X™\ˆˆÈYÚ][X][Û”İ\ˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[ÙˆYÚ][X][Û‘[™OOH›[X™\ˆˆÈYÚ][X][Û‘[™ˆ
+NÂ‚BBZYˆ
+YÚÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÂ‚BBB\İ™X[K™›Ø]ÌŠYÚÛÛÜ–ÌJNÂ‚BBB\İ™X[K™›Ø]ÌŠYÚÛÛÜ–ÌWJNÂ‚BBB\İ™X[K™›Ø]ÌŠYÚÛÛÜ–Ì—JNÂ‚BB_H[ÙHÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BB_B‚BB\İ™X[K™›Ø]ÌŠ\[ÙˆYÚ’[[œÚ]HOOH›[X™\ˆˆÈYÚ’[[œÚ]Hˆ
+NÂ‚BBZYˆ
+YÚ[XÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÂ‚BBB\İ™X[K™›Ø]ÌŠYÚ[XÛÛÜ–ÌJNÂ‚BBB\İ™X[K™›Ø]ÌŠYÚ[XÛÛÜ–ÌWJNÂ‚BBB\İ™X[K™›Ø]ÌŠYÚ[XÛÛÜ–Ì—JNÂ‚BB_H[ÙHÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BB_B‚BB\İ™X[K™›Ø]ÌŠ\[ÙˆYÚ[X’[[œÚ]HOOH›[X™\ˆˆÈYÚ[X’[[œÚ]Hˆ
+NÂ‚BBZYˆ
+YÚ’[[œÚ]H	‰ˆ\[ÙˆYÚ’[[œÚ]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓRHŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ’[[œÚ]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+YÚ•š\ÚXš[]JHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓUˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+YÚÛÛÜˆ	‰ˆJYÚÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JJHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓPÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚BBZYˆ
+YÚ[XÛÛÜˆ	‰ˆJYÚ[XÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JJHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ[XÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚BBZYˆ
+YÚ[X’[[œÚ]H	‰ˆ\[ÙˆYÚ[X’[[œÚ]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ó’HŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ[X’[[œÚ]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+YÚ][X][Û”İ\	‰ˆ\[ÙˆYÚ][X][Û”İ\OOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓTÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ][X][Û”İ\[š[U™XİÜ•\K’S•JNÂ‚BB_B‚BBZYˆ
+YÚ][X][Û‘[™	‰ˆ\[ÙˆYÚ][X][Û‘[™OOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÓQHŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠYÚ][X][Û‘[™[š[U™XİÜ•\K’S•JNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ[\œÊ[Ù[
+HÂ‚BZYˆ
+[Ù[’[\œË›[™İOOH
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[’[\œË›X\
+]S[™İ›ÙJJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]R[\œÊ[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[’[\œË›[™İOOH
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+’SŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ[\œÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[\ˆÙˆ[Ù[’[\œÊHÙ[™\˜]S›ÙJ[\‹İ™X[JNÂ‚_B‚]˜\ˆSÑSĞUPÒQS•ÔUÓS‘ÕHMÂ‚Y[˜İ[Ûˆ]S[™İ]XÚY[
+]XÚY[
+HÂ‚B\™]\›ˆ
+È]S[™İ›ÙJ]XÚY[
+H
+ÈSÑSĞUPÒQS•ÔUÓS‘Õ
+È
+È
+È
+]XÚY[•š\ÚXš[]HÈ
+È]S[™İ[š[U™XİÜŠ]XÚY[•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ]XÚY[Ê[Ù[
+HÂ‚BZYˆ
+[Ù[]XÚY[Ë›[™İOOH
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[]XÚY[Ë›X\
+]S[™İ]XÚY[
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]P]XÚY[Ê[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[]XÚY[Ë›[™İOOH
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+UÒŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ]XÚY[Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ]XÚY[Ùˆ[Ù[]XÚY[ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İ]XÚY[
+]XÚY[
+JNÂ‚BBYÙ[™\˜]S›ÙJ]XÚY[İ™X[JNÂ‚BB\İ™X[KœİŠ]XÚY[”]ˆ‹SÑSĞUPÒQS•ÔUÓS‘Õ
+NÂ‚BB\İ™X[Kš[ÌŠ
+NÂ‚BB\İ™X[Kš[ÌŠ]XÚY[]XÚY[Q
+NÂ‚BBZYˆ
+]XÚY[•š\ÚXš[]JHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ĞUˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ]XÚY[•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ]›İÚ[Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[”]›İÚ[Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+ÈLˆ
+ˆ[Ù[”]›İÚ[Ë›[™İÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T]›İÚ[Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[”]›İÚ[Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”U•ŠNÂ‚B\İ™X[Kš[ÌŠ[Ù[”]›İÚ[Ë›[™İ
+ˆ
+ˆÊNÂ‚BY›Üˆ
+ÛÛœİÚ[Ùˆ[Ù[”]›İÚ[ÊHİ™X[K™›Ø]Ì\œ˜^JÚ[
+NÂ‚_B‚]˜\ˆSÑSÔT•PÓWÑSRUT—ÔUÓS‘ÕHMÂ‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\Š[Z]\ŠHÂ‚B\™]\›ˆ
+È]S[™İ›ÙJ[Z]\ŠH
+È
+È
+È
+È
+ÈSÑSÔT•PÓWÑSRUT—ÔUÓS‘Õ
+È
+È
+È
+È
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹‘Ü˜]š]H	‰ˆ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹‘Ü˜]š]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹“Û™Ú]YH	‰ˆ\[Ùˆ[Z]\‹“Û™Ú]YHOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“Û™Ú]YK[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹“]]YH	‰ˆ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“]]YK[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹“Y™TÜ[ˆ	‰ˆ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“Y™TÜ[‹[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹’[š]™[ØÚ]H	‰ˆ\[Ùˆ[Z]\‹’[š]™[ØÚ]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹’[š]™[ØÚ]K[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\œÊ[Ù[
+HÂ‚BZYˆ
+[[Ù[”\XÛQ[Z]\œË›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[”\XÛQ[Z]\œË›X\
+]S[™İ\XÛQ[Z]\ŠJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\œÊ[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[”\XÛQ[Z]\œË›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”‘SHŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\œÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[Z]\ˆÙˆ[Ù[”\XÛQ[Z]\œÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\Š[Z]\ŠJNÂ‚BBYÙ[™\˜]S›ÙJ[Z]\‹İ™X[JNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ[Z]\‹‘[Z\ÜÚ[Û”˜]Hˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆˆÈ[Z]\‹‘Ü˜]š]Hˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“Û™Ú]YHOOH›[X™\ˆˆÈ[Z]\‹“Û™Ú]YHˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆˆÈ[Z]\‹“]]YHˆ
+NÂ‚BB\İ™X[KœİŠ[Z]\‹”]SÑSÔT•PÓWÑSRUT—ÔUÓS‘Õ
+NÂ‚BB\İ™X[Kš[ÌŠ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆˆÈ[Z]\‹“Y™TÜ[ˆˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹’[š]™[ØÚ]HOOH›[X™\ˆˆÈ[Z]\‹’[š]™[ØÚ]Hˆ
+NÂ‚BBZYˆ
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔUˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔQHŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹‘Ü˜]š]H	‰ˆ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔQÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹‘Ü˜]š]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“Û™Ú]YH	‰ˆ\[Ùˆ[Z]\‹“Û™Ú]YHOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“Û™Ú]YK[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“]]YH	‰ˆ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“]]YK[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“Y™TÜ[ˆ	‰ˆ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔSŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“Y™TÜ[‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹’[š]™[ØÚ]H	‰ˆ\[Ùˆ[Z]\‹’[š]™[ØÚ]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔTÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹’[š]™[ØÚ]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\ŒŠ[Z]\ŠHÂ‚B\™]\›ˆ
+È]S[™İ›ÙJ[Z]\ŠH
+È
+È
+È
+È
+È
+È
+È
+È
+È
+È
+È
+È
+È
+È
+ÈÍˆ
+ÈÈ
+ÈLˆ
+ÈLˆ
+ÈLˆ
+ÈLˆ
+ÈLˆ
+È
+È
+È
+È
+È
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹•ÚY	‰ˆ\[Ùˆ[Z]\‹•ÚYOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•ÚY[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹“[™İ	‰ˆ\[Ùˆ[Z]\‹“[™İOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“[™İ[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹”ÜYY	‰ˆ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹”ÜYY[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹“]]YH	‰ˆ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“]]YK[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹‘Ü˜]š]H	‰ˆ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹‘Ü˜]š]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹•˜\šX][Ûˆ	‰ˆ\[Ùˆ[Z]\‹•˜\šX][ÛˆOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•˜\šX][Û‹[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\œÌŠ[Ù[
+HÂ‚BZYˆ
+[[Ù[”\XÛQ[Z]\œÌ‹›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[”\XÛQ[Z]\œÌ‹›X\
+]S[™İ\XÛQ[Z]\ŒŠJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\œÌŠ[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[”\XÛQ[Z]\œÌ‹›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”‘LˆŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\œÌŠ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[Z]\ˆÙˆ[Ù[”\XÛQ[Z]\œÌŠHÂ‚BB\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\ŒŠ[Z]\ŠJNÂ‚BBYÙ[™\˜]S›ÙJ[Z]\‹İ™X[JNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆˆÈ[Z]\‹”ÜYYˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹•˜\šX][ÛˆOOH›[X™\ˆˆÈ[Z]\‹•˜\šX][Ûˆˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆˆÈ[Z]\‹“]]YHˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆˆÈ[Z]\‹‘Ü˜]š]Hˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ[Z]\‹“Y™TÜ[ŠNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ[Z]\‹‘[Z\ÜÚ[Û”˜]Hˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹•ÚYOOH›[X™\ˆˆÈ[Z]\‹•ÚYˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“[™İOOH›[X™\ˆˆÈ[Z]\‹“[™İˆ
+NÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹‘š[\“[ÙJNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹”›İÜÊNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹ÛÛ[[œÊNÂ‚BBZYˆ
+[Z]\‹‘œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XY	‰ˆ[Z]\‹‘œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[
+Hİ™X[Kš[ÌŠŠNÂ‚BBY[ÙHYˆ
+[Z]\‹‘œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË•Z[
+Hİ™X[Kš[ÌŠJNÂ‚BBY[ÙHYˆ
+[Z]\‹‘œ˜[YQ›YÜÈ	ˆ\XÛQ[Z]\Œ‘œ˜[Y\Ñ›YÜË’XY
+Hİ™X[Kš[ÌŠ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ[Z]\‹•Z[[™İ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ[Z]\‹•[YJNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJH›Üˆ
+]ˆHÈˆÎÈ
+ÊÚŠHİ™X[K™›Ø]ÌŠ[Z]\‹”ÙYÛY[ÛÛÜ–ÚWVÚ—JNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJHİ™X[KZ[
+[Z]\‹[VÚWJNÂ‚BBY›Üˆ
+]HHÈHÎÈ
+ÊÚJHİ™X[K™›Ø]ÌŠ[Z]\‹”\XÛTØØ[[™ÖÚWJNÂ‚BBY›Üˆ
+ÛÛœİ\ÙˆÂ‚BBBH“Y™TÜ[•U[š[H‹‚BBBH‘XØ^UU[š[H‹‚BBBH•Z[U[š[H‹‚BBBH•Z[XØ^UU[š[H‚‚BBWJH›Üˆ
+]HHÈHÎÈ
+ÊÚJHİ™X[Kš[ÌŠ[Z]\–Ü\VÚWJNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹•^\™RQOOH[È[Z]\‹•^\™RQˆ“Ó‘JNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹”Ü]Z\ÈHˆ
+NÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹”š[Üš]T[™JNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹”™\XÙXX›RY
+NÂ‚BBZYˆ
+[Z]\‹”ÜYY	‰ˆ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô”ÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹”ÜYY[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“]]YH	‰ˆ\[Ùˆ[Z]\‹“]]YHOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô“ŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“]]YK[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô‘HŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô•ˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“[™İ	‰ˆ\[Ùˆ[Z]\‹“[™İOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô“ˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“[™İ[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹•ÚY	‰ˆ\[Ùˆ[Z]\‹•ÚYOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô•ÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•ÚY[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹‘Ü˜]š]H	‰ˆ\[Ùˆ[Z]\‹‘Ü˜]š]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô‘ÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹‘Ü˜]š]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹•˜\šX][Ûˆ	‰ˆ\[Ùˆ[Z]\‹•˜\šX][ÛˆOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô”ˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•˜\šX][Û‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İšX˜›Û‘[Z]\Š[Z]\ŠHÂ‚B\™]\›ˆ
+È]S[™İ›ÙJ[Z]\ŠH
+È
+È
+È
+ÈLˆ
+È
+È
+È
+È
+È
+È
+È
+È
+[Z]\‹•š\ÚXš[]HÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+\[Ùˆ[Z]\‹’ZYÚX›İ™HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹’ZYÚX›İ™K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+\[Ùˆ[Z]\‹’ZYÚ™[İÈOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹’ZYÚ™[İË[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+\[Ùˆ[Z]\‹[HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹[K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+\[Ùˆ[Z]\‹•^\™TÛİOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•^\™TÛİ[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İšX˜›Û‘[Z]\œÊ[Ù[
+HÂ‚BZYˆ
+[[Ù[”šX˜›Û‘[Z]\œË›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[”šX˜›Û‘[Z]\œË›X\
+]S[™İšX˜›Û‘[Z]\ŠJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]TšX˜›Û‘[Z]\œÊ[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[”šX˜›Û‘[Z]\œË›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”’PˆŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İšX˜›Û‘[Z]\œÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[Z]\ˆÙˆ[Ù[”šX˜›Û‘[Z]\œÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İšX˜›Û‘[Z]\Š[Z]\ŠJNÂ‚BBYÙ[™\˜]S›ÙJ[Z]\‹İ™X[JNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹’ZYÚX›İ™HOOH›[X™\ˆˆÈ[Z]\‹’ZYÚX›İ™Hˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹’ZYÚ™[İÈOOH›[X™\ˆˆÈ[Z]\‹’ZYÚ™[İÈˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹[HOOH›[X™\ˆˆÈ[Z]\‹[Hˆ
+NÂ‚BBZYˆ
+[Z]\‹ÛÛÜŠHİ™X[K™›Ø]Ì\œ˜^J[Z]\‹ÛÛÜŠNÂ‚BBY[ÙHÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BB_B‚BB\İ™X[K™›Ø]ÌŠ[Z]\‹“Y™TÜ[ŠNÂ‚BB\İ™X[Kš[ÌŠ\[Ùˆ[Z]\‹•^\™TÛİOOH›[X™\ˆˆÈ[Z]\‹•^\™TÛİˆ
+NÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹‘[Z\ÜÚ[Û”˜]JNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹”›İÜÊNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹ÛÛ[[œÊNÂ‚BB\İ™X[Kš[ÌŠ[Z]\‹“X]\šX[Q
+NÂ‚BB\İ™X[K™›Ø]ÌŠ[Z]\‹‘Ü˜]š]JNÂ‚BBZYˆ
+[Z]\‹•š\ÚXš[]JHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô•”ÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+\[Ùˆ[Z]\‹’ZYÚX›İ™HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô’HŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹’ZYÚX›İ™K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+\[Ùˆ[Z]\‹’ZYÚ™[İÈOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô’ˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹’ZYÚ™[İË[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+\[Ùˆ[Z]\‹[HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔSŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹[K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+\[Ùˆ[Z]\‹•^\™TÛİOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’Ô•ŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•^\™TÛİ[š[U™XİÜ•\K’S•JNÂ‚BB_B‚B_B‚_B‚]˜\ˆSÑSĞĞSQTWÓSQWÓS‘ÕHÂ‚Y[˜İ[Ûˆ]S[™İØ[Y\˜JØ[Y\˜JHÂ‚B\™]\›ˆ
+ÈSÑSĞĞSQTWÓSQWÓS‘Õ
+ÈLˆ
+È
+È
+È
+ÈLˆ
+È
+Ø[Y\˜K•˜[œÛ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠØ[Y\˜K•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+Ø[Y\˜K•\™Ù]˜[œÛ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠØ[Y\˜K•\™Ù]˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+Ø[Y\˜K”›İ][ÛˆÈ
+È]S[™İ[š[U™XİÜŠØ[Y\˜K”›İ][Û‹[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İØ[Y\˜\Ê[Ù[
+HÂ‚BZYˆ
+[[Ù[Ø[Y\˜\Ë›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[Ø[Y\˜\Ë›X\
+]S[™İØ[Y\˜JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PØ[Y\˜\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[[Ù[Ø[Y\˜\Ë›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+ĞSTÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İØ[Y\˜\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİØ[Y\˜HÙˆ[Ù[Ø[Y\˜\ÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İØ[Y\˜JØ[Y\˜JJNÂ‚BB\İ™X[KœİŠØ[Y\˜K“˜[YKSÑSĞĞSQTWÓSQWÓS‘Õ
+NÂ‚BB\İ™X[K™›Ø]Ì\œ˜^JØ[Y\˜K”ÜÚ][ÛŠNÂ‚BB\İ™X[K™›Ø]ÌŠØ[Y\˜K‘šY[Ù•šY]ÊNÂ‚BB\İ™X[K™›Ø]ÌŠØ[Y\˜K‘˜\Û\
+NÂ‚BB\İ™X[K™›Ø]ÌŠØ[Y\˜K“™X\Û\
+NÂ‚BB\İ™X[K™›Ø]Ì\œ˜^JØ[Y\˜K•\™Ù]ÜÚ][ÛŠNÂ‚BBZYˆ
+Ø[Y\˜K•˜[œÛ][ÛŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ĞÕˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠØ[Y\˜K•˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚BBZYˆ
+Ø[Y\˜K”›İ][ÛŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ĞÔ“ŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠØ[Y\˜K”›İ][Û‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+Ø[Y\˜K•\™Ù]˜[œÛ][ÛŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÕˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠØ[Y\˜K•\™Ù]˜[œÛ][Û‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ]™[Øš™Xİ
+]™[Øš™Xİ
+HÂ‚B\™]\›ˆ]S[™İ›ÙJ]™[Øš™Xİ
+H
+È
+È
+È
+È
+ˆ]™[Øš™Xİ‘]™[˜XÚË›[™İÂ‚_B‚Y[˜İ[Ûˆ]S[™İ]™[Øš™XİÊ[Ù[
+HÂ‚BZYˆ
+[Ù[‘]™[Øš™XİË›[™İOOH
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[‘]™[Øš™XİË›X\
+]S[™İ]™[Øš™Xİ
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q]™[Øš™XİÊ[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[‘]™[Øš™XİË›[™İOOH
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+‘U•ÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ]™[Øš™XİÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ]™[Øš™XİÙˆ[Ù[‘]™[Øš™XİÊHÂ‚BBYÙ[™\˜]S›ÙJ]™[Øš™Xİİ™X[JNÂ‚BB\İ™X[KšÙ^]ÛÜ™
+’ÑU•ŠNÂ‚BB\İ™X[Kš[ÌŠ]™[Øš™Xİ‘]™[˜XÚË›[™İ
+NÂ‚BB\İ™X[Kš[ÌŠ“Ó‘JNÂ‚BB\İ™X[KZ[Ì\œ˜^J]™[Øš™Xİ‘]™[˜XÚÊNÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İÛÛ\Ú[Û”Ú\JÛÛ\Ú[Û”Ú\JHÂ‚B\™]\›ˆ]S[™İ›ÙJÛÛ\Ú[Û”Ú\JH
+È
+È
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K›ŞÈˆˆÊH
+ˆ
+È
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K”Ü\™HÈˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İÛÛ\Ú[Û”Ú\\Ê[Ù[
+HÂ‚BZYˆ
+[Ù[ÛÛ\Ú[Û”Ú\\Ë›[™İOOH
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[ÛÛ\Ú[Û”Ú\\Ë›X\
+]S[™İÛÛ\Ú[Û”Ú\JJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]PÛÛ\Ú[Û”Ú\\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[ÛÛ\Ú[Û”Ú\\Ë›[™İOOH
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+ÓQŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İÛÛ\Ú[Û”Ú\\Ê[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİÛÛ\Ú[Û”Ú\HÙˆ[Ù[ÛÛ\Ú[Û”Ú\\ÊHÂ‚BBYÙ[™\˜]S›ÙJÛÛ\Ú[Û”Ú\Kİ™X[JNÂ‚BB\İ™X[Kš[ÌŠÛÛ\Ú[Û”Ú\K”Ú\JNÂ‚BB\İ™X[K™›Ø]Ì\œ˜^JÛÛ\Ú[Û”Ú\K•™\XÙ\ÊNÂ‚BBZYˆ
+ÛÛ\Ú[Û”Ú\K”Ú\HOOHÛÛ\Ú[Û”Ú\U\K”Ü\™JHİ™X[K™›Ø]ÌŠÛÛ\Ú[Û”Ú\K›İ[™Ô˜Y]\ÊNÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İ˜XÙQ–
+[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[‘˜XÙQ–
+H™]\›ˆÂ‚B\™]\›ˆ
+ÈÍ
+ˆ[Ù[‘˜XÙQ–›[™İÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Q˜XÙQ–
+[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[‘˜XÙQ–
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+‘Q–ŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ˜XÙQ–
+[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ˜XÙQÙˆ[Ù[‘˜XÙQ–
+HÂ‚BB\İ™X[KœİŠ˜XÙQ“˜[YK
+NÂ‚BB\İ™X[KœİŠ˜XÙQ”]Œ
+NÂ‚B_B‚_B‚Y[˜İ[Ûˆ]S[™İš[™ÜÙSØš™Xİ
+š[™ÜÙJHÂ‚B\™]\›ˆ
+ˆš[™ÜÙK“X]šXÙ\Ë›[™İÂ‚_B‚Y[˜İ[Ûˆ]S[™İš[™ÜÙ\Ê[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[š[™ÜÙ\ÊH™]\›ˆÂ‚B\™]\›ˆLˆ
+Èİ[J[Ù[š[™ÜÙ\Ë›X\
+]S[™İš[™ÜÙSØš™Xİ
+JNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]Pš[™ÜÙ\Ê[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[š[™ÜÙ\ÏË›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+”ÔÈŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İš[™ÜÙ\Ê[Ù[
+HH
+NÂ‚BXÛÛœİİ[Ûİ[H[Ù[š[™ÜÙ\Ëœ™YXÙJ
+XØËš[™ÜÙJHOˆÂ‚BB\™]\›ˆXØÈ
+Èš[™ÜÙK“X]šXÙ\Ë›[™İÂ‚B_K
+NÂ‚B\İ™X[Kš[ÌŠİ[Ûİ[
+NÂ‚BY›Üˆ
+ÛÛœİš[™ÜÙHÙˆ[Ù[š[™ÜÙ\ÊH›Üˆ
+ÛÛœİX]š^Ùˆš[™ÜÙK“X]šXÙ\ÊHİ™X[K™›Ø]Ì\œ˜^JX]š^
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\”ÜÛÜ›Š[Z]\ŠHÂ‚B\™]\›ˆ
+È]S[™İ›ÙJ[Z]\ŠH
+È
+È
+È
+ÈLˆ
+È
+È
+ÈŒ
+ÈŒ
+È
+[Z]\‹[H	‰ˆ\[Ùˆ[Z]\‹[HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹[K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹ÛÛÜˆ	‰ˆJ[Z]\‹ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹ÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊHˆ
+H
+È
+[Z]\‹“Y™TÜ[ˆ	‰ˆ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹“Y™TÜ[‹[š[U™XİÜ•\K‘“ĞUJHˆ
+H
+È
+[Z]\‹”ÜYY	‰ˆ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆˆÈ
+È]S[™İ[š[U™XİÜŠ[Z]\‹”ÜYY[š[U™XİÜ•\K‘“ĞUJHˆ
+NÂ‚_B‚Y[˜İ[Ûˆ]S[™İ\XÛQ[Z]\”ÜÛÜ›œÊ[Ù[
+HÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[”\XÛQ[Z]\”ÜÛÜ›œÏË›[™İ
+H™]\›ˆÂ‚B\™]\›ˆ
+Èİ[J[Ù[”\XÛQ[Z]\”ÜÛÜ›œË›X\
+]S[™İ\XÛQ[Z]\”ÜÛÜ›ŠJNÂ‚_B‚Y[˜İ[ÛˆÙ[™\˜]T\XÛQ[Z]\”ÜÛÜ›œÊ[Ù[İ™X[JHÂ‚BZYˆ
+[Ù[•™\œÚ[ÛˆL[[Ù[”\XÛQ[Z]\”ÜÛÜ›œÏË›[™İ
+H™]\›Â‚B\İ™X[KšÙ^]ÛÜ™
+ÓÔ“ˆŠNÂ‚B\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\”ÜÛÜ›œÊ[Ù[
+HH
+NÂ‚BY›Üˆ
+ÛÛœİ[Z]\ˆÙˆ[Ù[”\XÛQ[Z]\”ÜÛÜ›œÊHÂ‚BB\İ™X[Kš[ÌŠ]S[™İ\XÛQ[Z]\”ÜÛÜ›Š[Z]\ŠJNÂ‚BBYÙ[™\˜]S›ÙJ[Z]\‹İ™X[JNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆˆÈ[Z]\‹“Y™TÜ[ˆˆ
+NÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆˆÈ[Z]\‹‘[Z\ÜÚ[Û”˜]HˆJNÂ‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆˆÈ[Z]\‹”ÜYYˆ
+NÂ‚BBZYˆ
+[Z]\‹ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JHÂ‚BBB\İ™X[K™›Ø]ÌŠ[Z]\‹ÛÛÜ–ÌJNÂ‚BBB\İ™X[K™›Ø]ÌŠ[Z]\‹ÛÛÜ–ÌWJNÂ‚BBB\İ™X[K™›Ø]ÌŠ[Z]\‹ÛÛÜ–Ì—JNÂ‚BB_H[ÙHÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BBB\İ™X[K™›Ø]ÌŠJNÂ‚BB_B‚BB\İ™X[K™›Ø]ÌŠ\[Ùˆ[Z]\‹[HOOH›[X™\ˆˆÈ[Z]\‹[HˆJNÂ‚BB\İ™X[Kš[ÌŠ\[Ùˆ[Z]\‹”™\XÙXX›RYOOH›[X™\ˆˆÈ[Z]\‹”™\XÙXX›RYˆ
+NÂ‚BB\İ™X[KœİŠ[Z]\‹”]Œ
+NÂ‚BB\İ™X[KœİŠ[Z]\‹[š[Uš\ÚXš[]QİZYKŒ
+NÂ‚BBZYˆ
+[Z]\‹[H	‰ˆ\[Ùˆ[Z]\‹[HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔHŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹[K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹ÛÛÜˆ	‰ˆJ[Z]\‹ÛÛÜˆ[œİ[˜Ù[Ùˆ›Ø]Ì\œ˜^JJHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹ÛÛÜ‹[š[U™XİÜ•\K‘“ĞUÊNÂ‚BB_B‚BBZYˆ
+[Z]\‹‘[Z\ÜÚ[Û”˜]H	‰ˆ\[Ùˆ[Z]\‹‘[Z\ÜÚ[Û”˜]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔHŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹‘[Z\ÜÚ[Û”˜]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹“Y™TÜ[ˆ	‰ˆ\[Ùˆ[Z]\‹“Y™TÜ[ˆOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹“Y™TÜ[‹[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹”ÜYY	‰ˆ\[Ùˆ[Z]\‹”ÜYYOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔÈŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹”ÜYY[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚BBZYˆ
+[Z]\‹•š\ÚXš[]H	‰ˆ\[Ùˆ[Z]\‹•š\ÚXš[]HOOH›[X™\ˆŠHÂ‚BBB\İ™X[KšÙ^]ÛÜ™
+’ÔˆŠNÂ‚BBB\İ™X[K˜[š[U™XİÜŠ[Z]\‹•š\ÚXš[]K[š[U™XİÜ•\K‘“ĞUJNÂ‚BB_B‚B_B‚_B‚]˜\ˆ]S[™İHÂ‚BX]S[™İ™\œÚ[Û‹‚BX]S[™İ[Ù[[™›Ë‚BX]S[™İÙ\]Y[˜Ù\Ë‚BX]S[™İÛØ˜[Ù\]Y[˜Ù\Ë‚BX]S[™İX]\šX[Ë‚BX]S[™İ^\™\Ë‚BX]S[™İ^\™P[š[\Ë‚BX]S[™İÙ[ÜÙ]Ë‚BX]S[™İÙ[ÜÙ][š[\Ë‚BX]S[™İ›Û™\Ë‚BX]S[™İYÚË‚BX]S[™İ[\œË‚BX]S[™İ]XÚY[Ë‚BX]S[™İ]›İÚ[Ë‚BX]S[™İ\XÛQ[Z]\œË‚BX]S[™İ\XÛQ[Z]\œÌ‹‚BX]S[™İ\XÛQ[Z]\”ÜÛÜ›œË‚BX]S[™İšX˜›Û‘[Z]\œË‚BX]S[™İØ[Y\˜\Ë‚BX]S[™İ]™[Øš™XİË‚BX]S[™İÛÛ\Ú[Û”Ú\\Ë‚BX]S[™İ˜XÙQ–‚BX]S[™İš[™ÜÙ\Â‚WNÂ‚]˜\ˆÙ[™\˜]ÜœÈHÂ‚BYÙ[™\˜]U™\œÚ[Û‹‚BYÙ[™\˜]S[Ù[[™›Ë‚BYÙ[™\˜]TÙ\]Y[˜Ù\Ë‚BYÙ[™\˜]QÛØ˜[Ù\]Y[˜Ù\Ë‚BYÙ[™\˜]SX]\šX[Ë‚BYÙ[™\˜]U^\™\Ë‚BYÙ[™\˜]U^\™P[š[\Ë‚BYÙ[™\˜]QÙ[ÜÙ]Ë‚BYÙ[™\˜]QÙ[ÜÙ][š[\Ë‚BYÙ[™\˜]P›Û™\Ë‚BYÙ[™\˜]SYÚË‚BYÙ[™\˜]R[\œË‚BYÙ[™\˜]P]XÚY[Ë‚BYÙ[™\˜]T]›İÚ[Ë‚BYÙ[™\˜]T\XÛQ[Z]\œË‚BYÙ[™\˜]T\XÛQ[Z]\œÌ‹‚BYÙ[™\˜]T\XÛQ[Z]\”ÜÛÜ›œË‚BYÙ[™\˜]TšX˜›Û‘[Z]\œË‚BYÙ[™\˜]PØ[Y\˜\Ë‚BYÙ[™\˜]Q]™[Øš™XİË‚BYÙ[™\˜]PÛÛ\Ú[Û”Ú\\Ë‚BYÙ[™\˜]Q˜XÙQ–‚BYÙ[™\˜]Pš[™ÜÙ\Â‚WNÂ‚Y[˜İ[ÛˆÙ[™\˜]IJ[Ù[
+HÂ‚B[]İ[[™İHÂ‚BY›Üˆ
+ÛÛœİ[‘[˜ÈÙˆ]S[™İ
+Hİ[[™İ
+ÏH[‘[˜Ê[Ù[
+NÂ‚BXÛÛœİ™\ÈH™]È\œ˜^PY™™\Šİ[[™İ
+NÂ‚BXÛÛœİİ™X[HH™]Èİ™X[J™\ÊNÂ‚B\İ™X[KšÙ^]ÛÜ™
+“QŠNÂ‚BY›Üˆ
+ÛÛœİÙ[™\˜]ÜˆÙˆÙ[™\˜]ÜœÊHÙ[™\˜]ÜŠ[Ù[İ™X[JNÂ‚B\™]\›ˆ™\ÎÂ‚_B‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ›Ø›[XYÙKÂ‚]˜\ˆ›[XYÙWÙ^ÜÈHÊˆ×ÔT‘W×È
+‹È×Ù^Ü[
+Â‚BP“ÛÛ[ˆ
+
+HOˆ“ÛÛ[‚BP“\Nˆ
+
+HOˆ“\B‚_JNÂ‚]˜\ˆ“\HHÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ“\JHÂ‚BP“\VĞ“\VÈ“—HHHH“Â‚BP“\VĞ“\VÈ“H—HHWHH“HÂ‚BP“\VĞ“\VÈ“ˆ—HH—HH“ˆÂ‚B\™]\›ˆ“\NÂ‚_JßJNÂ‚]˜\ˆ“ÛÛ[HÊˆ×ÔT‘W×È
+‹È[˜İ[ÛŠ“ÛÛ[
+HÂ‚BP“ÛÛ[Ğ“ÛÛ[È’”QÈ—HHHH’”QÈÂ‚BP“ÛÛ[Ğ“ÛÛ[È‘\™Xİ—HHWHH‘\™XİÂ‚B\™]\›ˆ“ÛÛ[Â‚_JßJNÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ\™Ü\KÙXÛÙ\‹šœÂ‚]˜\ˆœYÒ[XYÙHH
+[˜İ[ÛˆœYÒ[XYÙJ
+HÂ‚BH\ÙHİšXİÂ‚B]˜\ˆİšYÖ˜YÈH™]È[Ì\œ˜^JÂ‚BBL‚BBLK‚BBN‚BBLM‹‚BBNK‚BBL‹‚BBLË‚BBLL‚BBLMË‚BBL‚BBLÌ‹‚BBLK‚BBLN‚BBLLK‚BBM‚BBMK‚BBLL‹‚BBLNK‚BBL‹‚BBLÌË‚BBM‚BBM‚BBMK‚BBLÍ‚BBLË‚BBLŒ‚BBLLË‚BBM‹‚BBMË‚BBLM‚BBLŒK‚BBL‚BBLÍK‚BBM‹‚BBMK‚BBMM‹‚BBMMË‚BBML‚BBMË‚BBLÍ‹‚BBLK‚BBLŒ‹‚BBLMK‚BBLŒË‚BBLÌ‚BBLÍË‚BBM‚BBMLK‚BBMN‚BBMNK‚BBML‹‚BBMK‚BBLÎ‚BBLÌK‚BBLÎK‚BBM‹‚BBMLË‚BBMŒ‚BBMŒK‚BBMM‚BBMË‚BBMMK‚BBMŒ‹‚BBMŒÂ‚BWJNÂ‚B]˜\ˆİÛÜÌHHMÎÂ‚B]˜\ˆİÚ[ŒHHÎNNÂ‚B]˜\ˆİÛÜÌÈHÍÂ‚B]˜\ˆİÚ[ŒÈHŒÍÂ‚B]˜\ˆİÛÜÍˆHMMÎÂ‚B]˜\ˆİÚ[ˆHÍÎÂ‚B]˜\ˆİÜ\ˆHMÎLÎÂ‚B]˜\ˆİÜ\YˆHMÂ‚BY[˜İ[ÛˆÛÛœİXİÜŠ
+HßB‚BY[˜İ[ÛˆZ[Y™›X[•X›JÛÙS[™İË˜[Y\ÊHÂ‚BB]˜\ˆÈHÛÙHH×KK‹[™İHMÂ‚BB]Ú[H
+[™İˆ	‰ˆXÛÙS[™İÖÛ[™İHWJH[™İKNÂ‚BBXÛÙKœ\Ú
+Â‚BBBXÚ[™[ˆ×K‚BBBZ[™^ˆ‚BB_JNÂ‚BB]˜\ˆHÛÙVÌKNÂ¸÷½<¶‰ËkºwµçJN×ŸW—™›Ø]Ù[ÛY]TØÚXÚÑÑÖ
+›Ø]‘İ‹›Ø]›İYÚ™\ÜÊH×ˆ›Ø]ˆH›İYÚ™\ÜÎ×ˆ›Ø]ÈHˆ
+ˆˆÈ‹×—ˆ›Ø][HH‘İ×ˆ›Ø][›ÛHH‘İˆ
+ˆ
+KˆHÊH
+ÈÎ×—ˆ™]\›ˆ[HÈ[›ÛN×ŸW—™›Ø]Ù[ÛY]TÛZ]
+™XÌÈ›Ü›X[™XÌÈšY]Ñ\‹™XÌÈYÚ\‹›Ø]›İYÚ™\ÜÊH×ˆ›Ø]‘İˆHX^
+İ
+›Ü›X[šY]Ñ\ŠKŒ
+N×ˆ›Ø]‘İHX^
+İ
+›Ü›X[YÚ\ŠKŒ
+N×ˆ›Ø]ÙŞˆHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ‹›İYÚ™\ÜÊN×ˆ›Ø]ÙŞHHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ›İYÚ™\ÜÊN×—ˆ™]\›ˆÙŞH
+ˆÙŞ×ŸW—™XÌˆ[YÜ˜]P”‘Š›Ø]™İ‹›Ø]›İYÚ™\ÜÊH×ˆ™XÌÈ×ˆ‹HÜ\
+KŒH™İŠ“™İŠN×ˆ‹HHŒ×ˆ‹ˆH™İ×—ˆ›Ø]HHŒ×ˆ›Ø]ˆHŒ×—ˆ™XÌÈˆH™XÌÊŒŒKŒ
+N×—ˆÛÛœİZ[ĞSTWĞÓÕS•HLN×ˆ›ÜŠZ[HHNÈHĞSTWĞÓÕS•È
+ÊÚJWˆ×ˆ™XÌˆHH[[Y\œÛ^JKĞSTWĞÓÕS•
+N×ˆ™XÌÈH[\Ü[˜ÙTØ[\QÑÖ
+K‹›İYÚ™\ÜÊN×ˆ™XÌÈH›Ü›X[^™J‹Œ
+ˆİ
+‹
+H
+ˆHŠN×—ˆ›Ø]™İHX^
+‹Œ
+N×ˆ›Ø]™İHX^
+‹Œ
+N×ˆ›Ø]™İHX^
+İ
+‹
+KŒ
+N×—ˆYŠ™İˆŒ
+Wˆ×ˆ›Ø]ÈHÙ[ÛY]TÛZ]
+‹‹›İYÚ™\ÜÊN×ˆ›Ø]×Õš\ÈH
+È
+ˆ™İ
+HÈ
+™İ
+ˆ™İŠN×ˆ›Ø]˜ÈHİÊKŒH™İKŒ
+N×—ˆH
+ÏH
+KŒH˜ÊH
+ˆ×Õš\Î×ˆˆ
+ÏH˜È
+ˆ×Õš\Î×ˆWˆWˆHÏH›Ø]
+ĞSTWĞÓÕS•
+N×ˆˆÏH›Ø]
+ĞSTWĞÓÕS•
+N×ˆ™]\›ˆ™XÌŠKŠN×ŸW—›ÚYXZ[Š
+H×ˆœ˜YĞÛÛÜˆH™XÍ
+[YÜ˜]P”‘Š
+“ØØ[ÜË
+ÈKŒ
+H
+ˆK
+“ØØ[ÜËH
+ÈKŒ
+H
+ˆJK‹KŠN×ŸHÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÜÙÙÜÛÜ˜]Â‚]˜\ˆÙÙY˜][HœİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ˆ›Ù\ÓX]šXÙ\Îˆ\œ˜^OX]‹	ÓPVÓ“ÑTßO‹ŸW—œİXİ”Õ[šY›Ü›\È×ˆ™\XÙXX›PÛÛÜˆ™XÌÙ‹ˆ™\XÙXX›U\NˆLÌ‹ˆ\ØØ\™[S]™[ˆŒÌ‹ˆÚ\™Yœ˜[YNˆLÌ‹ˆ™\^[š[NˆX]ŞÙ‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›U^\™Nˆ^\™WÌ™ŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ˆØØ][ÛŠJH›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠŠH^\™PÛÛÜ™ˆ™XÌ™‹ˆØØ][ÛŠÊHÜ›İ\ˆ™XÍLÌ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+H›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠJH^\™PÛÛÜ™ˆ™XÌ™‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆÜÚ][Ûˆ™XÍˆH™XÍŠ[‹™\^ÜÚ][Û‹KŒ
+N×ˆ˜\ˆÛİ[ˆLÌˆHN×ˆ˜\ˆİ[Nˆ™XÍˆHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹™Ü›İ\ÌWH
+ˆÜÚ][Û×—ˆYˆ
+[‹™Ü›İ\ÌWH	ÓPVÓ“ÑTßJH×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹™Ü›İ\ÌWWH
+ˆÜÚ][Û×ˆÛİ[
+ÏHN×ˆWˆYˆ
+[‹™Ü›İ\Ì—H	ÓPVÓ“ÑTßJH×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹™Ü›İ\Ì—WH
+ˆÜÚ][Û×ˆÛİ[
+ÏHN×ˆWˆYˆ
+[‹™Ü›İ\Ì×H	ÓPVÓ“ÑTßJH×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹™Ü›İ\Ì×WH
+ˆÜÚ][Û×ˆÛİ[
+ÏHN×ˆWˆİ[HÏHŒÌŠÛİ[
+N×ˆİ[KÈHK×ˆÜÚ][ÛˆHİ[N×—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆÜÚ][Û×ˆİ]^\™PÛÛÜ™H[‹^\™PÛÛÜ™×ˆİ]››Ü›X[H[‹››Ü›X[×ˆ™]\›ˆİ]×ŸW—™›ˆ\İ
+ˆ™XÌ™ŠHOˆŒÌˆ×ˆ˜\ˆˆŒÌˆH×ˆ˜\ˆˆŒÌˆHXœÊ‹
+N×ˆ]NˆŒÌˆHXœÊ‹JN×ˆHZ[ŠJN×ˆHX^
+JN×ˆHÈ×ˆYˆ
+‹OHŒ	‰ˆ‹HOHŒ
+H×ˆ™]\›ˆŒ×ˆWˆ™]\›ˆ
+ˆÜ\
+KŒ
+È
+ˆ
+N×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆYˆ
+œÕ[šY›Ü›\ËÚ\™Yœ˜[YHˆ
+H×ˆ™]\›ˆ™XÍŠJN×ˆW—ˆ]^ÛÛÜ™ˆ™XÌ™ˆH
+œÕ[šY›Ü›\Ë™\^[š[H
+ˆ™XÌÙŠ[‹^\™PÛÛÜ™[‹^\™PÛÛÜ™KKŠJKN×ˆ˜\ˆÛÛÜˆ™XÍˆH™XÍŠŒ
+N×—ˆYˆ
+œÕ[šY›Ü›\Ëœ™\XÙXX›U\HOH
+H×ˆÛÛÜˆH^\™TØ[\JœÕ[šY›Ü›U^\™KœÕ[šY›Ü›TØ[\\‹^ÛÛÜ™
+N×ˆH[ÙHYˆ
+œÕ[šY›Ü›\Ëœ™\XÙXX›U\HOHJH×ˆÛÛÜˆH™XÍŠœÕ[šY›Ü›\Ëœ™\XÙXX›PÛÛÜ‹KŒ
+N×ˆH[ÙHYˆ
+œÕ[šY›Ü›\Ëœ™\XÙXX›U\HOHŠH×ˆ]\İˆŒÌˆH\İ
+^ÛÛÜ™H™XÌŠKJJH
+ˆ‹×ˆ][˜Ø]Q\İˆŒÌˆHÛ[\
+KˆH\İ
+ˆK‹KŠN×ˆ][NˆŒÌˆHÚ[Š[˜Ø]Q\İ
+N×ˆÛÛÜˆH™XÍŠœÕ[šY›Ü›\Ëœ™\XÙXX›PÛÛÜˆ
+ˆ[KKŒ
+N×ˆW—ˆËÈ[™[XYH[K]\İˆYˆ
+ÛÛÜ‹˜HœÕ[šY›Ü›\Ë™\ØØ\™[S]™[
+H×ˆ\ØØ\™×ˆW—ˆ™]\›ˆÛÛÜ×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÚÙÜÛÜ˜]Â‚]˜\ˆÙY˜][HœİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ˆ›Ù\ÓX]šXÙ\Îˆ\œ˜^OX]‹	ÓPVÓ“ÑTßO‹ŸW—œİXİ”Õ[šY›Ü›\È×ˆ™\XÙXX›PÛÛÜˆ™XÌÙ‹ˆËÈ™\XÙXX›U\NˆLÌ‹ˆ\ØØ\™[S]™[ˆŒÌ‹ˆ™\^[š[NˆX]ŞÙ‹ˆYÚÜÎˆ™XÌÙ‹ˆ\Ñ[ˆLÌ‹ˆYÚÛÛÜˆ™XÌÙ‹ˆÚ\™Yœ˜[YNˆLÌ‹ˆØ[Y\˜TÜÎˆ™XÌÙ‹ˆÚYİÔ\˜[\Îˆ™XÌÙ‹ˆÚYİÓX\YÚX]š^ˆX]‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›QY™\ÙTØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›QY™\ÙU^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊÊH˜\ˆœÕ[šY›Ü›S›Ü›X[Ø[\\ˆØ[\\×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›S›Ü›X[^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›SÜ›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›SÜ›U^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊÊH˜\ˆœÕ[šY›Ü›TÚYİÔØ[\\ˆØ[\\—ØÛÛ\\š\ÛÛ×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›TÚYİÕ^\™Nˆ^\™WÙ\Ì™×Ü›İ\
+JHš[™[™ÊJH˜\ˆ\œ˜YY[˜ÙSX\Ø[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊL
+H˜\ˆ\œ˜YY[˜ÙSX\^\™Nˆ^\™WØİX™OŒÌ×Ü›İ\
+JHš[™[™ÊLJH˜\ˆ™Yš[\™Y[”Ø[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊLŠH˜\ˆ™Yš[\™Y[•^\™Nˆ^\™WØİX™OŒÌ×Ü›İ\
+JHš[™[™ÊLÊH˜\ˆœ™“]Ø[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊM
+H˜\ˆœ™“]^\™Nˆ^\™WÌ™ŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ˆØØ][ÛŠJH›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠŠH^\™PÛÛÜ™ˆ™XÌ™‹ˆØØ][ÛŠÊH[™Ù[ˆ™XÍ‹ˆØØ][ÛŠ
+HÚÚ[ˆ™XÍLÌ‹ˆØØ][ÛŠJH›Û™UÙZYÚˆ™XÍ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+H›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠJH^\™PÛÛÜ™ˆ™XÌ™‹ˆØØ][ÛŠŠH[™Ù[ˆ™XÌÙ‹ˆØØ][ÛŠÊHš[›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠ
+Hœ˜YÔÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆÜÚ][Ûˆ™XÍˆH™XÍŠ[‹™\^ÜÚ][Û‹KŒ
+N×ˆ˜\ˆİ[NˆX]×—ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–ÌWH
+ˆ[‹˜›Û™UÙZYÚÌN×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–ÌWWH
+ˆ[‹˜›Û™UÙZYÚÌWN×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–Ì—WH
+ˆ[‹˜›Û™UÙZYÚÌ—N×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–Ì×WH
+ˆ[‹˜›Û™UÙZYÚÌ×N×—ˆ]›İ][ÛˆX]ŞÙˆHX]ŞÙŠİ[VÌK^‹İ[VÌWK^‹İ[VÌ—K^ŠN×—ˆÜÚ][ÛˆHİ[H
+ˆÜÚ][Û×ˆÜÚ][Û‹ÈHN×—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆÜÚ][Û×ˆİ]^\™PÛÛÜ™H[‹^\™PÛÛÜ™×ˆİ]››Ü›X[H[‹››Ü›X[×—ˆ˜\ˆ›Ü›X[ˆ™XÌÙˆH[‹››Ü›X[×ˆ˜\ˆ[™Ù[ˆ™XÌÙˆH[‹[™Ù[^×—ˆËÈÎ‹ËÛX\››Ü[™Û˜ÛÛKĞY˜[˜ÙYSYÚ[™ËÓ›Ü›X[SX\[™×ˆ[™Ù[H›Ü›X[^™J[™Ù[Hİ
+[™Ù[›Ü›X[
+H
+ˆ›Ü›X[
+N×—ˆ˜\ˆš[›Ü›X[ˆ™XÌÙˆHÜ›ÜÜÊ›Ü›X[[™Ù[
+H
+ˆ[‹[™Ù[Î×—ˆ›Ü›X[H›Ü›X[^™J›İ][Ûˆ
+ˆ›Ü›X[
+N×ˆ[™Ù[H›Ü›X[^™J›İ][Ûˆ
+ˆ[™Ù[
+N×ˆš[›Ü›X[H›Ü›X[^™J›İ][Ûˆ
+ˆš[›Ü›X[
+N×—ˆİ]››Ü›X[H›Ü›X[×ˆİ][™Ù[H[™Ù[×ˆİ]˜š[›Ü›X[Hš[›Ü›X[×—ˆİ]™œ˜YÔÜÈHÜÚ][Û‹^×—ˆ™]\›ˆİ]×ŸW—™›ˆ\İ
+ˆ™XÌ™ŠHOˆŒÌˆ×ˆ˜\ˆˆŒÌˆH×ˆ˜\ˆˆŒÌˆHXœÊ‹
+N×ˆ]NˆŒÌˆHXœÊ‹JN×ˆHZ[ŠJN×ˆHX^
+JN×ˆHÈ×ˆYˆ
+‹OHŒ	‰ˆ‹HOHŒ
+H×ˆ™]\›ˆŒ×ˆWˆ™]\›ˆ
+ˆÜ\
+KŒ
+È
+ˆ
+N×ŸW—˜ÛÛœİNˆŒÌˆHËŒMMNLLÍNN×˜ÛÛœİØ[[XNˆŒÌˆH‹Œ×˜ÛÛœİPVÔ‘Q“PÕSÓ—ÓÑˆŒÌˆH	ÓPVÑS•—ÓRTÓU‘SßN×—™›ˆ\İšX][Û‘ÑÖ
+›Ü›X[ˆ™XÌÙ‹[•Ø^Nˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆŒÌˆ×ˆ]NˆŒÌˆH›İYÚ™\ÜÈ
+ˆ›İYÚ™\ÜÎ×ˆ]LˆŒÌˆHH
+ˆN×ˆ]‘İˆŒÌˆHX^
+İ
+›Ü›X[[•Ø^JKŒ
+N×ˆ]‘İˆŒÌˆH‘İ
+ˆ‘İ×—ˆ][NˆŒÌˆHL×ˆ˜\ˆ[›ÛNˆŒÌˆH
+‘İˆ
+ˆ
+LˆHKŒ
+H
+ÈKŒ
+N×ˆ[›ÛHHH
+ˆ[›ÛH
+ˆ[›ÛN×—ˆ™]\›ˆ[HÈ[›ÛN×ŸW—™›ˆÙ[ÛY]TØÚXÚÑÑÖ
+‘İˆŒÌ‹›İYÚ™\ÜÎˆŒÌŠHOˆŒÌˆ×ˆ]ˆŒÌˆH›İYÚ™\ÜÈ
+ÈK×ˆ]ÎˆŒÌˆHˆ
+ˆˆÈ×ˆËÈ›Ø]ÈH›İYÚ™\ÜÈ
+ˆ›İYÚ™\ÜÈÈ‹×—ˆ][NˆŒÌˆH‘İ×ˆ][›ÛNˆŒÌˆH‘İˆ
+ˆ
+KˆHÊH
+ÈÎ×—ˆ™]\›ˆ[HÈ[›ÛN×ŸW—™›ˆÙ[ÛY]TÛZ]
+›Ü›X[ˆ™XÌÙ‹šY]Ñ\ˆ™XÌÙ‹YÚ\ˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆŒÌˆ×ˆ]‘İˆŒÌˆHX^
+İ
+›Ü›X[šY]Ñ\ŠKŒ
+N×ˆ]‘İˆŒÌˆHX^
+İ
+›Ü›X[YÚ\ŠKŒ
+N×ˆ]ÙŞˆŒÌˆHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ‹›İYÚ™\ÜÊN×ˆ]ÙŞNˆŒÌˆHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ›İYÚ™\ÜÊN×—ˆ™]\›ˆÙŞH
+ˆÙŞ×ŸW—™›ˆœ™\Û™[ØÚXÚÊYÚ˜XİÜˆŒÌ‹Œˆ™XÌÙŠHOˆ™XÌÙˆ×ˆ™]\›ˆŒ
+È
+KˆHŒ
+H
+ˆİÊÛ[\
+KˆHYÚ˜XİÜ‹‹KŠKKŠN×ŸW—™›ˆœ™\Û™[ØÚXÚÔ›İYÚ™\ÜÊYÚ˜XİÜˆŒÌ‹Œˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆ™XÌÙˆ×ˆ™]\›ˆŒ
+È
+X^
+™XÌÊKŒH›İYÚ™\ÜÊKŒ
+HHŒ
+H
+ˆİÊÛ[\
+KŒHYÚ˜XİÜ‹ŒKŒ
+KKŒ
+N×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ˆZ[[Šœ›ÛÙ˜XÚ[™ÊH\Ñœ›Ûˆ›ÛÛŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆYˆ
+œÕ[šY›Ü›\ËÚ\™Yœ˜[YHˆ
+H×ˆ™]\›ˆ™XÍŠJN×ˆW—ˆ]^ÛÛÜ™ˆ™XÌ™ˆH
+œÕ[šY›Ü›\Ë™\^[š[H
+ˆ™XÌÙŠ[‹^\™PÛÛÜ™[‹^\™PÛÛÜ™KKŠJKN×ˆ˜\ˆ˜\ÙPÛÛÜˆ™XÍˆH^\™TØ[\JœÕ[šY›Ü›QY™\ÙU^\™KœÕ[šY›Ü›QY™\ÙTØ[\\‹^ÛÛÜ™
+N×—ˆËÈ[™[XYH[K]\İˆYˆ
+˜\ÙPÛÛÜ‹˜HœÕ[šY›Ü›\Ë™\ØØ\™[S]™[
+H×ˆ\ØØ\™×ˆW—ˆ]Ü›Nˆ™XÍˆH^\™TØ[\JœÕ[šY›Ü›SÜ›U^\™KœÕ[šY›Ü›SÜ›TØ[\\‹^ÛÛÜ™
+N×—ˆ]ØØÛ\Ú[ÛˆŒÌˆHÜ›Kœ×ˆ]›İYÚ™\ÜÎˆŒÌˆHÜ›K™Î×ˆ]Y][XÎˆŒÌˆHÜ›K˜×ˆ]X[PÛÛÜ‘˜XİÜˆŒÌˆHÜ›K˜N×—ˆ˜\ˆX[PÛÛÜˆ™XÌÙˆH˜\ÙPÛÛÜ‹œ™Øˆ
+ˆœÕ[šY›Ü›\Ëœ™\XÙXX›PÛÛÜ×ˆ˜\ÙPÛÛÜˆH™XÍ
+Z^
+˜\ÙPÛÛÜ‹œ™Ø‹X[PÛÛÜ‹X[PÛÛÜ‘˜XİÜŠK˜\ÙPÛÛÜ‹˜JN×ˆ˜\ÙPÛÛÜˆH™XÍ
+İÊ˜\ÙPÛÛÜ‹œ™Ø‹™XÌÙŠØ[[XJJK˜\ÙPÛÛÜ‹˜JN×—ˆ]“ˆX]ŞÙˆHX]ŞÙŠ[‹[™Ù[[‹˜š[›Ü›X[[‹››Ü›X[
+N×—ˆ˜\ˆ›Ü›X[ˆ™XÌÙˆH^\™TØ[\JœÕ[šY›Ü›S›Ü›X[^\™KœÕ[šY›Ü›S›Ü›X[Ø[\\‹^ÛÛÜ™
+K^×ˆ›Ü›X[H›Ü›X[
+ˆˆHN×ˆ›Ü›X[H[›Ü›X[×ˆ›Ü›X[HH[›Ü›X[N×ˆYˆ
+Z\Ñœ›Û
+H×ˆ›Ü›X[H[›Ü›X[×ˆWˆ›Ü›X[H›Ü›X[^™J“ˆ
+ˆ[›Ü›X[
+N×—ˆ]šY]Ñ\ˆ™XÌÙˆH›Ü›X[^™JœÕ[šY›Ü›\Ë˜Ø[Y\˜TÜÈH[‹™œ˜YÔÜÊN×ˆ]™Y›XİYH™Y›Xİ
+]šY]Ñ\‹›Ü›X[
+N×—ˆ]YÚ\ˆ™XÌÙˆH›Ü›X[^™JœÕ[šY›Ü›\Ë›YÚÜÈH[‹™œ˜YÔÜÊN×ˆ]YÚ˜XİÜˆŒÌˆHX^
+İ
+›Ü›X[YÚ\ŠK
+N×ˆ]˜YX[˜ÙNˆ™XÌÙˆHœÕ[šY›Ü›\Ë›YÚÛÛÜ×—ˆ˜\ˆŒH™XÌÙŠŒ
+N×ˆŒHZ^
+Œ˜\ÙPÛÛÜ‹œ™Ø‹Y][XÊN×—ˆ˜\ˆİ[YÚˆ™XÌÙˆH™XÌÙŠ
+N×ˆ][•Ø^Nˆ™XÌÙˆH›Ü›X[^™JšY]Ñ\ˆ
+ÈYÚ\ŠN×ˆ]™ˆŒÌˆH\İšX][Û‘ÑÖ
+›Ü›X[[•Ø^K›İYÚ™\ÜÊN×ˆ]ÎˆŒÌˆHÙ[ÛY]TÛZ]
+›Ü›X[šY]Ñ\‹YÚ\‹›İYÚ™\ÜÊN×ˆ]ˆ™XÌÙˆHœ™\Û™[ØÚXÚÊX^
+İ
+[•Ø^KšY]Ñ\ŠK
+KŒ
+N×—ˆ]ÔÈH×ˆ˜\ˆÑH™XÌÙŠJNËËÈHÔÎ×ˆYˆ
+œÕ[šY›Ü›\Ëš\Ñ[ˆˆ
+H×ˆÑ
+HHHY][XÎ×ˆWˆ][Nˆ™XÌÙˆH™ˆ
+ˆÈ
+ˆ×ˆ][›ÛNˆŒÌˆHˆ
+ˆX^
+İ
+›Ü›X[šY]Ñ\ŠKŠH
+ˆX^
+İ
+›Ü›X[YÚ\ŠKŠH
+ÈŒN×ˆ˜\ˆÜXİ[\ˆ™XÌÙˆH[HÈ[›ÛN×—ˆİ[YÚH
+Ñ
+ˆ˜\ÙPÛÛÜ‹œ™ØˆÈH
+ÈÜXİ[\ŠH
+ˆ˜YX[˜ÙH
+ˆYÚ˜XİÜ×—ˆYˆ
+œÕ[šY›Ü›\ËœÚYİÔ\˜[\ÖÌHˆJH×ˆ]ÚYİĞšX\ÎˆŒÌˆHœÕ[šY›Ü›\ËœÚYİÔ\˜[\ÖÌWN×ˆ]ÚYİÔİ\ˆŒÌˆHœÕ[šY›Ü›\ËœÚYİÔ\˜[\ÖÌ—N×ˆ]œ˜YÒ[“YÚÜÎˆ™XÍˆHœÕ[šY›Ü›\ËœÚYİÓX\YÚX]š^
+ˆ™XÍŠ[‹™œ˜YÔÜËKŠN×ˆ˜\ˆÚYİÓX\ÛÛÜ™ˆ™XÌÙˆHœ˜YÒ[“YÚÜË^ˆÈœ˜YÒ[“YÚÜËÎ×ˆÚYİÓX\ÛÛÜ™H™XÌÙŠ
+ÚYİÓX\ÛÛÜ™H
+ÈJH
+ˆKÚYİÓX\ÛÛÜ™ŠN×ˆÚYİÓX\ÛÛÜ™HHHHÚYİÓX\ÛÛÜ™N×—ˆ]\ÜÙ\ÎˆLÌˆHN×ˆ]İ\ˆŒÌˆHKˆÈŒÌŠ\ÜÙ\ÊN×—ˆ]İ\œ™[\ˆŒÌˆHÚYİÓX\ÛÛÜ™×ˆ˜\ˆYÚ\ˆŒÌˆH^\™TØ[\PÛÛ\\™JœÕ[šY›Ü›TÚYİÕ^\™KœÕ[šY›Ü›TÚYİÔØ[\\‹ÚYİÓX\ÛÛÜ™Kİ\œ™[\HÚYİĞšX\ÊN×ˆ]YÚ\ˆŒÌˆH^\™TØ[\PÛÛ\\™JœÕ[šY›Ü›TÚYİÕ^\™KœÕ[šY›Ü›TÚYİÔØ[\\‹™XÌ™ŠÚYİÓX\ÛÛÜ™
+ÈÚYİÔİ\ÚYİÓX\ÛÛÜ™JKİ\œ™[\HÚYİĞšX\ÊN×ˆ]YÚ\NˆŒÌˆH^\™TØ[\PÛÛ\\™JœÕ[šY›Ü›TÚYİÕ^\™KœÕ[šY›Ü›TÚYİÔØ[\\‹™XÌ™ŠÚYİÓX\ÛÛÜ™ÚYİÓX\ÛÛÜ™H
+ÈÚYİÔİ\
+Kİ\œ™[\HÚYİĞšX\ÊN×ˆ]YÚ\ˆŒÌˆH^\™TØ[\PÛÛ\\™JœÕ[šY›Ü›TÚYİÕ^\™KœÕ[šY›Ü›TÚYİÔØ[\\‹™XÌ™ŠÚYİÓX\ÛÛÜ™ÚYİÓX\ÛÛÜ™HHÚYİÔİ\
+Kİ\œ™[\HÚYİĞšX\ÊN×ˆ]YÚ\ÎˆŒÌˆH^\™TØ[\PÛÛ\\™JœÕ[šY›Ü›TÚYİÕ^\™KœÕ[šY›Ü›TÚYİÔØ[\\‹™XÌ™ŠÚYİÓX\ÛÛÜ™HÚYİÔİ\ÚYİÓX\ÛÛÜ™JKİ\œ™[\HÚYİĞšX\ÊN×—ˆ˜\ˆš\ÚXš[]NˆŒÌˆH×ˆYˆ
+YÚ\ˆJH×ˆš\ÚXš[]H
+ÏHİ\×ˆWˆYˆ
+YÚ\ˆJH×ˆš\ÚXš[]H
+ÏHİ\×ˆWˆYˆ
+YÚ\HˆJH×ˆš\ÚXš[]H
+ÏHİ\×ˆWˆYˆ
+YÚ\ˆˆJH×ˆš\ÚXš[]H
+ÏHİ\×ˆWˆYˆ
+YÚ\ÈˆJH×ˆš\ÚXš[]H
+ÏHİ\×ˆW—ˆİ[YÚ
+Hš\ÚXš[]N×ˆW—ˆ˜\ˆÛÛÜˆ™XÌÙˆH™XÌÙŠŒ
+N×—ˆYˆ
+œÕ[šY›Ü›\Ëš\Ñ[ˆˆ
+H×ˆ]ˆ™XÌÙˆHœ™\Û™[ØÚXÚÔ›İYÚ™\ÜÊX^
+İ
+›Ü›X[šY]Ñ\ŠKŒ
+KŒ›İYÚ™\ÜÊN×ˆ]ÔÎˆ™XÌÙˆH×ˆ˜\ˆÑˆ™XÌÙˆH™XÌÙŠKŒ
+HHÔÎ×ˆÑ
+HKŒHY][XÎ×—ˆ]Y™\ÙNˆ™XÌÙˆH^\™TØ[\J\œ˜YY[˜ÙSX\^\™K\œ˜YY[˜ÙSX\Ø[\\‹›Ü›X[
+Kœ™Øˆ
+ˆ˜\ÙPÛÛÜ‹œ™Ø×ˆ]™Yš[\™YÛÛÜˆ™XÌÙˆH^\™TØ[\S]™[
+™Yš[\™Y[•^\™K™Yš[\™Y[”Ø[\\‹™Y›XİY›İYÚ™\ÜÈ
+ˆPVÔ‘Q“PÕSÓ—ÓÑ
+Kœ™Ø×ˆ][”‘ˆ™XÌ™ˆH^\™TØ[\Jœ™“]^\™Kœ™“]Ø[\\‹™XÌ™ŠX^
+İ
+›Ü›X[šY]Ñ\ŠKŒ
+K›İYÚ™\ÜÊJKœ™Î×ˆÜXİ[\ˆH™Yš[\™YÛÛÜˆ
+ˆ
+ˆ
+ˆ[”‘‹
+È[”‘‹JN×—ˆ][XšY[ˆ™XÌÙˆH
+Ñ
+ˆY™\ÙH
+ÈÜXİ[\ŠH
+ˆØØÛ\Ú[Û×ˆÛÛÜˆH[XšY[
+Èİ[YÚ×ˆH[ÙH×ˆ˜\ˆ[XšY[ˆ™XÌÙˆH™XÌÊŒÊN×ˆ[XšY[
+H˜\ÙPÛÛÜ‹œ™Øˆ
+ˆØØÛ\Ú[Û×ˆÛÛÜˆH[XšY[
+Èİ[YÚ×ˆW—ˆÛÛÜˆHÛÛÜˆÈ
+™XÌÙŠJH
+ÈÛÛÜŠN×ˆÛÛÜˆHİÊÛÛÜ‹™XÌÙŠHÈØ[[XJJN×—ˆ™]\›ˆ™XÍŠÛÛÜ‹˜\ÙPÛÛÜ‹˜JN×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÙ\ÙÜÛÜ˜]Â‚]˜\ˆ\ÙY˜][HœİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ˆ›Ù\ÓX]šXÙ\Îˆ\œ˜^OX]‹	ÓPVÓ“ÑTßO‹ŸW—œİXİ”Õ[šY›Ü›\È×ˆ™\XÙXX›PÛÛÜˆ™XÌÙ‹ˆËÈ™\XÙXX›U\NˆLÌ‹ˆ\ØØ\™[S]™[ˆŒÌ‹ˆ™\^[š[NˆX]ŞÙ‹ˆYÚÜÎˆ™XÌÙ‹ˆYÚÛÛÜˆ™XÌÙ‹ˆØ[Y\˜TÜÎˆ™XÌÙ‹ˆÚYİÔ\˜[\Îˆ™XÌÙ‹ˆÚYİÓX\YÚX]š^ˆX]‹ˆËÈ[—ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›QY™\ÙTØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›QY™\ÙU^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊÊH˜\ˆœÕ[šY›Ü›S›Ü›X[Ø[\\ˆØ[\\×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›S›Ü›X[^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›SÜ›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›SÜ›U^\™Nˆ^\™WÌ™ŒÌ×Ü›İ\
+JHš[™[™ÊÊH˜\ˆœÕ[šY›Ü›TÚYİÔØ[\\ˆØ[\\—ØÛÛ\\š\ÛÛ×‹ËÈÜ›İ\
+JHš[™[™ÊÊH˜\ˆœÕ[šY›Ü›TÚYİÔØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›TÚYİÕ^\™Nˆ^\™WÙ\Ì™×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ˆØØ][ÛŠJH›Ü›X[ˆ™XÌÙ‹ˆØØ][ÛŠŠH^\™PÛÛÜ™ˆ™XÌ™‹ˆØØ][ÛŠÊH[™Ù[ˆ™XÍ‹ˆØØ][ÛŠ
+HÚÚ[ˆ™XÍLÌ‹ˆØØ][ÛŠJH›Û™UÙZYÚˆ™XÍ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+H^\™PÛÛÜ™ˆ™XÌ™‹ˆØØ][ÛŠJH\ˆŒÌ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆÜÚ][Ûˆ™XÍˆH™XÍŠ[‹™\^ÜÚ][Û‹KŒ
+N×ˆ˜\ˆİ[NˆX]×—ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–ÌWH
+ˆ[‹˜›Û™UÙZYÚÌN×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–ÌWWH
+ˆ[‹˜›Û™UÙZYÚÌWN×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–Ì—WH
+ˆ[‹˜›Û™UÙZYÚÌ—N×ˆİ[H
+ÏHœÕ[šY›Ü›\Ë››Ù\ÓX]šXÙ\ÖÚ[‹œÚÚ[–Ì×WH
+ˆ[‹˜›Û™UÙZYÚÌ×N×—ˆÜÚ][ÛˆHİ[H
+ˆÜÚ][Û×ˆÜÚ][Û‹ÈHN×—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆÜÚ][Û×ˆİ]^\™PÛÛÜ™H[‹^\™PÛÛÜ™×—ˆİ]™\Hİ]œÜÚ][Û‹ˆÈİ]œÜÚ][Û‹Î×—ˆ™]\›ˆİ]×ŸW—œİXİ”Óİ]×ˆZ[[Šœ˜Y×Ù\
+H\ˆŒÌ‹ˆØØ][ÛŠ
+HÛÛÜˆ™XÍ—ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ˆZ[[Šœ›ÛÙ˜XÚ[™ÊH\Ñœ›Ûˆ›ÛÛŠHOˆ”Óİ]×ˆ]^ÛÛÜ™ˆ™XÌ™ˆH
+œÕ[šY›Ü›\Ë™\^[š[H
+ˆ™XÌÙŠ[‹^\™PÛÛÜ™[‹^\™PÛÛÜ™KKŠJKN×ˆ˜\ˆ˜\ÙPÛÛÜˆ™XÍˆH^\™TØ[\JœÕ[šY›Ü›QY™\ÙU^\™KœÕ[šY›Ü›QY™\ÙTØ[\\‹^ÛÛÜ™
+N×—ˆËÈ[™[XYH[K]\İˆYˆ
+˜\ÙPÛÛÜ‹˜HœÕ[šY›Ü›\Ë™\ØØ\™[S]™[
+H×ˆ\ØØ\™×ˆW—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]˜ÛÛÜˆH™XÍŠKKKJN×ˆİ]™\H[‹™\×ˆ™]\›ˆİ]×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÜÚÙ[]Û‹ÙÜÛÜ˜]Â‚]˜\ˆÚÙ[]Û—ÙY˜][HœİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ˆØØ][ÛŠJHÛÛÜˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HÛÛÜˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆÜÚ][Ûˆ™XÍˆH™XÍŠ[‹™\^ÜÚ][Û‹KŒ
+N×—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆÜÚ][Û×ˆİ]˜ÛÛÜˆH[‹˜ÛÛÜ×ˆ™]\›ˆİ]×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ™]\›ˆ™XÍŠ[‹˜ÛÛÜ‹JN×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÙ[‹ÙÜÛÜ˜]Â‚]˜\ˆ[—ÙY˜][HœİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›U^\™Nˆ^\™WØİX™OŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HØØ[ÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ]›İšY]ÎˆX]ˆHX]Šˆ™XÍŠœÕ[šY›Ü›\Ë›]“X]š^ÌK^‹
+Kˆ™XÍŠœÕ[šY›Ü›\Ë›]“X]š^ÌWK^‹
+Kˆ™XÍŠœÕ[šY›Ü›\Ë›]“X]š^Ì—K^‹
+Kˆ™XÍŠJWˆ
+N×—ˆ]Û\ÜÎˆ™XÍˆHœÕ[šY›Ü›\ËœX]š^
+ˆ›İšY]È
+ˆLˆ
+ˆ™XÍŠ[‹™\^ÜÚ][Û‹KŒ
+N×—ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHÛ\ÜÎ×ˆİ]›ØØ[ÜÈH[‹™\^ÜÚ][Û×ˆ™]\›ˆİ]×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ™]\›ˆ^\™TØ[\JœÕ[šY›Ü›U^\™KœÕ[šY›Ü›TØ[\\‹[‹›ØØ[ÜÊN×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÙ[•ĞİX™[X\ÙÜÛÜ˜]Â‚]˜\ˆ[•ĞİX™[X\ÙY˜][H˜ÛÛœİ[][ˆ™XÌ™ˆH™XÌ™ŠŒMNLKŒÌNÊN×—œİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›U^\™Nˆ^\™WÌ™ŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HØØ[ÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆ™XÍŠ[‹™\^ÜÚ][Û‹JN×ˆİ]›ØØ[ÜÈH[‹™\^ÜÚ][Û×ˆ™]\›ˆİ]×ŸW—™›ˆØ[\TÜ\šXØ[X\
+ˆ™XÌÙŠHOˆ™XÌ™ˆ×ˆËÈ™XÌˆ]ˆH™XÌŠ][Š‹‹‹
+K\Ú[Š‹JJN×ˆ˜\ˆ]ˆ™XÌ™ˆH™XÌ™Š][ŒŠ‹‹JK\Ú[Š]‹ŠJN×ˆ]ˆ
+H[][×ˆ]ˆ
+ÏHN×ˆ™]\›ˆ]×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ]]ˆ™XÌ™ˆHØ[\TÜ\šXØ[X\
+›Ü›X[^™J[‹›ØØ[ÜÊJNÈËÈXZÙHİ\™HÈ›Ü›X[^™HØØ[Ü×ˆ]ÛÛÜˆ™XÌÙˆH^\™TØ[\JœÕ[šY›Ü›U^\™KœÕ[šY›Ü›TØ[\\‹]ŠKœ™Ø×—ˆ™]\›ˆ™XÍŠÛÛÜ‹KŒ
+N×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKØÛÛ›Û]Q[‘Y™\ÙKÙÜÛÜ˜]Â‚]˜\ˆÛÛ›Û]Q[‘Y™\ÙWÙY˜][H˜ÛÛœİNˆŒÌˆHËŒMMNLLÍNN×˜ÛÛœİØ[[XNˆŒÌˆH‹Œ×˜ÛÛœİØ[\Q[NˆŒÌˆHŒN×—œİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\ˆœÕ[šY›Ü›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›U^\™Nˆ^\™WØİX™OŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HØØ[ÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆ™XÍŠ[‹™\^ÜÚ][Û‹JN×ˆİ]›ØØ[ÜÈH[‹™\^ÜÚ][Û×ˆ™]\›ˆİ]×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ˜\ˆ\œ˜YX[˜ÙNˆ™XÌÙˆH™XÌÙŠ
+N×—ˆËÈHØ[\H\™Xİ[Ûˆ\]X[ÈH[Z\Ü\™IÜÈÜšY[][Û—ˆ]›Ü›X[ˆ™XÌÙˆH›Ü›X[^™J[‹›ØØ[ÜÊN×—ˆ˜\ˆ\ˆ™XÌÙˆH™XÌÙŠŒKŒŒ
+N×ˆ]šYÚˆ™XÌÙˆH›Ü›X[^™JÜ›ÜÜÊ\›Ü›X[
+JN×ˆ\H›Ü›X[^™JÜ›ÜÜÊ›Ü›X[šYÚ
+JN×—ˆ˜\ˆœ”Ø[\\ÎˆLÌˆH×ˆ›Üˆ
+˜\ˆNˆŒÌˆHŒÈH‹Œ
+ˆNÈH
+ÏHØ[\Q[JWˆ×ˆ›Üˆ
+˜\ˆ]NˆŒÌˆHŒÈ]HH
+ˆNÈ]H
+ÏHØ[\Q[JWˆ×ˆËÈÜ\šXØ[ÈØ\\ÚX[ˆ
+[ˆ[™Ù[ÜXÙJWˆ][™Ù[Ø[\Nˆ™XÌÙˆH™XÌÙŠÚ[Š]JH
+ˆÛÜÊJKÚ[Š]JH
+ˆÚ[ŠJKÛÜÊ]JJN×ˆËÈ[™Ù[ÜXÙHÈÛÜ›ˆ]Ø[\U™XÎˆ™XÌÙˆH[™Ù[Ø[\K
+ˆšYÚ
+È[™Ù[Ø[\KH
+ˆ\
+È[™Ù[Ø[\Kˆ
+ˆ›Ü›X[×—ˆ\œ˜YX[˜ÙH
+ÏHİÊ^\™TØ[\JœÕ[šY›Ü›U^\™KœÕ[šY›Ü›TØ[\\‹Ø[\U™XÊKœ™Ø‹™XÌÙŠØ[[XJJH
+ˆÛÜÊ]JH
+ˆÚ[Š]JN×ˆœ”Ø[\\ÊÊÎ×ˆWˆWˆ\œ˜YX[˜ÙHHH
+ˆ\œ˜YX[˜ÙH
+ˆ
+KŒÈŒÌŠœ”Ø[\\ÊJN×—ˆ™]\›ˆ™XÍŠ\œ˜YX[˜ÙKKŒ
+N×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÜ™Yš[\‘[‹ÙÜÛÜ˜]Â‚]˜\ˆ™Yš[\‘[—ÙY˜][H˜ÛÛœİNˆŒÌˆHËŒMMNLLÍNN×˜ÛÛœİØ[[XNˆŒÌˆH‹Œ×—œİXİ”Õ[šY›Ü›\È×ˆ]“X]š^ˆX]‹ˆX]š^ˆX]‹ŸW—œİXİ”Õ[šY›Ü›\È×ˆ›İYÚ™\ÜÎˆŒÌ‹ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™Ê
+H˜\[šY›Ü›OˆœÕ[šY›Ü›\Îˆ”Õ[šY›Ü›\Î×Ü›İ\
+JHš[™[™ÊJH˜\ˆœÕ[šY›Ü›TØ[\\ˆØ[\\×Ü›İ\
+JHš[™[™ÊŠH˜\ˆœÕ[šY›Ü›U^\™Nˆ^\™WØİX™OŒÌ×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HØØ[ÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆHœÕ[šY›Ü›\ËœX]š^
+ˆœÕ[šY›Ü›\Ë›]“X]š^
+ˆ™XÍŠ[‹™\^ÜÚ][Û‹JN×ˆİ]›ØØ[ÜÈH[‹™\^ÜÚ][Û×ˆ™]\›ˆİ]×ŸW—™›ˆ˜YXØ[[™\œÙWÕ™Êš]ÎˆLÌŠHOˆŒÌˆ×ˆ˜\ˆ™\ÎˆLÌˆHš]Î×ˆ™\ÈH
+™\ÈMJH
+™\ÈˆMJN×ˆ™\ÈH
+
+™\È	ˆMMMMMMM]JH]JH
+
+™\È	ˆPPPPPPP]JHˆ]JN×ˆ™\ÈH
+
+™\È	ˆÌÌÌÌÌÌÌİJHJH
+
+™\È	ˆĞĞĞĞĞĞĞİJHˆJN×ˆ™\ÈH
+
+™\È	ˆŒŒŒJHJH
+
+™\È	ˆŒŒŒŒJHˆJN×ˆ™\ÈH
+
+™\È	ˆ‘Œ‘JHJH
+
+™\È	ˆ‘Œ‘ŒJHˆJN×ˆ™]\›ˆŒÌŠ™\ÊH
+ˆ‹ŒÌÌÍLÎMŒÙKLLÈËÈÈLŸW—™›ˆ[[Y\œÛ^JNˆLÌ‹ˆLÌŠHOˆ™XÌ™ˆ×ˆ™]\›ˆ™XÌ™ŠŒÌŠJKÙŒÌŠŠK˜YXØ[[™\œÙWÕ™ÊJJN×ŸW—™›ˆ[\Ü[˜ÙTØ[\QÑÖ
+Nˆ™XÌ™‹ˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆ™XÌÙˆ×ˆ]NˆŒÌˆH›İYÚ™\ÜÈ
+ˆ›İYÚ™\ÜÎ×—ˆ]NˆŒÌˆH‹Œ
+ˆH
+ˆK×ˆ]ÛÜÕ]NˆŒÌˆHÜ\
+
+KŒHKJHÈ
+KŒ
+È
+J˜HHKŒ
+H
+ˆKJJN×ˆ]Ú[•]NˆŒÌˆHÜ\
+KŒHÛÜÕ]J˜ÛÜÕ]JN×—ˆËÈœ›ÛHÜ\šXØ[ÛÛÜ™[˜]\ÈÈØ\\ÚX[ˆÛÛÜ™[˜]\×ˆ˜\ˆˆ™XÌÙ×ˆHÛÜÊJH
+ˆÚ[•]N×ˆHHÚ[ŠJH
+ˆÚ[•]N×ˆˆHÛÜÕ]N×—ˆËÈœ›ÛH[™Ù[\ÜXÙH™XİÜˆÈÛÜ›\ÜXÙHØ[\H™XİÜ—ˆ˜\ˆ\ˆ™XÌÙ×ˆYˆ
+XœÊ‹ŠHNNJH×ˆ\H™XÌÙŠŒŒKŒ
+N×ˆH[ÙH×ˆ\H™XÌÙŠKŒŒŒ
+N×ˆWˆ][™Ù[ˆ™XÌÙˆH›Ü›X[^™JÜ›ÜÜÊ\ŠJN×ˆ]š][™Ù[ˆ™XÌÙˆHÜ›ÜÜÊ‹[™Ù[
+N×—ˆ]Ø[\U™XÎˆ™XÌÙˆH[™Ù[
+ˆ
+Èš][™Ù[
+ˆH
+Èˆ
+ˆ×—ˆ™]\›ˆ›Ü›X[^™JØ[\U™XÊN×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ]ˆ™XÌÙˆH›Ü›X[^™J[‹›ØØ[ÜÊN×ˆ]ˆ™XÌÙˆH×ˆ]ˆ™XÌÙˆH×—ˆÛÛœİĞSTWĞÓÕS•ˆLÌˆHLN×ˆ˜\ˆİ[ÙZYÚˆŒÌˆHŒ×ˆ˜\ˆ™Yš[\™YÛÛÜˆ™XÌÙˆH™XÌÙŠŒ
+N×ˆ›ÜŠ˜\ˆNˆLÌˆHNÈHĞSTWĞÓÕS•ÈJÊÊWˆ×ˆ]Nˆ™XÌ™ˆH[[Y\œÛ^JKĞSTWĞÓÕS•
+N×ˆ]ˆ™XÌÙˆH[\Ü[˜ÙTØ[\QÑÖ
+K‹œÕ[šY›Ü›\Ëœ›İYÚ™\ÜÊN×ˆ]ˆ™XÌÙˆH›Ü›X[^™J‹Œ
+ˆİ
+‹
+H
+ˆHŠN×—ˆ]™İˆŒÌˆHX^
+İ
+‹
+KŒ
+N×ˆYŠ™İˆŒ
+H×ˆ™Yš[\™YÛÛÜˆ
+ÏHİÊ^\™TØ[\S]™[
+œÕ[šY›Ü›U^\™KœÕ[šY›Ü›TØ[\\‹
+Kœ™Ø‹™XÌÙŠØ[[XJJH
+ˆ™İ×ˆİ[ÙZYÚ
+ÏH™İ×ˆWˆWˆ™Yš[\™YÛÛÜˆH™Yš[\™YÛÛÜˆÈİ[ÙZYÚ×—ˆ™]\›ˆ™XÍŠ™Yš[\™YÛÛÜ‹KŒ
+N×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÚ[YÜ˜]P”‘‹ÙÜÛÜ˜]Â‚]˜\ˆ[YÜ˜]P”‘—ÙY˜][H˜ÛÛœİNˆŒÌˆHËŒMMNLLÍNN×—œİXİ”Ò[ˆ×ˆØØ][ÛŠ
+H™\^ÜÚ][Ûˆ™XÌÙ‹ŸW—œİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+HØØ[ÜÎˆ™XÌÙ‹ŸW—™\^›ˆœÊˆ[ˆ”Ò[—ŠHOˆ”Óİ]×ˆ˜\ˆİ]ˆ”Óİ]×ˆİ]œÜÚ][ÛˆH™XÍŠ[‹™\^ÜÚ][Û‹JN×ˆİ]›ØØ[ÜÈH[‹™\^ÜÚ][Û×ˆ™]\›ˆİ]×ŸW—™›ˆ˜YXØ[[™\œÙWÕ™Êš]ÎˆLÌŠHOˆŒÌˆ×ˆ˜\ˆ™\ÎˆLÌˆHš]Î×ˆ™\ÈH
+™\ÈMJH
+™\ÈˆMJN×ˆ™\ÈH
+
+™\È	ˆMMMMMMM]JH]JH
+
+™\È	ˆPPPPPPP]JHˆ]JN×ˆ™\ÈH
+
+™\È	ˆÌÌÌÌÌÌÌİJHJH
+
+™\È	ˆĞĞĞĞĞĞĞİJHˆJN×ˆ™\ÈH
+
+™\È	ˆŒŒŒJHJH
+
+™\È	ˆŒŒŒŒJHˆJN×ˆ™\ÈH
+
+™\È	ˆ‘Œ‘JHJH
+
+™\È	ˆ‘Œ‘ŒJHˆJN×ˆ™]\›ˆŒÌŠ™\ÊH
+ˆ‹ŒÌÌÍLÎMŒÙKLLÈËÈÈLŸW—™›ˆ[[Y\œÛ^JNˆLÌ‹ˆLÌŠHOˆ™XÌ™ˆ×ˆ™]\›ˆ™XÌ™ŠŒÌŠJKÙŒÌŠŠK˜YXØ[[™\œÙWÕ™ÊJJN×ŸW—™›ˆ[\Ü[˜ÙTØ[\QÑÖ
+Nˆ™XÌ™‹ˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆ™XÌÙˆ×ˆ]NˆŒÌˆH›İYÚ™\ÜÈ
+ˆ›İYÚ™\ÜÎ×—ˆ]NˆŒÌˆH‹Œ
+ˆH
+ˆK×ˆ]ÛÜÕ]NˆŒÌˆHÜ\
+
+KŒHKJHÈ
+KŒ
+È
+J˜HHKŒ
+H
+ˆKJJN×ˆ]Ú[•]NˆŒÌˆHÜ\
+KŒHÛÜÕ]J˜ÛÜÕ]JN×—ˆËÈœ›ÛHÜ\šXØ[ÛÛÜ™[˜]\ÈÈØ\\ÚX[ˆÛÛÜ™[˜]\×ˆ˜\ˆˆ™XÌÙ×ˆHÛÜÊJH
+ˆÚ[•]N×ˆHHÚ[ŠJH
+ˆÚ[•]N×ˆˆHÛÜÕ]N×—ˆËÈœ›ÛH[™Ù[\ÜXÙH™XİÜˆÈÛÜ›\ÜXÙHØ[\H™XİÜ—ˆ˜\ˆ\ˆ™XÌÙ×ˆYˆ
+XœÊ‹ŠHNNJH×ˆ\H™XÌÙŠŒŒKŒ
+N×ˆH[ÙH×ˆ\H™XÌÙŠKŒŒŒ
+N×ˆWˆ][™Ù[ˆ™XÌÙˆH›Ü›X[^™JÜ›ÜÜÊ\ŠJN×ˆ]š][™Ù[ˆ™XÌÙˆHÜ›ÜÜÊ‹[™Ù[
+N×—ˆ]Ø[\U™XÎˆ™XÌÙˆH[™Ù[
+ˆ
+Èš][™Ù[
+ˆH
+Èˆ
+ˆ×—ˆ™]\›ˆ›Ü›X[^™JØ[\U™XÊN×ŸW—™›ˆÙ[ÛY]TØÚXÚÑÑÖ
+‘İˆŒÌ‹›İYÚ™\ÜÎˆŒÌŠHOˆŒÌˆ×ˆ]ˆŒÌˆH›İYÚ™\ÜÈ
+ÈK×ˆ]ÎˆŒÌˆHˆ
+ˆˆÈ×ˆËÈ›Ø]ÈH›İYÚ™\ÜÈ
+ˆ›İYÚ™\ÜÈÈ‹×—ˆ][NˆŒÌˆH‘İ×ˆ][›ÛNˆŒÌˆH‘İˆ
+ˆ
+KˆHÊH
+ÈÎ×—ˆ™]\›ˆ[HÈ[›ÛN×ŸW—™›ˆÙ[ÛY]TÛZ]
+›Ü›X[ˆ™XÌÙ‹šY]Ñ\ˆ™XÌÙ‹YÚ\ˆ™XÌÙ‹›İYÚ™\ÜÎˆŒÌŠHOˆŒÌˆ×ˆ]‘İˆŒÌˆHX^
+İ
+›Ü›X[šY]Ñ\ŠKŒ
+N×ˆ]‘İˆŒÌˆHX^
+İ
+›Ü›X[YÚ\ŠKŒ
+N×ˆ]ÙŞˆŒÌˆHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ‹›İYÚ™\ÜÊN×ˆ]ÙŞNˆŒÌˆHÙ[ÛY]TØÚXÚÑÑÖ
+‘İ›İYÚ™\ÜÊN×—ˆ™]\›ˆÙŞH
+ˆÙŞ×ŸW—™›ˆ[YÜ˜]P”‘Š™İˆŒÌ‹›İYÚ™\ÜÎˆŒÌŠHOˆ™XÌ™ˆ×ˆ˜\ˆˆ™XÌÙ×ˆ‹HÜ\
+KŒH™İŠ“™İŠN×ˆ‹HHŒ×ˆ‹ˆH™İ×—ˆ˜\ˆNˆŒÌˆHŒ×ˆ˜\ˆˆŒÌˆHŒ×—ˆ]ˆ™XÌÙˆH™XÌÙŠŒŒKŒ
+N×—ˆÛÛœİĞSTWĞÓÕS•ˆLÌˆHLN×ˆ›ÜŠ˜\ˆNˆLÌˆHNÈHĞSTWĞÓÕS•ÈJÊÊH×ˆ]Nˆ™XÌ™ˆH[[Y\œÛ^JKĞSTWĞÓÕS•
+N×ˆ]ˆ™XÌÙˆH[\Ü[˜ÙTØ[\QÑÖ
+K‹›İYÚ™\ÜÊN×ˆ]ˆ™XÌÙˆH›Ü›X[^™J‹Œ
+ˆİ
+‹
+H
+ˆHŠN×—ˆ]™İˆŒÌˆHX^
+‹Œ
+N×ˆ]™İˆŒÌˆHX^
+‹Œ
+N×ˆ]™İˆŒÌˆHX^
+İ
+‹
+KŒ
+N×—ˆYˆ
+™İˆŒ
+H×ˆ]ÎˆŒÌˆHÙ[ÛY]TÛZ]
+‹‹›İYÚ™\ÜÊN×ˆ]×Õš\ÎˆŒÌˆH
+È
+ˆ™İ
+HÈ
+™İ
+ˆ™İŠN×ˆ]˜ÎˆŒÌˆHİÊKŒH™İKŒ
+N×—ˆH
+ÏH
+KŒH˜ÊH
+ˆ×Õš\Î×ˆˆ
+ÏH˜È
+ˆ×Õš\Î×ˆWˆWˆHÏHŒÌŠĞSTWĞÓÕS•
+N×ˆˆÏHŒÌŠĞSTWĞÓÕS•
+N×—ˆ™]\›ˆ™XÌ™ŠKŠN×ŸW—œ˜YÛY[›ˆœÊˆ[ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ™]\›ˆ™XÍŠ[YÜ˜]P”‘Š
+[‹›ØØ[ÜË
+ÈKŒ
+H
+ˆK
+[‹›ØØ[ÜËH
+ÈKŒ
+H
+ˆJK‹KŠN×ŸWˆÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÜÚY\œËİÙX™ÜKÛZ\ËÙÜÛÜ˜]Â‚]˜\ˆZ\×ÙY˜][HœİXİ”Óİ]×ˆZ[[ŠÜÚ][ÛŠHÜÚ][Ûˆ™XÍ‹ˆØØ][ÛŠ
+H^ÛÛÜ™ˆ™XÌ™‹ŸN×—™\^›ˆœÊˆØØ][ÛŠ
+HÜÚ][Ûˆ™XÌ™—ŠHOˆ”Óİ]×ˆ˜\ˆœÓİ]]ˆ”Óİ]×ˆœÓİ]]œÜÚ][ÛˆH™XÍŠÜÚ][Ûˆ
+ˆ‹ŒHKŒŒKŒ
+N×ˆœÓİ]]^ÛÛÜ™H™XÌ™ŠÜÚ][Û‹KŒHÜÚ][Û‹JN×ˆ™]\›ˆœÓİ]]×ŸW—Ü›İ\
+
+Hš[™[™Ê
+H˜\ˆ^\™TØ[\\ˆØ[\\×Ü›İ\
+
+Hš[™[™ÊJH˜\ˆ^\™UšY]Îˆ^\™WÌ™ŒÌ×—œ˜YÛY[›ˆœÊˆœÒ[œ]ˆ”Óİ]ŠHOˆØØ][ÛŠ
+H™XÍˆ×ˆ™]\›ˆ^\™TØ[\J^\™UšY]Ë^\™TØ[\\‹œÒ[œ]^ÛÛÜ™
+N×ŸHÂ‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹ÙÙ[™\˜]SZ\ËÂ‚]˜\ˆØ[\\Â‚]˜\ˆ[Ù[NÂ‚]˜\ˆY™™\Â‚]˜\ˆ\[[™PQ›Ü›X]HÊˆ×ÔT‘W×È
+‹È™]ÈÙXZÓX\
+
+NÂ‚Y[˜İ[ÛˆÙ[™\˜]SZ\Ê]šXÙK^\™JHÂ‚BZYˆ
+XY™™\ŠHÂ‚BBXY™™\ˆH]šXÙK˜Ü™X]PY™™\ŠÂ‚BBB[X™[ˆ›Z\È™\^Y™™\ˆ‹‚BBB\Ú^™Nˆ‚BBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBB[X\Y]Ü™X][ÛˆYB‚BB_JNÂ‚BB[™]È›Ø]Ì\œ˜^JY™™\‹™Ù]X\Y˜[™ÙJY™™\‹œÚ^™JJKœÙ]
+Â‚BBBL‚BBBL‚BBBLK‚BBBL‚BBBL‚BBBLK‚BBBL‚BBBLK‚BBBLK‚BBBL‚BBBLK‚BBBLB‚BBWJNÂ‚BBXY™™\‹[›X\
+
+NÂ‚BB[[Ù[HH]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBB[X™[ˆ›Z\ÈÚY\ˆ[Ù[H‹‚BBBXÛÙNˆZ\×ÙY˜][‚BB_JNÂ‚BB\Ø[\\ˆH]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBB[X™[ˆ›Z\ÈØ[\\ˆ‹‚BBB[Z[‘š[\ˆ›[™X\ˆ‚‚BB_JNÂ‚B_B‚BZYˆ
+\\[[™PQ›Ü›X]İ^\™K™›Ü›X]JH\[[™PQ›Ü›X]İ^\™K™›Ü›X]HH]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BB[X™[ˆ›Z\È\[[™H‹‚BB[^[İ]ˆ˜]]È‹‚BB]™\^ˆÂ‚BBB[[Ù[K‚BBBXY™™\œÎˆŞÂ‚BBBBX\œ˜^TİšYNˆ‚BBBBX]šX]\ÎˆŞÂ‚BBBBB\ÚY\“ØØ][Ûˆ‚BBBBB[Ù™œÙ]ˆ‚BBBBBY›Ü›X]ˆ™›Ø]Ìˆ‚‚BBBB_WB‚BBB_WB‚BB_K‚BBYœ˜YÛY[ˆÂ‚BBB[[Ù[K‚BBB]\™Ù]ÎˆŞÈ›Ü›X]ˆ^\™K™›Ü›X]WB‚BB_B‚B_JNÂ‚BXÛÛœİ\[[™HH\[[™PQ›Ü›X]İ^\™K™›Ü›X]NÂ‚BXÛÛœİ[˜ÛÙ\ˆH]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\ŠÈX™[ˆ›Z\È[˜ÛÙ\ˆˆJNÂ‚BY›Üˆ
+]HHNÈH^\™K›Z\]™[Ûİ[È
+ÊÚJH›Üˆ
+]ˆHÈˆ^\™K™\Ü\œ˜^S^Y\œÎÈ
+ÊÚŠHÂ‚BBXÛÛœİš[™Ü›İ\H]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBB[^[İ]ˆ\[[™K™Ù]š[™Ü›İ\^[İ]
+
+K‚BBBY[šY\ÎˆŞÂ‚BBBBXš[™[™Îˆ‚BBBB\™\Ûİ\˜ÙNˆØ[\\‚‚BBB_KÂ‚BBBBXš[™[™ÎˆK‚BBBB\™\Ûİ\˜ÙNˆ^\™K˜Ü™X]UšY]ÊÂ‚BBBBBY[Y[œÚ[ÛˆŒ™‹‚BBBBBX˜\ÙSZ\]™[ˆHHK‚BBBBB[Z\]™[Ûİ[ˆK‚BBBBBX˜\ÙP\œ˜^S^Y\ˆ‹‚BBBBBX\œ˜^S^Y\Ûİ[ˆB‚BBBB_JB‚BBB_WB‚BB_JNÂ‚BBXÛÛœİ™[™\”\ÜÑ\ØÜš\ÜˆHÂ‚BBB[X™[ˆ›Z\È™[™\ˆ\ÜÈ‹‚BBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBB]šY]Îˆ^\™K˜Ü™X]UšY]ÊÂ‚BBBBBY[Y[œÚ[ÛˆŒ™‹‚BBBBBX˜\ÙSZ\]™[ˆK‚BBBBB[Z\]™[Ûİ[ˆK‚BBBBBX˜\ÙP\œ˜^S^Y\ˆ‹‚BBBBBX\œ˜^S^Y\Ûİ[ˆB‚BBBB_JK‚BBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBB\İÜ™SÜˆœİÜ™H‚‚BBB_WB‚BB_NÂ‚BBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊ™[™\”\ÜÑ\ØÜš\ÜŠNÂ‚BB\\ÜËœÙ]\[[™J\[[™JNÂ‚BB\\ÜËœÙ]™\^Y™™\ŠY™™\ŠNÂ‚BB\\ÜËœÙ]š[™Ü›İ\
+š[™Ü›İ\
+NÂ‚BB\\ÜË™˜]ÊŠNÂ‚BB\\ÜË™[™
+
+NÂ‚B_B‚BXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BY]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚_B‚KËÈÙ[™™YÚ[Û‚‚KËÈÜ™YÚ[Ûˆ™[™\™\‹Û[Ù[™[™\™\‹Â‚]˜\ˆPVÓ“ÑTÈHMÂ‚]˜\ˆS•—ÓPTÔÒV‘HHŒÂ‚]˜\ˆS•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘HHÌÂ‚]˜\ˆS•—Ô‘Q’ST—ÔÒV‘HHLÂ‚]˜\ˆPVÑS•—ÓRTÓU‘SÈHÂ‚]˜\ˆ”‘—ÓUÔÒV‘HHLLÂ‚]˜\ˆUSTĞSTHHÂ‚]˜\ˆ’ST—ÓSÑT×ÕÒUÑTÕÔ’UHH™]ÈÙ]
+ÌWJNÂ‚]˜\ˆ™\^ÚY\’\™Ø\™TÚÚ[›š[™ÈHÊˆ×ÔT‘W×È
+‹ÈÙ\™Ø\™TÚÚ[›š[™×İœ×ÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJNÂ‚]˜\ˆ™\^ÚY\’\™Ø\™TÚÚ[›š[™ÓÛHÊˆ×ÔT‘W×È
+‹È\™Ø\™TÚÚ[›š[™ÓÛİœ×ÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJNÂ‚]˜\ˆ™\^ÚY\’\™Ø\™TÚÚ[›š[™Ó™]ÈHÊˆ×ÔT‘W×È
+‹È\™Ø\™TÚÚ[›š[™Ó™]×İœ×ÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJNÂ‚]˜\ˆœ˜YÛY[ÚY\’™]ÈHÊˆ×ÔT‘W×È
+‹È™]×Ùœ×ÙY˜][œ™\XÙJ×	ÓPVÑS•—ÓRTÓU‘SßKÙËİš[™ÊPVÑS•—ÓRTÓU‘SËÑš^Y
+JJJNÂ‚]˜\ˆÙÚY\ˆHÊˆ×ÔT‘W×È
+‹ÈÙÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJNÂ‚]˜\ˆÚY\ˆHÊˆ×ÔT‘W×È
+‹ÈÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJKœ™\XÙJ×	ÓPVÑS•—ÓRTÓU‘SßKÙËİš[™ÊPVÑS•—ÓRTÓU‘SËÑš^Y
+JJJNÂ‚]˜\ˆ\ÚY\ˆHÊˆ×ÔT‘W×È
+‹È\ÙY˜][œ™\XÙJ×	ÓPVÓ“ÑTßKÙËİš[™ÊPVÓ“ÑTÊJNÂ‚]˜\ˆ˜[œÛ][ÛˆHÜ™X]IŠ
+NÂ‚]˜\ˆ›İ][ÛˆHÜ™X]J
+NÂ‚]˜\ˆØØ[[™ÈHÜ™X]IŠ
+NÂ‚]˜\ˆY˜][˜[œÛ][ÛˆHœ›ÛU˜[Y\ÉŠ
+NÂ‚]˜\ˆY˜][›İ][ÛˆHœ›ÛU˜[Y\ÊJNÂ‚]˜\ˆY˜][ØØ[[™ÈHœ›ÛU˜[Y\ÉŠKKJNÂ‚]˜\ˆ[\\™[›İ][Û”]X]HÜ™X]J
+NÂ‚]˜\ˆ[\\™[›İ][Û“X]HÜ™X]IÊ
+NÂ‚]˜\ˆ[\Ø[Y\˜SX]HÜ™X]IÊ
+NÂ‚]˜\ˆ[\˜[œÙ›Ü›YY]›İÚ[HÜ™X]IŠ
+NÂ‚]˜\ˆ[\^\ÈHÜ™X]IŠ
+NÂ‚]˜\ˆ[\ØÚÔ]X]HÜ™X]J
+NÂ‚]˜\ˆ[\ØÚÓX]HÜ™X]IÊ
+NÂ‚]˜\ˆ[\^\ÈHÜ™X]IŠ
+NÂ‚]˜\ˆ[\Ø[Y\˜U™XÈHÜ™X]IŠ
+NÂ‚]˜\ˆ[\Ü›ÜÜÌHÜ™X]IŠ
+NÂ‚]˜\ˆ[\Ü›ÜÜÌHHÜ™X]IŠ
+NÂ‚]˜\ˆ[\ÜÈHÜ™X]IŠ
+NÂ‚]˜\ˆ[\İ[HHÜ™X]IŠ
+NÂ‚]˜\ˆ[\™XÌÈHÜ™X]IŠ
+NÂ‚]˜\ˆY[YSX]ÈHÜ™X]I
+
+NÂ‚]˜\ˆ^ÛÛÜ™X]HÜ™X]IÊ
+NÂ‚]˜\ˆ^ÛÛÜ™X]ÈHÜ™X]I
+
+NÂ‚]˜\ˆÔWÓVQT—Ô“ÔÈHÂ‚BVÂ‚BBH››Û™H‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBYİ˜XİÜˆ™\›È‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBYİ˜XİÜˆ™\›È‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›YˆYK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH˜[œÜ\™[‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›YˆYK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH˜›[™‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH˜Y]]™H‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜È‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜È‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH˜Y[H‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH›[Ù[]H‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ™\›È‹‚BBBBYİ˜XİÜˆœÜ˜È‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ™\›È‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWK‚BVÂ‚BBH›[Ù[]L‹‚BB^Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ™İ‹‚BBBBYİ˜XİÜˆœÜ˜È‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ™\›È‹‚BBBBYİ˜XİÜˆ›Û™H‚‚BBB_B‚BB_K‚BB^Â‚BBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_B‚BWB‚WNÂ‚]˜\ˆ[Ù[™[™\™\ˆHÛ\ÜÈÂ‚BXÛÛœİXİÜŠ[Ù[
+HÂ‚BB]\Ë™ÜT\[[™\ÈHßNÂ‚BB]\Ë™\^Y™™\ˆH×NÂ‚BB]\Ë››Ü›X[Y™™\ˆH×NÂ‚BB]\Ë™\XÙ\ÈH×NÂ‚BB]\Ë^ÛÛÜ™Y™™\ˆH×NÂ‚BB]\Ëš[™^Y™™\ˆH×NÂ‚BB]\ËÚ\™Yœ˜[YR[™^Y™™\ˆH×NÂ‚BB]\ËÚ\™Yœ˜[YR[™^ÔPY™™\ˆH×NÂ‚BB]\Ë™Ü›İ\Y™™\ˆH×NÂ‚BB]\ËœÚÚ[•ÙZYÚY™™\ˆH×NÂ‚BB]\Ë[™Ù[Y™™\ˆH×NÂ‚BB]\Ë™ÜU™\^Y™™\ˆH×NÂ‚BB]\Ë™ÜS›Ü›X[Y™™\ˆH×NÂ‚BB]\Ë™ÜU^ÛÛÜ™Y™™\ˆH×NÂ‚BB]\Ë™ÜQÜ›İ\Y™™\ˆH×NÂ‚BB]\Ë™ÜR[™^Y™™\ˆH×NÂ‚BB]\Ë™ÜTÚÚ[•ÙZYÚY™™\ˆH×NÂ‚BB]\Ë™ÜU[™Ù[Y™™\ˆH×NÂ‚BB]\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÈH×NÂ‚BB]\Ëš\ÒH[Ù[‘Ù[ÜÙ]ÏËœÛÛYJ
+]
+HOˆ]”ÚÚ[•ÙZYÚÏË›[™İˆ
+NÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœÈHÂ‚BBB]™\^ÜÚ][Û]šX]Nˆ[‚BBB[›Ü›X[Ğ]šX]Nˆ[‚BBB]^\™PÛÛÜ™]šX]Nˆ[‚BBBYÜ›İ\]šX]Nˆ[‚BBB\ÚÚ[]šX]Nˆ[‚BBB]ÙZYÚ]šX]Nˆ[‚BBB][™Ù[]šX]Nˆ[‚BBB\X]š^[šY›Ü›Nˆ[‚BBB[]“X]š^[šY›Ü›Nˆ[‚BBB\Ø[\\•[šY›Ü›Nˆ[‚BBB[›Ü›X[Ø[\\•[šY›Ü›Nˆ[‚BBB[Ü›TØ[\\•[šY›Ü›Nˆ[‚BBB\™\XÙXX›PÛÛÜ•[šY›Ü›Nˆ[‚BBB\™\XÙXX›U\U[šY›Ü›Nˆ[‚BBBY\ØØ\™[S]™[[šY›Ü›Nˆ[‚BBB]™\^[š[U[šY›Ü›Nˆ[‚BBB]Ú\™Yœ˜[YU[šY›Ü›Nˆ[‚BBB[›Ù\ÓX]šXÙ\Ğ]šX]\Îˆ[‚BBB[YÚÜÕ[šY›Ü›Nˆ[‚BBB[YÚÛÛÜ•[šY›Ü›Nˆ[‚BBBXØ[Y\˜TÜÕ[šY›Ü›Nˆ[‚BBB\ÚYİÔ\˜[\Õ[šY›Ü›Nˆ[‚BBB\ÚYİÓX\Ø[\\•[šY›Ü›Nˆ[‚BBB\ÚYİÓX\YÚX]š^[šY›Ü›Nˆ[‚BBBZ\Ñ[•[šY›Ü›Nˆ[‚BBBZ\œ˜YX[˜ÙSX\[šY›Ü›Nˆ[‚BBB\™Yš[\™Y[•[šY›Ü›Nˆ[‚BBBXœ™“U[šY›Ü›Nˆ[‚BB_NÂ‚BB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœÈHÂ‚BBB]™\^ÜÚ][Û]šX]Nˆ[‚BBBXÛÛÜ]šX]Nˆ[‚BBB[]“X]š^[šY›Ü›Nˆ[‚BBB\X]š^[šY›Ü›Nˆ[‚BB_NÂ‚BB]\Ë›[Ù[H[Ù[Â‚BB]\Ëœ™[™\™\‘]HHÂ‚BBB[[Ù[‚BBBYœ˜[YNˆ‚BBBX[š[X][Ûˆ[‚BBBX[š[X][Û’[™›Îˆ[‚BBBYÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\Îˆ×K‚BBB\›Ûİ›ÙNˆ[‚BBB[›Ù\Îˆ×K‚BBBYÙ[ÜÙ][š[\Îˆ×K‚BBBYÙ[ÜÙ][Nˆ×K‚BBB[X]\šX[^Y\•^\™RQˆ×K‚BBB[X]\šX[^Y\“›Ü›X[^\™RQˆ×K‚BBB[X]\šX[^Y\“Ü›U^\™RQˆ×K‚BBB[X]\šX[^Y\”™Y›Xİ[Û•^\™RQˆ×K‚BBB]X[PÛÛÜˆ[‚BBBXØ[Y\˜TÜÎˆ[‚BBBXØ[Y\˜T]X]ˆ[‚BBB[YÚÜÎˆ[‚BBB[YÚÛÛÜˆ[‚BBB\ÚYİĞšX\Îˆ‚BBB\ÚYİÔÛ[Ûİ[™Ôİ\ˆ‚BBB]^\™\ÎˆßK‚BBBYÜU^\™\ÎˆßK‚BBBYÜTØ[\\œÎˆ×K‚BBBYÜQ\Ø[\\ˆ[‚BBBYÜQ[\U^\™Nˆ[‚BBBYÜQ[\PİX™U^\™Nˆ[‚BBBYÜQ\[\U^\™Nˆ[‚BBBY[•^\™\ÎˆßK‚BBBYÜQ[•^\™\ÎˆßK‚BBB\™\]Z\™Y[“X\ÎˆßK‚BBBZ\œ˜YX[˜ÙSX\ˆßK‚BBBYÜR\œ˜YX[˜ÙSX\ˆßK‚BBB\™Yš[\™Y[“X\ˆßK‚BBBYÜT™Yš[\™Y[“X\ˆßB‚BB_NÂ‚BB]\Ëœ™[™\™\‘]KX[PÛÛÜˆHœ›ÛU˜[Y\ÉŠK
+NÂ‚BB]\Ëœ™[™\™\‘]K˜Ø[Y\˜TÜÈHÜ™X]IŠ
+NÂ‚BB]\Ëœ™[™\™\‘]K˜Ø[Y\˜T]X]HÜ™X]J
+NÂ‚BB]\Ëœ™[™\™\‘]K›YÚÜÈHœ›ÛU˜[Y\ÉŠYLËYLËYLÊNÂ‚BB]\Ëœ™[™\™\‘]K›YÚÛÛÜˆHœ›ÛU˜[Y\ÉŠKKJNÂ‚BB]\ËœÙ]Ù\]Y[˜ÙJ
+NÂ‚BB]\Ëœ™[™\™\‘]Kœ›Ûİ›ÙHHÂ‚BBB[›ÙNˆßK‚BBB[X]š^ˆÜ™X]IÊ
+K‚BBBXÚ[Îˆ×B‚BB_NÂ‚BBY›Üˆ
+ÛÛœİ›ÙHÙˆ[Ù[“›Ù\ÊHYˆ
+›ÙJH\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK“Øš™XİYHHÂ‚BBB[›ÙK‚BBB[X]š^ˆÜ™X]IÊ
+K‚BBBXÚ[Îˆ×B‚BB_NÂ‚BBY›Üˆ
+ÛÛœİ›ÙHÙˆ[Ù[“›Ù\ÊHYˆ
+›ÙJHYˆ
+[›ÙK”\™[	‰ˆ›ÙK”\™[OOH
+H\Ëœ™[™\™\‘]Kœ›Ûİ›ÙK˜Ú[Ëœ\Ú
+\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK“Øš™XİYJNÂ‚BBY[ÙH\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK”\™[K˜Ú[Ëœ\Ú
+\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK“Øš™XİYJNÂ‚BBZYˆ
+[Ù[‘ÛØ˜[Ù\]Y[˜Ù\ÊH›Üˆ
+]HHÈH[Ù[‘ÛØ˜[Ù\]Y[˜Ù\Ë›[™İÈ
+ÊÚJH\Ëœ™[™\™\‘]K™ÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\ÖÚWHHÂ‚BBY›Üˆ
+]HHÈH[Ù[‘Ù[ÜÙ][š[\Ë›[™İÈ
+ÊÚJH\Ëœ™[™\™\‘]K™Ù[ÜÙ][š[\ÖÛ[Ù[‘Ù[ÜÙ][š[\ÖÚWK‘Ù[ÜÙ]YHH[Ù[‘Ù[ÜÙ][š[\ÖÚWNÂ‚BBY›Üˆ
+]HHÈH[Ù[“X]\šX[Ë›[™İÈ
+ÊÚJHÂ‚BBB]\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÚWHH™]È\œ˜^J[Ù[“X]\šX[ÖÚWK“^Y\œË›[™İ
+NÂ‚BBB]\Ëœ™[™\™\‘]K›X]\šX[^Y\“›Ü›X[^\™RQÚWHH™]È\œ˜^J[Ù[“X]\šX[ÖÚWK“^Y\œË›[™İ
+NÂ‚BBB]\Ëœ™[™\™\‘]K›X]\šX[^Y\“Ü›U^\™RQÚWHH™]È\œ˜^J[Ù[“X]\šX[ÖÚWK“^Y\œË›[™İ
+NÂ‚BBB]\Ëœ™[™\™\‘]K›X]\šX[^Y\”™Y›Xİ[Û•^\™RQÚWHH™]È\œ˜^J[Ù[“X]\šX[ÖÚWK“^Y\œË›[™İ
+NÂ‚BB_B‚BB]\Ëš[\œH™]È[Ù[[\œ
+\Ëœ™[™\™\‘]JNÂ‚BB]\Ëœ\XÛ\ĞÛÛ›Û\ˆH™]È\XÛ\ĞÛÛ›Û\Š\Ëš[\œ\Ëœ™[™\™\‘]JNÂ‚BB]\ËœšX˜›ÛœĞÛÛ›Û\ˆH™]ÈšX˜›ÛœĞÛÛ›Û\Š\Ëš[\œ\Ëœ™[™\™\‘]JNÂ‚B_B‚BY\İ›ŞJ
+HÂ‚BBZYˆ
+\Ëœ\XÛ\ĞÛÛ›Û\ŠHÂ‚BBB]\Ëœ\XÛ\ĞÛÛ›Û\‹™\İ›ŞJ
+NÂ‚BBB]\Ëœ\XÛ\ĞÛÛ›Û\ˆH[Â‚BB_B‚BBZYˆ
+\ËœšX˜›ÛœĞÛÛ›Û\ŠHÂ‚BBB]\ËœšX˜›ÛœĞÛÛ›Û\‹™\İ›ŞJ
+NÂ‚BBB]\ËœšX˜›ÛœĞÛÛ›Û\ˆH[Â‚BB_B‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\ËÚ\™Yœ˜[YR[™^ÔPY™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBB]\Ë™ÜS][\Ø[\U^\™OË™\İ›ŞJ
+NÂ‚BBB]\Ë™ÜQ\^\™OË™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜU™\^Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜS›Ü›X[Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜU^ÛÛÜ™Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜQÜ›İ\Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜR[™^Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜTÚÚ[•ÙZYÚY™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜU[™Ù[Y™™\ŠHY™™\‹™\İ›ŞJ
+NÂ‚BBB]\Ë™ÜU”Õ[šY›Ü›\ĞY™™\Ë™\İ›ŞJ
+NÂ‚BBBY›Üˆ
+ÛÛœİX]\šX[Q[ˆ\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÊH›Üˆ
+ÛÛœİY™™\ˆÙˆ\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QJHY™™\‹™\İ›ŞJ
+NÂ‚BBBZYˆ
+\ËœÚÙ[]Û‘ÔU™\^Y™™\ŠHÂ‚BBBB]\ËœÚÙ[]Û‘ÔU™\^Y™™\‹™\İ›ŞJ
+NÂ‚BBBB]\ËœÚÙ[]Û‘ÔU™\^Y™™\ˆH[Â‚BBB_B‚BBBZYˆ
+\ËœÚÙ[]Û‘ÔPÛÛÜY™™\ŠHÂ‚BBBB]\ËœÚÙ[]Û‘ÔPÛÛÜY™™\‹™\İ›ŞJ
+NÂ‚BBBB]\ËœÚÙ[]Û‘ÔPÛÛÜY™™\ˆH[Â‚BBB_B‚BBBZYˆ
+\ËœÚÙ[]Û‘ÔU[šY›Ü›\ĞY™™\ŠHÂ‚BBBB]\ËœÚÙ[]Û‘ÔU[šY›Ü›\ĞY™™\‹™\İ›ŞJ
+NÂ‚BBBB]\ËœÚÙ[]Û‘ÔU[šY›Ü›\ĞY™™\ˆH[Â‚BBB_B‚BBBZYˆ
+\Ë™[•”Õ[šY›Ü›\ĞY™™\ŠHÂ‚BBBB]\Ë™[•”Õ[šY›Ü›\ĞY™™\‹™\İ›ŞJ
+NÂ‚BBBB]\Ë™[•”Õ[šY›Ü›\ĞY™™\ˆH[Â‚BBB_B‚BBBZYˆ
+\Ë˜İX™QÔU™\^Y™™\ŠHÂ‚BBBB]\Ë˜İX™QÔU™\^Y™™\‹™\İ›ŞJ
+NÂ‚BBBB]\Ë˜İX™QÔU™\^Y™™\ˆH[Â‚BBB_B‚BBBY›Üˆ
+ÛÛœİY™™\ˆÙˆ\ËÚ\™Yœ˜[YR[™^ÔPY™™\ŠHY™™\Ë™\İ›ŞJ
+NÂ‚BB_B‚BBZYˆ
+\Ë™Û
+HÂ‚BBBZYˆ
+\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[JHÂ‚BBBBZYˆ
+\ËœÚÙ[]Û•™\^ÚY\ŠHÂ‚BBBBB]\Ë™Û™]XÚÚY\Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[K\ËœÚÙ[]Û•™\^ÚY\ŠNÂ‚BBBBB]\Ë™Û™[]TÚY\Š\ËœÚÙ[]Û•™\^ÚY\ŠNÂ‚BBBBB]\ËœÚÙ[]Û•™\^ÚY\ˆH[Â‚BBBB_B‚BBBBZYˆ
+\ËœÚÙ[]Û‘œ˜YÛY[ÚY\ŠHÂ‚BBBBB]\Ë™Û™]XÚÚY\Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[K\ËœÚÙ[]Û‘œ˜YÛY[ÚY\ŠNÂ‚BBBBB]\Ë™Û™[]TÚY\Š\ËœÚÙ[]Û‘œ˜YÛY[ÚY\ŠNÂ‚BBBBB]\ËœÚÙ[]Û‘œ˜YÛY[ÚY\ˆH[Â‚BBBB_B‚BBBB]\Ë™Û™[]T›ÙÜ˜[J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[JNÂ‚BBBB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[HH[Â‚BBB_B‚BBBZYˆ
+\ËœÚY\”›ÙÜ˜[JHÂ‚BBBBZYˆ
+\Ë™\^ÚY\ŠHÂ‚BBBBB]\Ë™Û™]XÚÚY\Š\ËœÚY\”›ÙÜ˜[K\Ë™\^ÚY\ŠNÂ‚BBBBB]\Ë™Û™[]TÚY\Š\Ë™\^ÚY\ŠNÂ‚BBBBB]\Ë™\^ÚY\ˆH[Â‚BBBB_B‚BBBBZYˆ
+\Ë™œ˜YÛY[ÚY\ŠHÂ‚BBBBB]\Ë™Û™]XÚÚY\Š\ËœÚY\”›ÙÜ˜[K\Ë™œ˜YÛY[ÚY\ŠNÂ‚BBBBB]\Ë™Û™[]TÚY\Š\Ë™œ˜YÛY[ÚY\ŠNÂ‚BBBBB]\Ë™œ˜YÛY[ÚY\ˆH[Â‚BBBB_B‚BBBB]\Ë™Û™[]T›ÙÜ˜[J\ËœÚY\”›ÙÜ˜[JNÂ‚BBBB]\ËœÚY\”›ÙÜ˜[HH[Â‚BBB_B‚BBB]\Ë™\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+\Ë™[•ĞİX™[X\
+NÂ‚BBB]\Ë™\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+\Ë™[”Ü\™JNÂ‚BBB]\Ë™\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+\Ë˜ÛÛ›Û]QY™\ÙQ[ŠNÂ‚BBB]\Ë™\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+\Ëœ™Yš[\‘[ŠNÂ‚BBB]\Ë™\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+\Ëš[YÜ˜]P”‘ŠNÂ‚BBB]\Ë™Û™[]PY™™\Š\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û™[]PY™™\Š\ËœÜ]X\™U™\^Y™™\ŠNÂ‚BB_B‚B_B‚BZ[š]™\]Z\™Y[“X\Ê
+HÂ‚BBZYˆ
+\Ë›[Ù[•™\œÚ[ÛˆHYLÈ	‰ˆ
+\ÕÙX‘ÓŠ\Ë™Û
+H\Ë™]šXÙJJH\Ë›[Ù[“X]\šX[Ë™›Ü‘XXÚ
+
+X]\šX[
+HOˆÂ‚BBB[]^Y\Â‚BBBZYˆ
+X]\šX[”ÚY\ˆOOH”ÚY\—ÒÑY˜][[š]ˆ	‰ˆX]\šX[“^Y\œË›[™İOOHˆ	‰ˆ\[ÙˆX]\šX[“^Y\œÖÍWK•^\™RQOOH›[X™\ˆˆ\Ë›[Ù[•™\œÚ[ÛˆHLL	‰ˆ
+^Y\ˆHX]\šX[“^Y\œË™š[™
+
+]
+HOˆ]”ÚY\•\RYOOHH	‰ˆ]”™Y›Xİ[ÛœÕ^\™RQ
+JH	‰ˆ\[Ùˆ^Y\‹”™Y›Xİ[ÛœÕ^\™RQOOH›[X™\ˆŠHÂ‚BBBBXÛÛœİYH\Ë›[Ù[•™\œÚ[ÛˆHLL	‰ˆ^Y\ˆÈ^Y\‹”™Y›Xİ[ÛœÕ^\™RQˆX]\šX[“^Y\œÖÍWK•^\™RQÂ‚BBBB]\Ëœ™[™\™\‘]Kœ™\]Z\™Y[“X\Öİ\Ë›[Ù[•^\™\ÖÚYK’[XYÙWHHYNÂ‚BBB_B‚BB_JNÂ‚B_B‚BZ[š]Ó
+ÛÛÛ^
+HÂ‚BB]\Ë™ÛHÛÛÛ^Â‚BB]\ËœÛÙØ\™TÚÚ[›š[™ÈH\Ë™Û™Ù]\˜[Y]\Š\Ë™Û“PVÕ‘T•VÕS’Q“Ô“WÕ‘PÕÔ”ÊH
+ˆ
+PVÓ“ÑTÈ
+ÈŠNÂ‚BB]\Ë˜[š\Ûİ›ÜXÑ^H\Ë™Û™Ù]^[œÚ[ÛŠ‘Vİ^\™WÙš[\—Ø[š\Ûİ›ÜXÈŠH\Ë™Û™Ù]^[œÚ[ÛŠ“SÖ—ÑVİ^\™WÙš[\—Ø[š\Ûİ›ÜXÈŠH\Ë™Û™Ù]^[œÚ[ÛŠ•ÑP’ÒUÑVİ^\™WÙš[\—Ø[š\Ûİ›ÜXÈŠNÂ‚BB]\Ë˜ÛÛÜY™™\‘›Ø]^H\Ë™Û™Ù]^[œÚ[ÛŠ‘VØÛÛÜ—ØY™™\—Ù›Ø]ŠNÂ‚BB]\Ëš[š]™\]Z\™Y[“X\Ê
+NÂ‚BB]\Ëš[š]ÚY\œÊ
+NÂ‚BB]\Ëš[š]Y™™\œÊ
+NÂ‚BB]\Ëš[š]İX™J
+NÂ‚BB]\Ëš[š]Ü]X\™J
+NÂ‚BB]\Ëš[š]”‘“U
+
+NÂ‚BB]\Ëœ\XÛ\ĞÛÛ›Û\‹š[š]Ó
+ÛÛÛ^
+NÂ‚BB]\ËœšX˜›ÛœĞÛÛ›Û\‹š[š]Ó
+ÛÛÛ^
+NÂ‚B_B‚BX\Ş[˜È[š]ÔQ]šXÙJØ[˜\Ë]šXÙKÛÛ^
+HÂ‚BB]\Ë˜Ø[˜\ÈHØ[˜\ÎÂ‚BB]\Ë™]šXÙHH]šXÙNÂ‚BB]\Ë™ÜPÛÛ^HÛÛ^Â‚BB]\Ëš[š]™\]Z\™Y[“X\Ê
+NÂ‚BB]\Ëš[š]ÔTÚY\œÊ
+NÂ‚BB]\Ëš[š]ÔT\[[™J
+NÂ‚BB]\Ëš[š]ÔPY™™\œÊ
+NÂ‚BB]\Ëš[š]ÔU[šY›Ü›PY™™\œÊ
+NÂ‚BB]\Ëš[š]ÔS][\Ø[\U^\™J
+NÂ‚BB]\Ëš[š]ÔQ\^\™J
+NÂ‚BB]\Ëš[š]ÔQ[\U^\™J
+NÂ‚BB]\Ëš[š]İX™J
+NÂ‚BB]\Ëš[š]ÔP”‘“U
+
+NÂ‚BB]\Ëœ\XÛ\ĞÛÛ›Û\‹š[š]ÔQ]šXÙJ]šXÙJNÂ‚BB]\ËœšX˜›ÛœĞÛÛ›Û\‹š[š]ÔQ]šXÙJ]šXÙJNÂ‚B_B‚B\Ù]^\™R[XYÙJ][YÊHÂ‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBXÛÛœİ^\™HH\Ëœ™[™\™\‘]K™ÜU^\™\ÖÜ]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBBB\Ú^™NˆÚ[YËÚY[YËšZYÚK‚BBBBY›Ü›X]ˆœ™Ø˜N[›Ü›H‹‚BBBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•‚BBB_JNÂ‚BBB]\Ë™]šXÙKœ]Y]YK˜ÛÜQ^\›˜[[XYÙUÕ^\™JÈÛİ\˜ÙNˆ[YÈKÈ^\™HKÂ‚BBBB]ÚYˆ[YËÚY‚BBBBZZYÚˆ[YËšZYÚ‚BBB_JNÂ‚BBBYÙ[™\˜]SZ\Ê\Ë™]šXÙK^\™JNÂ‚BBB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚BB_H[ÙHÂ‚BBB]\Ëœ™[™\™\‘]K^\™\ÖÜ]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÜ]JNÂ‚BBB]\Ë™Û^[XYÙL‘
+\Ë™Û•VT‘WÌ‘\Ë™Û”‘ĞK\Ë™Û”‘ĞK\Ë™Û•S”ÒQÓ‘QĞ–UK[YÊNÂ‚BBBXÛÛœİ›YÜÈH\Ë›[Ù[•^\™\Ë™š[™
+
+]
+HOˆ]’[XYÙHOOH]
+OË‘›YÜÈÂ‚BBB]\ËœÙ]^\™T\˜[Y]\œÊ›YÜËYJNÂ‚BBB]\Ë™Û™Ù[™\˜]SZ\X\
+\Ë™Û•VT‘WÌ‘
+NÂ‚BBB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘[
+NÂ‚BB_B‚B_B‚B\Ù]^\™R[XYÙQ]J][XYÙQ]JHÂ‚BB[]Ûİ[HNÂ‚BBY›Üˆ
+]HHNÈH[XYÙQ]K›[™İÈ
+ÊÚK
+ÊØÛİ[
+HYˆ
+[XYÙQ]VÚWKÚYOOH[XYÙQ]VÚHHWKÚYÈˆ[XYÙQ]VÚWKšZYÚOOH[XYÙQ]VÚHHWKšZYÚÈŠHœ™XZÎÂ‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBXÛÛœİ^\™HH\Ëœ™[™\™\‘]K™ÜU^\™\ÖÜ]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBBB\Ú^™NˆÚ[XYÙQ]VÌKÚY[XYÙQ]VÌKšZYÚK‚BBBBY›Ü›X]ˆœ™Ø˜N[›Ü›H‹‚BBBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕ‚BBBB[Z\]™[Ûİ[ˆÛİ[‚BBB_JNÂ‚BBBY›Üˆ
+]HHÈHÛİ[È
+ÊÚJH\Ë™]šXÙKœ]Y]YKÜš]U^\™JÂ‚BBBB]^\™K‚BBBB[Z\]™[ˆB‚BBB_K[XYÙQ]VÚWK™]KÈ]\Ô\”›İÎˆ[XYÙQ]VÚWKÚY
+ˆKÂ‚BBBB]ÚYˆ[XYÙQ]VÚWKÚY‚BBBBZZYÚˆ[XYÙQ]VÚWKšZYÚ‚BBB_JNÂ‚BBB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚BB_H[ÙHÂ‚BBB]\Ëœ™[™\™\‘]K^\™\ÖÜ]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÜ]JNÂ‚BBBY›Üˆ
+]HHÈHÛİ[È
+ÊÚJH\Ë™Û^[XYÙL‘
+\Ë™Û•VT‘WÌ‘K\Ë™Û”‘ĞK\Ë™Û”‘ĞK\Ë™Û•S”ÒQÓ‘QĞ–UK[XYÙQ]VÚWJNÂ‚BBBXÛÛœİ›YÜÈH\Ë›[Ù[•^\™\Ë™š[™
+
+]
+HOˆ]’[XYÙHOOH]
+OË‘›YÜÈÂ‚BBB]\ËœÙ]^\™T\˜[Y]\œÊ›YÜË˜[ÙJNÂ‚BBB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘[
+NÂ‚BB_B‚B_B‚B\Ù]^\™PÛÛ\™\ÜÙY[XYÙJ]›Ü›X][XYÙQ]KÒ[™›ÊHÂ‚BB]\Ëœ™[™\™\‘]K^\™\ÖÜ]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÜ]JNÂ‚BBXÛÛœİšY]ÈH™]ÈZ[\œ˜^J[XYÙQ]JNÂ‚BB[]Ûİ[HNÂ‚BBY›Üˆ
+]HHNÈHÒ[™›Ëš[XYÙ\Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİ[XYÙHHÒ[™›Ëš[XYÙ\ÖÚWNÂ‚BBBZYˆ
+[XYÙKœÚ\KÚYHˆ	‰ˆ[XYÙKœÚ\KšZYÚHŠHÛİ[HH
+ÈNÂ‚BB_B‚BBZYˆ
+\ÕÙX‘ÓŠ\Ë™Û
+JHÂ‚BBB]\Ë™Û^İÜ˜YÙL‘
+\Ë™Û•VT‘WÌ‘Ûİ[›Ü›X]Ò[™›Ëš[XYÙ\ÖÌKœÚ\KÚYÒ[™›Ëš[XYÙ\ÖÌKœÚ\KšZYÚ
+NÂ‚BBBY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBBBXÛÛœİ[XYÙHHÒ[™›Ëš[XYÙ\ÖÚWNÂ‚BBBB]\Ë™Û˜ÛÛ\™\ÜÙY^İX’[XYÙL‘
+\Ë™Û•VT‘WÌ‘K[XYÙKœÚ\KÚY[XYÙKœÚ\KšZYÚ›Ü›X]šY]ËœİX˜\œ˜^J[XYÙK›Ù™œÙ][XYÙK›Ù™œÙ]
+È[XYÙK›[™İ
+JNÂ‚BBB_B‚BB_H[ÙH›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBBXÛÛœİ[XYÙHHÒ[™›Ëš[XYÙ\ÖÚWNÂ‚BBB]\Ë™Û˜ÛÛ\™\ÜÙY^[XYÙL‘
+\Ë™Û•VT‘WÌ‘K›Ü›X][XYÙKœÚ\KÚY[XYÙKœÚ\KšZYÚšY]ËœİX˜\œ˜^J[XYÙK›Ù™œÙ][XYÙK›Ù™œÙ]
+È[XYÙK›[™İ
+JNÂ‚BB_B‚BBXÛÛœİ›YÜÈH\Ë›[Ù[•^\™\Ë™š[™
+
+]
+HOˆ]’[XYÙHOOH]
+OË‘›YÜÈÂ‚BB]\ËœÙ]^\™T\˜[Y]\œÊ›YÜË\ÕÙX‘ÓŠ\Ë™Û
+JNÂ‚BB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘[
+NÂ‚B_B‚B\Ù]ÔU^\™PÛÛ\™\ÜÙY[XYÙJ]›Ü›X][XYÙQ]KÒ[™›ÊHÂ‚BBXÛÛœİšY]ÈH™]ÈZ[\œ˜^J[XYÙQ]JNÂ‚BB[]Ûİ[HNÂ‚BBY›Üˆ
+]HHNÈHÒ[™›Ëš[XYÙ\Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİ[XYÙHHÒ[™›Ëš[XYÙ\ÖÚWNÂ‚BBBZYˆ
+[XYÙKœÚ\KÚYH	‰ˆ[XYÙKœÚ\KšZYÚH
+HÛİ[HH
+ÈNÂ‚BB_B‚BBXÛÛœİ^\™HH\Ëœ™[™\™\‘]K™ÜU^\™\ÖÜ]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB\Ú^™NˆÙÒ[™›ËœÚ\KÚYÒ[™›ËœÚ\KšZYÚK‚BBBY›Ü›X]‚BBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕ‚BBB[Z\]™[Ûİ[ˆÛİ[‚BB_JNÂ‚BBY›Üˆ
+]HHÈHÛİ[È
+ÊÚJHÂ‚BBBXÛÛœİ[XYÙHHÒ[™›Ëš[XYÙ\ÖÚWNÂ‚BBB]\Ë™]šXÙKœ]Y]YKÜš]U^\™JÂ‚BBBB]^\™K‚BBBB[Z\]™[ˆB‚BBB_KšY]ËœİX˜\œ˜^J[XYÙK›Ù™œÙ][XYÙK›Ù™œÙ]
+È[XYÙK›[™İ
+KÈ]\Ô\”›İÎˆ[XYÙKœÚ\KÚY
+ˆ
+›Ü›X]OOH˜˜ÌK\™Ø˜K][›Ü›HˆÈˆˆ
+HKÂ‚BBBB]ÚYˆ[XYÙKœÚ\KÚY‚BBBBZZYÚˆ[XYÙKœÚ\KšZYÚ‚BBB_JNÂ‚BB_B‚BB]\Ëœ›ØÙ\ÜÑ[“X\Ê]
+NÂ‚B_B‚B\Ù]Ø[Y\˜JØ[Y\˜TÜËØ[Y\˜T]X]
+HÂ‚BBXÛÜIŠ\Ëœ™[™\™\‘]K˜Ø[Y\˜TÜËØ[Y\˜TÜÊNÂ‚BBXÛÜJ\Ëœ™[™\™\‘]K˜Ø[Y\˜T]X]Ø[Y\˜T]X]
+NÂ‚B_B‚B\Ù]YÚÜÚ][ÛŠYÚÜÊHÂ‚BBXÛÜIŠ\Ëœ™[™\™\‘]K›YÚÜËYÚÜÊNÂ‚B_B‚B\Ù]YÚÛÛÜŠYÚÛÛÜŠHÂ‚BBXÛÜIŠ\Ëœ™[™\™\‘]K›YÚÛÛÜ‹YÚÛÛÜŠNÂ‚B_B‚B\Ù]Ù\]Y[˜ÙJ[™^
+HÂ‚BB]\Ëœ™[™\™\‘]K˜[š[X][ÛˆH[™^Â‚BB]\Ëœ™[™\™\‘]K˜[š[X][Û’[™›ÈH\Ë›[Ù[”Ù\]Y[˜Ù\Öİ\Ëœ™[™\™\‘]K˜[š[X][Û—NÂ‚BB]\Ëœ™[™\™\‘]K™œ˜[YHH\Ëœ™[™\™\‘]K˜[š[X][Û’[™›Ë’[\˜[ÌNÂ‚B_B‚BYÙ]Ù\]Y[˜ÙJ
+HÂ‚BB\™]\›ˆ\Ëœ™[™\™\‘]K˜[š[X][ÛÂ‚B_B‚B\Ù]œ˜[YJœ˜[YJHÂ‚BBXÛÛœİ[™^H\Ë›[Ù[”Ù\]Y[˜Ù\Ë™š[™[™^
+
+]
+HOˆ]’[\˜[ÌHHœ˜[YH	‰ˆ]’[\˜[ÌWHHœ˜[YJNÂ‚BBZYˆ
+[™^
+H™]\›Â‚BB]\Ëœ™[™\™\‘]K˜[š[X][ÛˆH[™^Â‚BB]\Ëœ™[™\™\‘]K˜[š[X][Û’[™›ÈH\Ë›[Ù[”Ù\]Y[˜Ù\Öİ\Ëœ™[™\™\‘]K˜[š[X][Û—NÂ‚BB]\Ëœ™[™\™\‘]K™œ˜[YHHœ˜[YNÂ‚B_B‚BYÙ]œ˜[YJ
+HÂ‚BB\™]\›ˆ\Ëœ™[™\™\‘]K™œ˜[YNÂ‚B_B‚B\Ù]X[PÛÛÜŠÛÛÜŠHÂ‚BBXÛÜIŠ\Ëœ™[™\™\‘]KX[PÛÛÜ‹ÛÛÜŠNÂ‚B_B‚B]\]J[JHÂ‚BB]\Ëœ™[™\™\‘]K™œ˜[YH
+ÏH[NÂ‚BBZYˆ
+\Ëœ™[™\™\‘]K™œ˜[YHˆ\Ëœ™[™\™\‘]K˜[š[X][Û’[™›Ë’[\˜[ÌWJH\Ëœ™[™\™\‘]K™œ˜[YHH\Ëœ™[™\™\‘]K˜[š[X][Û’[™›Ë’[\˜[ÌNÂ‚BB]\Ë\]QÛØ˜[Ù\]Y[˜Ù\Ê[JNÂ‚BB]\Ë\]S›ÙJ\Ëœ™[™\™\‘]Kœ›Ûİ›ÙJNÂ‚BB]\Ëœ\XÛ\ĞÛÛ›Û\‹\]J[JNÂ‚BB]\ËœšX˜›ÛœĞÛÛ›Û\‹\]J[JNÂ‚BBY›Üˆ
+]HHÈH\Ë›[Ù[‘Ù[ÜÙ]Ë›[™İÈ
+ÊÚJH\Ëœ™[™\™\‘]K™Ù[ÜÙ][VÚWHH\Ë™š[™[JJNÂ‚BBY›Üˆ
+]X]\šX[YHÈX]\šX[Y\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQ›[™İÈ
+ÊÛX]\šX[Y
+H›Üˆ
+]^Y\’YHÈ^Y\’Y\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[YK›[™İÈ
+ÊÛ^Y\’Y
+HÂ‚BBBXÛÛœİ^Y\ˆH\Ë›[Ù[“X]\šX[ÖÛX]\šX[YK“^Y\œÖÛ^Y\’YNÂ‚BBBXÛÛœİ^\™RQH^Y\‹•^\™RQÂ‚BBBXÛÛœİ›Ü›X[^\™RQH^Y\‹“›Ü›X[^\™RQÂ‚BBBXÛÛœİÔ“U^\™RQH^Y\‹“Ô“U^\™RQÂ‚BBBXÛÛœİ™Y›Xİ[ÛœÕ^\™RQH^Y\‹”™Y›Xİ[ÛœÕ^\™RQÂ‚BBBZYˆ
+\[Ùˆ^\™RQOOH›[X™\ˆŠH\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[YVÛ^Y\’YHH^\™RQÂ‚BBBY[ÙH\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[YVÛ^Y\’YHH\Ëš[\œ›[J^\™RQ
+NÂ‚BBBZYˆ
+\[Ùˆ›Ü›X[^\™RQOOH[™Yš[™YŠH\Ëœ™[™\™\‘]K›X]\šX[^Y\“›Ü›X[^\™RQÛX]\šX[YVÛ^Y\’YHH\[Ùˆ›Ü›X[^\™RQOOH›[X™\ˆˆÈ›Ü›X[^\™RQˆ\Ëš[\œ›[J›Ü›X[^\™RQ
+NÂ‚BBBZYˆ
+\[ÙˆÔ“U^\™RQOOH[™Yš[™YŠH\Ëœ™[™\™\‘]K›X]\šX[^Y\“Ü›U^\™RQÛX]\šX[YVÛ^Y\’YHH\[ÙˆÔ“U^\™RQOOH›[X™\ˆˆÈÔ“U^\™RQˆ\Ëš[\œ›[JÔ“U^\™RQ
+NÂ‚BBBZYˆ
+\[Ùˆ™Y›Xİ[ÛœÕ^\™RQOOH[™Yš[™YŠH\Ëœ™[™\™\‘]K›X]\šX[^Y\”™Y›Xİ[Û•^\™RQÛX]\šX[YVÛ^Y\’YHH\[Ùˆ™Y›Xİ[ÛœÕ^\™RQOOH›[X™\ˆˆÈ™Y›Xİ[ÛœÕ^\™RQˆ\Ëš[\œ›[J™Y›Xİ[ÛœÕ^\™RQ
+NÂ‚BB_B‚B_B‚B\™[™\Š]“X]š^X]š^ÈÚ\™Yœ˜[YK[‹]™[Ù‘]Z[H\ÙQ[š\›Û›Y[X\H˜[ÙKÚYİÓX\^\™KÚYİÓX\X]š^ÚYİĞšX\ËÚYİÔÛ[Ûİ[™Ôİ\\^\™U\™Ù]JHÂ‚BBZYˆ
+\^\™U\™Ù]	‰ˆ]\Ëš\Ò
+H™]\›Â‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBZYˆ
+\Ë™ÜS][\Ø[\U^\™KÚYOOH\Ë˜Ø[˜\ËÚY\Ë™ÜS][\Ø[\U^\™KšZYÚOOH\Ë˜Ø[˜\ËšZYÚ
+HÂ‚BBBB]\Ë™ÜS][\Ø[\U^\™K™\İ›ŞJ
+NÂ‚BBBB]\Ëš[š]ÔS][\Ø[\U^\™J
+NÂ‚BBB_B‚BBBZYˆ
+\Ë™ÜQ\^\™KÚYOOH\Ë˜Ø[˜\ËÚY\Ë™ÜQ\^\™KšZYÚOOH\Ë˜Ø[˜\ËšZYÚ
+HÂ‚BBBB]\Ë™ÜQ\^\™K™\İ›ŞJ
+NÂ‚BBBB]\Ëš[š]ÔQ\^\™J
+NÂ‚BBB_B‚BBB[]™[™\”\ÜÑ\ØÜš\ÜÂ‚BBBZYˆ
+\^\™U\™Ù]
+H™[™\”\ÜÑ\ØÜš\ÜˆHÂ‚BBBB[X™[ˆœÚYİÈ™[™\”\ÜÈ‹‚BBBBXÛÛÜ]XÚY[Îˆ×K‚BBBBY\İ[˜Ú[]XÚY[ˆÂ‚BBBBB]šY]Îˆ\^\™U\™Ù]˜Ü™X]UšY]Ê
+K‚BBBBBY\ÛX\•˜[YNˆK‚BBBBBY\ØYÜˆ˜ÛX\ˆ‹‚BBBBBY\İÜ™SÜˆœİÜ™H‚‚BBBB_B‚BBB_NÂ‚BBBY[ÙHÂ‚BBBB\™[™\”\ÜÑ\ØÜš\ÜˆH\Ë™ÜT™[™\”\ÜÑ\ØÜš\ÜÂ‚BBBBZYˆ
+USTĞSTHˆJHÂ‚BBBBB]\Ë™ÜT™[™\”\ÜÑ\ØÜš\Ü‹˜ÛÛÜ]XÚY[ÖÌKšY]ÈH\Ë™ÜS][\Ø[\U^\™K˜Ü™X]UšY]Ê
+NÂ‚BBBBB]\Ë™ÜT™[™\”\ÜÑ\ØÜš\Ü‹˜ÛÛÜ]XÚY[ÖÌKœ™\ÛÛ™U\™Ù]H\Ë™ÜPÛÛ^™Ù]İ\œ™[^\™J
+K˜Ü™X]UšY]Ê
+NÂ‚BBBB_H[ÙH\Ë™ÜT™[™\”\ÜÑ\ØÜš\Ü‹˜ÛÛÜ]XÚY[ÖÌKšY]ÈH\Ë™ÜPÛÛ^™Ù]İ\œ™[^\™J
+K˜Ü™X]UšY]Ê
+NÂ‚BBBB]\Ë™ÜT™[™\”\ÜÑ\ØÜš\Ü‹™\İ[˜Ú[]XÚY[HÂ‚BBBBB]šY]Îˆ\Ë™ÜQ\^\™K˜Ü™X]UšY]Ê
+K‚BBBBBY\ÛX\•˜[YNˆK‚BBBBBY\ØYÜˆ˜ÛX\ˆ‹‚BBBBBY\İÜ™SÜˆœİÜ™H‚‚BBBB_NÂ‚BBB_B‚BBBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\Š
+NÂ‚BBBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊ™[™\”\ÜÑ\ØÜš\ÜŠNÂ‚BBBZYˆ
+[ŠH\Ëœ™[™\‘[š\›Û›Y[ÔJ\ÜË]“X]š^X]š^
+NÂ‚BBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+È
+ˆPVÓ“ÑTÊNÂ‚BBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBB[›Ù\ÓX]šXÙ\Îˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËLMˆ
+ˆPVÓ“ÑTÊB‚BBB_NÂ‚BBBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BBBY›Üˆ
+]ˆHÈˆPVÓ“ÑTÎÈ
+ÊÚŠHYˆ
+\Ëœ™[™\™\‘]K››Ù\ÖÚ—JH”Õ[šY›Ü›\ÕšY]ÜË››Ù\ÓX]šXÙ\ËœÙ]
+\Ëœ™[™\™\‘]K››Ù\ÖÚ—K›X]š^ˆ
+ˆMŠNÂ‚BBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\Š\Ë™ÜU”Õ[šY›Ü›\ĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBY›Üˆ
+]HHÈH\Ë›[Ù[‘Ù[ÜÙ]Ë›[™İÈ
+ÊÚJHÂ‚BBBBXÛÛœİÙ[ÜÙ]H\Ë›[Ù[‘Ù[ÜÙ]ÖÚWNÂ‚BBBBZYˆ
+\Ëœ™[™\™\‘]K™Ù[ÜÙ][VÚWHYKMŠHÛÛ[YNÂ‚BBBBZYˆ
+Ù[ÜÙ]“]™[Ù‘]Z[OOH›ÚY	‰ˆÙ[ÜÙ]“]™[Ù‘]Z[OOH]™[Ù‘]Z[
+HÛÛ[YNÂ‚BBBBZYˆ
+Ú\™Yœ˜[YH	‰ˆ]\ËÚ\™Yœ˜[YR[™^ÔPY™™\–ÚWJH\Ë˜Ü™X]UÚ\™Yœ˜[YQÔPY™™\ŠJNÂ‚BBBBXÛÛœİX]\šX[QHÙ[ÜÙ]“X]\šX[QÂ‚BBBBXÛÛœİX]\šX[H\Ë›[Ù[“X]\šX[ÖÛX]\šX[QNÂ‚BBBB\\ÜËœÙ]™\^Y™™\Š\Ë™ÜU™\^Y™™\–ÚWJNÂ‚BBBB\\ÜËœÙ]™\^Y™™\ŠK\Ë™ÜS›Ü›X[Y™™\–ÚWJNÂ‚BBBB\\ÜËœÙ]™\^Y™™\Š‹\Ë™ÜU^ÛÛÜ™Y™™\–ÚWJNÂ‚BBBBZYˆ
+\Ëš\Ò
+HÂ‚BBBBB\\ÜËœÙ]™\^Y™™\ŠË\Ë™ÜU[™Ù[Y™™\–ÚWJNÂ‚BBBBB\\ÜËœÙ]™\^Y™™\Š\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWJNÂ‚BBBBB\\ÜËœÙ]™\^Y™™\ŠK\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWJNÂ‚BBBB_H[ÙH\ÜËœÙ]™\^Y™™\ŠË\Ë™ÜQÜ›İ\Y™™\–ÚWJNÂ‚BBBB\\ÜËœÙ][™^Y™™\ŠÚ\™Yœ˜[YHÈ\ËÚ\™Yœ˜[YR[™^ÔPY™™\–ÚWHˆ\Ë™ÜR[™^Y™™\–ÚWKZ[MˆŠNÂ‚BBBBZYˆ
+\Ëš\Ò
+HÂ‚BBBBBXÛÛœİ˜\ÙS^Y\ˆHX]\šX[“^Y\œÖÌNÂ‚BBBBBZYˆ
+\^\™U\™Ù]	‰ˆQ’ST—ÓSÑT×ÕÒUÑTÕÔ’UKš\Ê˜\ÙS^Y\‹‘š[\“[ÙH
+JHÛÛ[YNÂ‚BBBBBXÛÛœİ\[[™HH\^\™U\™Ù]È\Ë™ÜTÚYİÔ\[[™HˆÚ\™Yœ˜[YHÈ\Ë™ÜUÚ\™Yœ˜[YT\[[™Hˆ\Ë™Ù]ÔT\[[™J˜\ÙS^Y\ŠNÂ‚BBBBB\\ÜËœÙ]\[[™J\[[™JNÂ‚BBBBBXÛÛœİ^\™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[QNÂ‚BBBBBXÛÛœİ›Ü›X[^™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\“›Ü›X[^\™RQÛX]\šX[QNÂ‚BBBBBXÛÛœİÜ›U^™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\“Ü›U^\™RQÛX]\šX[QNÂ‚BBBBBXÛÛœİ[•^™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\”™Y›Xİ[Û•^\™RQÛX]\šX[QNÂ‚BBBBBXÛÛœİY™\ÙU^\™RQH^\™\ÖÌNÂ‚BBBBBXÛÛœİY™\ÙU^\™HH\Ë›[Ù[•^\™\ÖÙY™\ÙU^\™RQNÂ‚BBBBBXÛÛœİ›Ü›X[^\™RQH˜\ÙS^Y\Ë”ÚY\•\RYOOHHÈ›Ü›X[^™\ÖÌHˆ^\™\ÖÌWNÂ‚BBBBBXÛÛœİ›Ü›X[^\™HH\Ë›[Ù[•^\™\ÖÛ›Ü›X[^\™RQNÂ‚BBBBBXÛÛœİÜ›U^\™RQH˜\ÙS^Y\Ë”ÚY\•\RYOOHHÈÜ›U^™\ÖÌHˆ^\™\ÖÌ—NÂ‚BBBBBXÛÛœİÜ›U^\™HH\Ë›[Ù[•^\™\ÖÛÜ›U^\™RQNÂ‚BBBBBXÛÛœİ[•^\™RQH˜\ÙS^Y\Ë”ÚY\•\RYOOHHÈ[•^™\ÖÌHˆ^\™\ÖÍWNÂ‚BBBBBXÛÛœİ[•^\™R[XYÙHH\Ë›[Ù[•^\™\ÖÙ[•^\™RQOË’[XYÙNÂ‚BBBBBXÛÛœİ\œ˜YX[˜ÙSX\H\Ëœ™[™\™\‘]K™ÜR\œ˜YX[˜ÙSX\Ù[•^\™R[XYÙWNÂ‚BBBBBXÛÛœİ™Yš[\™Y[ˆH\Ëœ™[™\™\‘]K™ÜT™Yš[\™Y[“X\Ù[•^\™R[XYÙWNÂ‚BBBBBXÛÛœİ\Ñ[ˆH[ˆ	‰ˆ\œ˜YX[˜ÙSX\	‰ˆ™Yš[\™Y[Â‚BBBBB]\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QHH×NÂ‚BBBBB[]ÜQ”Õ[šY›Ü›\ĞY™™\ˆH\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QVÌNÂ‚BBBBBZYˆ
+YÜQ”Õ[šY›Ü›\ĞY™™\ŠHÜQ”Õ[šY›Ü›\ĞY™™\ˆH\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QVÌHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBBB[X™[ˆœÈ[šY›Ü›\È	ÛX]\šX[QX‚BBBBBB\Ú^™NˆNL‹‚BBBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBBB_JNÂ‚BBBBBXÛÛœİ™]^[š[HH\Ë™Ù]^ÛÛÜ™X]š^
+˜\ÙS^Y\ŠNÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠNLŠNÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBBBB\™\XÙXX›PÛÛÜˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÊK‚BBBBBBY\ØØ\™[S]™[ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËL‹JK‚BBBBBB]™\^[š[Nˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËM‹LŠK‚BBBBBB[YÚÜÎˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÊK‚BBBBBBZ\Ñ[ˆ™]ÈZ[Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÍ‹JK‚BBBBBB[YÚÛÛÜˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÊK‚BBBBBB]Ú\™Yœ˜[YNˆ™]ÈZ[Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËL‹JK‚BBBBBBXØ[Y\˜TÜÎˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËM‹ÊK‚BBBBBB\ÚYİÔ\˜[\Îˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËLL‹ÊK‚BBBBBB\ÚYİÓX\YÚX]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËLMŠB‚BBBBB_NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœ™\XÙXX›PÛÛÜ‹œÙ]
+\Ëœ™[™\™\‘]KX[PÛÛÜŠNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\ØØ\™[S]™[œÙ]
+Ø˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[ÈÍHˆJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJÊJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJËŠK
+NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJ‹JK
+NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË›YÚÜËœÙ]
+\Ëœ™[™\™\‘]K›YÚÜÊNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË›YÚÛÛÜ‹œÙ]
+\Ëœ™[™\™\‘]K›YÚÛÛÜŠNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË˜Ø[Y\˜TÜËœÙ]
+\Ëœ™[™\™\‘]K˜Ø[Y\˜TÜÊNÂ‚BBBBBZYˆ
+ÚYİÓX\^\™H	‰ˆÚYİÓX\X]š^
+HÂ‚BBBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœÚYİÔ\˜[\ËœÙ]
+Â‚BBBBBBBLK‚BBBBBBB\ÚYİĞšX\ÈÏÈYKM‹‚BBBBBBB\ÚYİÔÛ[Ûİ[™Ôİ\ÏÈHÈL‚BBBBBBWJNÂ‚BBBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœÚYİÓX\YÚX]š^œÙ]
+ÚYİÓX\X]š^
+NÂ‚BBBBB_H[ÙHÂ‚BBBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœÚYİÔ\˜[\ËœÙ]
+Â‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBWJNÂ‚BBBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœÚYİÓX\YÚX]š^œÙ]
+Â‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBWJNÂ‚BBBBB_B‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËš\Ñ[‹œÙ]
+Ú\Ñ[ˆÈHˆJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËÚ\™Yœ˜[YKœÙ]
+İÚ\™Yœ˜[YHÈHˆJNÂ‚BBBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠÜQ”Õ[šY›Ü›\ĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBBXÛÛœİœĞš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBBB[X™[ˆœÈ[šY›Ü›\È	ÛX]\šX[QX‚BBBBBB[^[İ]ˆ\Ë™œĞš[™Ü›İ\^[İ]‚BBBBBBY[šY\ÎˆÂ‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‚BBBBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆÜQ”Õ[šY›Ü›\ĞY™™\ˆB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆK‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜTØ[\\œÖÙY™\ÙU^\™RQB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‹‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+\Ëœ™[™\™\‘]K™ÜU^\™\ÖÙY™\ÙU^\™K’[XYÙWH\Ëœ™[™\™\‘]K™ÜQ[\U^\™JK˜Ü™X]UšY]Ê
+B‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆË‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜTØ[\\œÖÛ›Ü›X[^\™RQB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+\Ëœ™[™\™\‘]K™ÜU^\™\ÖÛ›Ü›X[^\™K’[XYÙWH\Ëœ™[™\™\‘]K™ÜQ[\U^\™JK˜Ü™X]UšY]Ê
+B‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆK‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜTØ[\\œÖÛÜ›U^\™RQB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‹‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+\Ëœ™[™\™\‘]K™ÜU^\™\ÖÛÜ›U^\™K’[XYÙWH\Ëœ™[™\™\‘]K™ÜQ[\U^\™JK˜Ü™X]UšY]Ê
+B‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆË‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜQ\Ø[\\‚‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+ÚYİÓX\^\™H\Ëœ™[™\™\‘]K™ÜQ\[\U^\™JK˜Ü™X]UšY]Ê
+B‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆK‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™Yš[\‘[”Ø[\\‚‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆL‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+\œ˜YX[˜ÙSX\\Ëœ™[™\™\‘]K™ÜQ[\PİX™U^\™JK˜Ü™X]UšY]ÊÈ[Y[œÚ[Ûˆ˜İX™HˆJB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆLK‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™Yš[\‘[”Ø[\\‚‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆL‹‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+™Yš[\™Y[ˆ\Ëœ™[™\™\‘]K™ÜQ[\PİX™U^\™JK˜Ü™X]UšY]ÊÈ[Y[œÚ[Ûˆ˜İX™HˆJB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆLË‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ë™ÜPœ™”Ø[\\‚‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆM‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ë™ÜPœ™“U˜Ü™X]UšY]Ê
+B‚BBBBBBB_B‚BBBBBBWB‚BBBBB_JNÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+\Ë™ÜU”Õ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+KœĞš[™Ü›İ\
+NÂ‚BBBBB\\ÜË™˜]Ò[™^Y
+Ú\™Yœ˜[YHÈÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+ˆˆˆÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+NÂ‚BBBB_H[ÙH›Üˆ
+]ˆHÈˆX]\šX[“^Y\œË›[™İÈ
+ÊÚŠHÂ‚BBBBBXÛÛœİ^Y\ˆHX]\šX[“^Y\œÖÚ—NÂ‚BBBBBXÛÛœİ^\™RQH\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[QVÚ—NÂ‚BBBBBXÛÛœİ^\™HH\Ë›[Ù[•^\™\Öİ^\™RQNÂ‚BBBBBXÛÛœİ\[[™HHÚ\™Yœ˜[YHÈ\Ë™ÜUÚ\™Yœ˜[YT\[[™Hˆ\Ë™Ù]ÔT\[[™J^Y\ŠNÂ‚BBBBB\\ÜËœÙ]\[[™J\[[™JNÂ‚BBBBB]\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QHH×NÂ‚BBBBB[]ÜQ”Õ[šY›Ü›\ĞY™™\ˆH\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QVÚ—NÂ‚BBBBBZYˆ
+YÜQ”Õ[šY›Ü›\ĞY™™\ŠHÜQ”Õ[šY›Ü›\ĞY™™\ˆH\Ë™ÜQ”Õ[šY›Ü›\ĞY™™\œÖÛX]\šX[QVÚ—HH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBBB[X™[ˆœÈ[šY›Ü›\È	ÛX]\šX[QH	ÚŸX‚BBBBBB\Ú^™Nˆ‚BBBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBBB_JNÂ‚BBBBBXÛÛœİ™]^[š[HH\Ë™Ù]^ÛÛÜ™X]š^
+^Y\ŠNÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\Š
+NÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBBBB\™\XÙXX›PÛÛÜˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÊK‚BBBBBB\™\XÙXX›U\Nˆ™]ÈZ[Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËL‹JK‚BBBBBBY\ØØ\™[S]™[ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËM‹JK‚BBBBBB]Ú\™Yœ˜[YNˆ™]ÈZ[Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËŒJK‚BBBBBB]™\^[š[Nˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËÌ‹LŠB‚BBBBB_NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœ™\XÙXX›PÛÛÜ‹œÙ]
+\Ëœ™[™\™\‘]KX[PÛÛÜŠNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËœ™\XÙXX›U\KœÙ]
+İ^\™K”™\XÙXX›RYJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\ØØ\™[S]™[œÙ]
+Û^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[ÈÍHˆJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJÊJNÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJËŠK
+NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜË™\^[š[KœÙ]
+™]^[š[KœÛXÙJ‹JK
+NÂ‚BBBBBQ”Õ[šY›Ü›\ÕšY]ÜËÚ\™Yœ˜[YKœÙ]
+İÚ\™Yœ˜[YHÈHˆJNÂ‚BBBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠÜQ”Õ[šY›Ü›\ĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBBXÛÛœİœĞš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBBB[X™[ˆœÈ[šY›Ü›\È	ÛX]\šX[QH	ÚŸX‚BBBBBB[^[İ]ˆ\Ë™œĞš[™Ü›İ\^[İ]‚BBBBBBY[šY\ÎˆÂ‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‚BBBBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆÜQ”Õ[šY›Ü›\ĞY™™\ˆB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™ÎˆK‚BBBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜTØ[\\œÖİ^\™RQB‚BBBBBBB_K‚BBBBBBB^Â‚BBBBBBBBXš[™[™Îˆ‹‚BBBBBBBB\™\Ûİ\˜ÙNˆ
+\Ëœ™[™\™\‘]K™ÜU^\™\Öİ^\™K’[XYÙWH\Ëœ™[™\™\‘]K™ÜQ[\U^\™JK˜Ü™X]UšY]Ê
+B‚BBBBBBB_B‚BBBBBBWB‚BBBBB_JNÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+\Ë™ÜU”Õ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+KœĞš[™Ü›İ\
+NÂ‚BBBBB\\ÜË™˜]Ò[™^Y
+Ú\™Yœ˜[YHÈÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+ˆˆˆÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+NÂ‚BBBB_B‚BBB_B‚BBB]\Ëœ\XÛ\ĞÛÛ›Û\‹œ™[™\‘ÔJ\ÜË]“X]š^X]š^
+NÂ‚BBB]\ËœšX˜›ÛœĞÛÛ›Û\‹œ™[™\‘ÔJ\ÜË]“X]š^X]š^
+NÂ‚BBB\\ÜË™[™
+
+NÂ‚BBBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BBB\™]\›Â‚BB_B‚BBZYˆ
+[ŠH\Ëœ™[™\‘[š\›Û›Y[
+]“X]š^X]š^
+NÂ‚BB]\Ë™Û\ÙT›ÙÜ˜[J\ËœÚY\”›ÙÜ˜[JNÂ‚BB]\Ë™Û[šY›Ü›SX]š^Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœX]š^[šY›Ü›K˜[ÙKX]š^
+NÂ‚BB]\Ë™Û[šY›Ü›SX]š^Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›]“X]š^[šY›Ü›K˜[ÙK]“X]š^
+NÂ‚BB]\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÚ\™Yœ˜[YU[šY›Ü›KÚ\™Yœ˜[YHÈHˆ
+NÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]JNÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ğ]šX]JNÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË^\™PÛÛÜ™]šX]JNÂ‚BBZYˆ
+\Ëš\Ò
+HÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚÚ[]šX]JNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÙZYÚ]šX]JNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË[™Ù[]šX]JNÂ‚BB_H[ÙHYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊH\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™Ü›İ\]šX]JNÂ‚BBZYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊHÂ‚BBBY›Üˆ
+]ˆHÈˆPVÓ“ÑTÎÈ
+ÊÚŠHYˆ
+\Ëœ™[™\™\‘]K››Ù\ÖÚ—JH\Ë™Û[šY›Ü›SX]š^Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ù\ÓX]šXÙ\Ğ]šX]\ÖÚ—K˜[ÙK\Ëœ™[™\™\‘]K››Ù\ÖÚ—K›X]š^
+NÂ‚BB_B‚BBY›Üˆ
+]HHÈH\Ë›[Ù[‘Ù[ÜÙ]Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİÙ[ÜÙ]H\Ë›[Ù[‘Ù[ÜÙ]ÖÚWNÂ‚BBBZYˆ
+\Ëœ™[™\™\‘]K™Ù[ÜÙ][VÚWHYKMŠHÛÛ[YNÂ‚BBBZYˆ
+Ù[ÜÙ]“]™[Ù‘]Z[OOH›ÚY	‰ˆÙ[ÜÙ]“]™[Ù‘]Z[OOH]™[Ù‘]Z[
+HÛÛ[YNÂ‚BBBZYˆ
+\ËœÛÙØ\™TÚÚ[›š[™ÊH\Ë™Ù[™\˜]QÙ[ÜÙ]™\XÙ\ÊJNÂ‚BBBXÛÛœİX]\šX[QHÙ[ÜÙ]“X]\šX[QÂ‚BBBXÛÛœİX]\šX[H\Ë›[Ù[“X]\šX[ÖÛX]\šX[QNÂ‚BBBZYˆ
+\Ëš\Ò
+HÂ‚BBBB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›YÚÜÕ[šY›Ü›K\Ëœ™[™\™\‘]K›YÚÜÊNÂ‚BBBB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›YÚÛÛÜ•[šY›Ü›K\Ëœ™[™\™\‘]K›YÚÛÛÜŠNÂ‚BBBB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË˜Ø[Y\˜TÜÕ[šY›Ü›K\Ëœ™[™\™\‘]K˜Ø[Y\˜TÜÊNÂ‚BBBBZYˆ
+ÚYİÓX\^\™H	‰ˆÚYİÓX\X]š^
+HÂ‚BBBBB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÔ\˜[\Õ[šY›Ü›KKÚYİĞšX\ÈÏÈYKM‹ÚYİÔÛ[Ûİ[™Ôİ\ÏÈHÈL
+NÂ‚BBBBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LÊNÂ‚BBBBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘ÚYİÓX\^\™JNÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÓX\Ø[\\•[šY›Ü›KÊNÂ‚BBBBB]\Ë™Û[šY›Ü›SX]š^Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÓX\YÚX]š^[šY›Ü›K˜[ÙKÚYİÓX\X]š^
+NÂ‚BBBB_H[ÙH\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÔ\˜[\Õ[šY›Ü›K
+NÂ‚BBBBXÛÛœİ[•^\™RYH\Ë›[Ù[•™\œÚ[ÛˆHLL	‰ˆX]\šX[“^Y\œË™š[™
+
+]
+HOˆ]”ÚY\•\RYOOHH	‰ˆ\[Ùˆ]”™Y›Xİ[ÛœÕ^\™RQOOH›[X™\ˆŠOË”™Y›Xİ[ÛœÕ^\™RQX]\šX[“^Y\œÖÍWOË•^\™RQÂ‚BBBBXÛÛœİ[•^\™HH\Ë›[Ù[•^\™\ÖÙ[•^\™RYOË’[XYÙNÂ‚BBBBXÛÛœİ\œ˜YX[˜ÙSX\H\Ëœ™[™\™\‘]Kš\œ˜YX[˜ÙSX\Ù[•^\™WNÂ‚BBBBXÛÛœİ™Yš[\™Y[ˆH\Ëœ™[™\™\‘]Kœ™Yš[\™Y[“X\Ù[•^\™WNÂ‚BBBBZYˆ
+\ÙQ[š\›Û›Y[X\	‰ˆ\œ˜YX[˜ÙSX\	‰ˆ™Yš[\™Y[ŠHÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\Ñ[•[šY›Ü›KJNÂ‚BBBBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘M
+NÂ‚BBBBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT\œ˜YX[˜ÙSX\
+NÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\œ˜YX[˜ÙSX\[šY›Ü›K
+NÂ‚BBBBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘MJNÂ‚BBBBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT™Yš[\™Y[ŠNÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™Yš[\™Y[•[šY›Ü›KJNÂ‚BBBBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘MŠNÂ‚BBBBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ë˜œ™“U
+NÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË˜œ™“U[šY›Ü›KŠNÂ‚BBBB_H[ÙHÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\Ñ[•[šY›Ü›K
+NÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\œ˜YX[˜ÙSX\[šY›Ü›K
+NÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™Yš[\™Y[•[šY›Ü›KJNÂ‚BBBBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË˜œ™“U[šY›Ü›KŠNÂ‚BBBB_B‚BBBB]\ËœÙ]^Y\”›ÜÒ
+X]\šX[QX]\šX[“^Y\œÊNÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™\^Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë››Ü›X[Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ğ]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë^ÛÛÜ™Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË^\™PÛÛÜ™]šX]K‹\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÚÚ[•ÙZYÚY™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚÚ[]šX]K\Ë™Û•S”ÒQÓ‘QĞ–UK˜[ÙK
+NÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÙZYÚ]šX]K\Ë™Û•S”ÒQÓ‘QĞ–UKYK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë[™Ù[Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË[™Ù[]šX]K\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBBZYˆ
+Ú\™Yœ˜[YH	‰ˆ]\ËÚ\™Yœ˜[YR[™^Y™™\–ÚWJH\Ë˜Ü™X]UÚ\™Yœ˜[YPY™™\ŠJNÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹Ú\™Yœ˜[YHÈ\ËÚ\™Yœ˜[YR[™^Y™™\–ÚWHˆ\Ëš[™^Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™˜]Ñ[[Y[ÊÚ\™Yœ˜[YHÈ\Ë™Û“S‘TÈˆ\Ë™Û•’PS‘ÓTËÚ\™Yœ˜[YHÈÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+ˆˆˆÙ[ÜÙ]‘˜XÙ\Ë›[™İ\Ë™Û•S”ÒQÓ‘QÔÒÔ•
+NÂ‚BBBBZYˆ
+ÚYİÓX\^\™H	‰ˆÚYİÓX\X]š^
+HÂ‚BBBBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LÊNÂ‚BBBBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘[
+NÂ‚BBBB_B‚BBB_H[ÙH›Üˆ
+]ˆHÈˆX]\šX[“^Y\œË›[™İÈ
+ÊÚŠHÂ‚BBBB]\ËœÙ]^Y\”›ÜÊX]\šX[“^Y\œÖÚ—K\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[QVÚ—K\Ëœ™[™\™\‘]K™Ù[ÜÙ][VÚWJNÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™\^Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë››Ü›X[Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ğ]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë^ÛÛÜ™Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË^\™PÛÛÜ™]šX]K‹\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBBBZYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊHÂ‚BBBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™Ü›İ\Y™™\–ÚWJNÂ‚BBBBB]\Ë™Û™\^]šX”Ú[\Š\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™Ü›İ\]šX]K\Ë™Û•S”ÒQÓ‘QÔÒÔ•˜[ÙK
+NÂ‚BBBB_B‚BBBBZYˆ
+Ú\™Yœ˜[YH	‰ˆ]\ËÚ\™Yœ˜[YR[™^Y™™\–ÚWJH\Ë˜Ü™X]UÚ\™Yœ˜[YPY™™\ŠJNÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹Ú\™Yœ˜[YHÈ\ËÚ\™Yœ˜[YR[™^Y™™\–ÚWHˆ\Ëš[™^Y™™\–ÚWJNÂ‚BBBB]\Ë™Û™˜]Ñ[[Y[ÊÚ\™Yœ˜[YHÈ\Ë™Û“S‘TÈˆ\Ë™Û•’PS‘ÓTËÚ\™Yœ˜[YHÈÙ[ÜÙ]‘˜XÙ\Ë›[™İ
+ˆˆˆÙ[ÜÙ]‘˜XÙ\Ë›[™İ\Ë™Û•S”ÒQÓ‘QÔÒÔ•
+NÂ‚BBB_B‚BB_B‚BB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]JNÂ‚BB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ğ]šX]JNÂ‚BB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË^\™PÛÛÜ™]šX]JNÂ‚BBZYˆ
+\Ëš\Ò
+HÂ‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚÚ[]šX]JNÂ‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÙZYÚ]šX]JNÂ‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË[™Ù[]šX]JNÂ‚BB_H[ÙHYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊH\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™Ü›İ\]šX]JNÂ‚BB]\Ëœ\XÛ\ĞÛÛ›Û\‹œ™[™\Š]“X]š^X]š^
+NÂ‚BB]\ËœšX˜›ÛœĞÛÛ›Û\‹œ™[™\Š]“X]š^X]š^
+NÂ‚B_B‚B\™[™\‘[š\›Û›Y[ÔJ\ÜË]“X]š^X]š^
+HÂ‚BB\\ÜËœÙ]\[[™J\Ë™[”Y\[[™JNÂ‚BBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+NÂ‚BBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠB‚BB_NÂ‚BBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\Š\Ë™[•”Õ[šY›Ü›\ĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BB\\ÜËœÙ]š[™Ü›İ\
+\Ë™[•”Ğš[™Ü›İ\
+NÂ‚BBY›Üˆ
+ÛÛœİ][ˆ\Ëœ™[™\™\‘]K™ÜQ[•^\™\ÊHÂ‚BBBXÛÛœİœÕ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBB[X™[ˆ[ˆœÈ[šY›Ü›\È	Ü]X‚BBBB[^[İ]ˆ\Ë™[‘”Ğš[™Ü›İ\^[İ]‚BBBBY[šY\ÎˆŞÂ‚BBBBBXš[™[™Îˆ‚BBBBB\™\Ûİ\˜ÙNˆ\Ë™[”Ø[\\‚‚BBBB_KÂ‚BBBBBXš[™[™ÎˆK‚BBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜQ[•^\™\ÖÜ]K˜Ü™X]UšY]ÊÈ[Y[œÚ[Ûˆ˜İX™HˆJB‚BBBB_WB‚BBB_JNÂ‚BBB\\ÜËœÙ]š[™Ü›İ\
+KœÕ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBB\\ÜËœÙ]\[[™J\Ë™[”Y\[[™JNÂ‚BBB\\ÜËœÙ]™\^Y™™\Š\Ë˜İX™QÔU™\^Y™™\ŠNÂ‚BBB\\ÜË™˜]ÊÍŠNÂ‚BB_B‚B_B‚B\™[™\‘[š\›Û›Y[
+]“X]š^X]š^
+HÂ‚BBZYˆ
+Z\ÕÙX‘ÓŠ\Ë™Û
+JH™]\›Â‚BB]\Ë™Û™\ØX›J\Ë™Û“S‘
+NÂ‚BB]\Ë™Û™\ØX›J\Ë™Û‘TÕTÕ
+NÂ‚BB]\Ë™Û™\ØX›J\Ë™ÛÕSÑPÑJNÂ‚BBY›Üˆ
+ÛÛœİ][ˆ\Ëœ™[™\™\‘]K™[•^\™\ÊHÂ‚BBB]\Ë™Û\ÙT›ÙÜ˜[J\Ë™[”Ü\™Kœ›ÙÜ˜[JNÂ‚BBB]\Ë™Û[šY›Ü›SX]š^Š\Ë™[”Ü\™K[šY›Ü›\ËTX]š^˜[ÙKX]š^
+NÂ‚BBB]\Ë™Û[šY›Ü›SX]š^Š\Ë™[”Ü\™K[šY›Ü›\ËSU“X]š^˜[ÙK]“X]š^
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT\Ëœ™[™\™\‘]K™[•^\™\ÖÜ]JNÂ‚BBB]\Ë™Û[šY›Ü›LZJ\Ë™[”Ü\™K[šY›Ü›\ËQ[š\›Û›Y[X\
+NÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\Ë™[”Ü\™K˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û™\^]šX”Ú[\Š\Ë™[”Ü\™K˜]šX]\Ë˜TÜËË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û•’PS‘ÓTËÍŠNÂ‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\Ë™[”Ü\™K˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT[
+NÂ‚BB_B‚B_B‚BKÊŠ‚‚BJˆ\˜[H]“X]š^‚BJˆ\˜[HX]š^‚BJˆ\˜[H›Ù\È›Ù\ÈÈYÚYÚˆ[YX[œÈ˜]È[‚BJ‹Â‚B\™[™\”ÚÙ[]ÛŠ]“X]š^X]š^›Ù\ÊHÂ‚BBXÛÛœİÛÛÜ™ÈH×NÂ‚BBXÛÛœİÛÛÜœÈH×NÂ‚BBXÛÛœİ[™HH
+›ÙL›ÙLJHOˆÂ‚BBB]˜[œÙ›Ü›SX]
+[\ÜË›ÙL››ÙK”]›İÚ[›ÙL›X]š^
+NÂ‚BBBXÛÛÜ™Ëœ\Ú
+[\ÜÖÌK[\ÜÖÌWK[\ÜÖÌ—JNÂ‚BBB]˜[œÙ›Ü›SX]
+[\ÜË›ÙLK››ÙK”]›İÚ[›ÙLK›X]š^
+NÂ‚BBBXÛÛÜ™Ëœ\Ú
+[\ÜÖÌK[\ÜÖÌWK[\ÜÖÌ—JNÂ‚BBBXÛÛÜœËœ\Ú
+KJNÂ‚BB_NÂ‚BBXÛÛœİ\]S›ÙHH
+›ÙJHOˆÂ‚BBBZYˆ
+
+›ÙK››ÙK”\™[›ÙK››ÙK”\™[OOH
+H	‰ˆ
+[›Ù\È›Ù\Ëš[˜ÛY\Ê›ÙK››ÙK“˜[YJJJH[™J›ÙK\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK››ÙK”\™[JNÂ‚BBBY›Üˆ
+ÛÛœİÚ[Ùˆ›ÙK˜Ú[ÊH\]S›ÙJÚ[
+NÂ‚BB_NÂ‚BB]\]S›ÙJ\Ëœ™[™\™\‘]Kœ›Ûİ›ÙJNÂ‚BBZYˆ
+XÛÛÜ™Ë›[™İ
+H™]\›Â‚BBXÛÛœİ™\^Y™™\ˆH™]È›Ø]Ì\œ˜^JÛÛÜ™ÊNÂ‚BBXÛÛœİÛÛÜY™™\ˆH™]È›Ø]Ì\œ˜^JÛÛÜœÊNÂ‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBZYˆ
+]\ËœÚÙ[]Û”ÚY\“[Ù[JH\ËœÚÙ[]Û”ÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBBB[X™[ˆœÚÙ[]Ûˆ‹‚BBBBXÛÙNˆÚÙ[]Û—ÙY˜][‚BBB_JNÂ‚BBBZYˆ
+]\ËœÚÙ[]Ûš[™Ü›İ\^[İ]
+H\ËœÚÙ[]Ûš[™Ü›İ\^[İ]H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\^[İ]
+Â‚BBBB[X™[ˆœÚÙ[]Ûˆš[™Ü›İ\^[İ]‹‚BBBBY[šY\ÎˆŞÂ‚BBBBBXš[™[™Îˆ‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK•‘T•V‚BBBBBXY™™\ˆÂ‚BBBBBB]\Nˆ[šY›Ü›H‹‚BBBBBBZ\Ñ[˜[ZXÓÙ™œÙ]ˆ˜[ÙK‚BBBBBB[Z[š[™[™ÔÚ^™NˆL‚BBBBB_B‚BBBB_WB‚BBB_JNÂ‚BBBZYˆ
+]\ËœÚÙ[]Û”\[[™S^[İ]
+H\ËœÚÙ[]Û”\[[™S^[İ]H\Ë™]šXÙK˜Ü™X]T\[[™S^[İ]
+Â‚BBBB[X™[ˆœÚÙ[]Ûˆ\[[™H^[İ]‹‚BBBBXš[™Ü›İ\^[İ]Îˆİ\ËœÚÙ[]Ûš[™Ü›İ\^[İ]B‚BBB_JNÂ‚BBBZYˆ
+]\ËœÚÙ[]Û”\[[™JH\ËœÚÙ[]Û”\[[™HH\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBBB[X™[ˆœÚÙ[]Ûˆ\[[™H‹‚BBBB[^[İ]ˆ\ËœÚÙ[]Û”\[[™S^[İ]‚BBBB]™\^ˆÂ‚BBBBB[[Ù[Nˆ\ËœÚÙ[]Û”ÚY\“[Ù[K‚BBBBBXY™™\œÎˆŞÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_KÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][ÛˆK‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_WB‚BBBB_K‚BBBBYœ˜YÛY[ˆÂ‚BBBBB[[Ù[Nˆ\ËœÚÙ[]Û”ÚY\“[Ù[K‚BBBBB]\™Ù]ÎˆŞÂ‚BBBBBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBBBBBX›[™ˆÂ‚BBBBBBBXÛÛÜˆÂ‚BBBBBBBB[Ü\˜][Ûˆ˜Y‹‚BBBBBBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBBBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBBBBBB_K‚BBBBBBBX[NˆÂ‚BBBBBBBB[Ü\˜][Ûˆ˜Y‹‚BBBBBBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBBBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBBBBBB_B‚BBBBBB_B‚BBBBB_WB‚BBBB_K‚BBBB\š[Z]]™NˆÈÜÛÙŞNˆ›[™K[\İˆB‚BBB_JNÂ‚BBB]\ËœÚÙ[]Û‘ÔU™\^Y™™\Ë™\İ›ŞJ
+NÂ‚BBB]\ËœÚÙ[]Û‘ÔPÛÛÜY™™\Ë™\İ›ŞJ
+NÂ‚BBB]\ËœÚÙ[]Û‘ÔU[šY›Ü›\ĞY™™\Ë™\İ›ŞJ
+NÂ‚BBBXÛÛœİ™\^H\ËœÚÙ[]Û‘ÔU™\^Y™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆœÚÙ[]Ûˆ™\^‹‚BBBB\Ú^™Nˆ™\^Y™™\‹˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^J™\^™Ù]X\Y˜[™ÙJ™\^œÚ^™JJKœÙ]
+™\^Y™™\ŠNÂ‚BBB]™\^[›X\
+
+NÂ‚BBBXÛÛœİÛÛÜˆH\ËœÚÙ[]Û‘ÔPÛÛÜY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆœÚÙ[]ÛˆÛÛÜˆ‹‚BBBB\Ú^™NˆÛÛÜY™™\‹˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^JÛÛÜ‹™Ù]X\Y˜[™ÙJÛÛÜ‹œÚ^™JJKœÙ]
+ÛÛÜY™™\ŠNÂ‚BBBXÛÛÜ‹[›X\
+
+NÂ‚BBBXÛÛœİ[šY›Ü›\ĞY™™\ˆH\ËœÚÙ[]Û‘ÔU[šY›Ü›\ĞY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆœÚÙ[]ÛˆœÈ[šY›Ü›\È‹‚BBBB\Ú^™NˆL‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBB_JNÂ‚BBBXÛÛœİ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBB[X™[ˆœÚÙ[]Ûˆ[šY›Ü›\Èš[™Ü›İ\‹‚BBBB[^[İ]ˆ\ËœÚÙ[]Ûš[™Ü›İ\^[İ]‚BBBBY[šY\ÎˆŞÂ‚BBBBBXš[™[™Îˆ‚BBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆ[šY›Ü›\ĞY™™\ˆB‚BBBB_WB‚BBB_JNÂ‚BBBXÛÛœİ™[™\”\ÜÑ\ØÜš\ÜˆHÂ‚BBBB[X™[ˆœÚÙ[]Ûˆ™[™\”\ÜÈ‹‚BBBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBBB]šY]Îˆ\Ë™ÜPÛÛ^™Ù]İ\œ™[^\™J
+K˜Ü™X]UšY]Ê
+K‚BBBBBXÛX\•˜[YNˆÂ‚BBBBBBKŒMK‚BBBBBBKŒMK‚BBBBBBKŒMK‚BBBBBBLB‚BBBBBWK‚BBBBB[ØYÜˆ›ØY‹‚BBBBB\İÜ™SÜˆœİÜ™H‚‚BBBB_WB‚BBB_NÂ‚BBBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\Š
+NÂ‚BBBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊ™[™\”\ÜÑ\ØÜš\ÜŠNÂ‚BBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+NÂ‚BBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠB‚BBB_NÂ‚BBBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\Š[šY›Ü›\ĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBB\\ÜËœÙ]™\^Y™™\Š™\^
+NÂ‚BBB\\ÜËœÙ]™\^Y™™\ŠKÛÛÜŠNÂ‚BBB\\ÜËœÙ]\[[™J\ËœÚÙ[]Û”\[[™JNÂ‚BBB\\ÜËœÙ]š[™Ü›İ\
+[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBB\\ÜË™˜]Ê™\^Y™™\‹›[™İÈÊNÂ‚BBB\\ÜË™[™
+
+NÂ‚BBBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BBB\™]\›Â‚BB_B‚BBZYˆ
+]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[JH\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[HH\Ëš[š]ÚÙ[]Û”ÚY\”›ÙÜ˜[J
+NÂ‚BB]\Ë™Û™\ØX›J\Ë™Û“S‘
+NÂ‚BB]\Ë™Û™\ØX›J\Ë™Û‘TÕTÕ
+NÂ‚BB]\Ë™Û\ÙT›ÙÜ˜[J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[JNÂ‚BB]\Ë™Û[šY›Ü›SX]š^Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœËœX]š^[šY›Ü›K˜[ÙKX]š^
+NÂ‚BB]\Ë™Û[šY›Ü›SX]š^Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË›]“X]š^[šY›Ü›K˜[ÙK]“X]š^
+NÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]JNÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË˜ÛÛÜ]šX]JNÂ‚BBZYˆ
+]\ËœÚÙ[]Û•™\^Y™™\ŠH\ËœÚÙ[]Û•™\^Y™™\ˆH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBZYˆ
+]\ËœÚÙ[]ÛÛÛÜY™™\ŠH\ËœÚÙ[]ÛÛÛÜY™™\ˆH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÚÙ[]Û•™\^Y™™\ŠNÂ‚BB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹™\^Y™™\‹\Ë™Û‘SSRP×ÑUÊNÂ‚BB]\Ë™Û™\^]šX”Ú[\Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÚÙ[]ÛÛÛÜY™™\ŠNÂ‚BB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹ÛÛÜY™™\‹\Ë™Û‘SSRP×ÑUÊNÂ‚BB]\Ë™Û™\^]šX”Ú[\Š\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË˜ÛÛÜ]šX]KË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û“S‘TË™\^Y™™\‹›[™İÈÊNÂ‚BB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]JNÂ‚BB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË˜ÛÛÜ]šX]JNÂ‚B_B‚BZ[š]ÚÙ[]Û”ÚY\”›ÙÜ˜[J
+HÂ‚BBXÛÛœİ™\^H\ËœÚÙ[]Û•™\^ÚY\ˆHÙ]ÚY\Š\Ë™ÛÚÙ[]Û—İœ×ÙY˜][\Ë™Û•‘T•VÔÒQTŠNÂ‚BBXÛÛœİœ˜YÛY[H\ËœÚÙ[]Û‘œ˜YÛY[ÚY\ˆHÙ]ÚY\Š\Ë™ÛÚÙ[]Û—Ùœ×ÙY˜][\Ë™Û‘”QÓQS•ÔÒQTŠNÂ‚BBXÛÛœİÚY\”›ÙÜ˜[HH\Ë™Û˜Ü™X]T›ÙÜ˜[J
+NÂ‚BB]\Ë™Û˜]XÚÚY\ŠÚY\”›ÙÜ˜[K™\^
+NÂ‚BB]\Ë™Û˜]XÚÚY\ŠÚY\”›ÙÜ˜[Kœ˜YÛY[
+NÂ‚BB]\Ë™Û›[šÔ›ÙÜ˜[JÚY\”›ÙÜ˜[JNÂ‚BBZYˆ
+]\Ë™Û™Ù]›ÙÜ˜[T\˜[Y]\ŠÚY\”›ÙÜ˜[K\Ë™Û“S’×ÔÕUTÊJH[\
+Ûİ[›İ[š]X[\ÙHÚY\œÈŠNÂ‚BB]\Ë™Û\ÙT›ÙÜ˜[JÚY\”›ÙÜ˜[JNÂ‚BB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜U™\^ÜÚ][ÛˆŠNÂ‚BB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË˜ÛÛÜ]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜PÛÛÜˆŠNÂ‚BB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœËœX]š^[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTX]š^ŠNÂ‚BB]\ËœÚÙ[]Û”ÚY\”›ÙÜ˜[SØØ][ÛœË›]“X]š^[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KSU“X]š^ŠNÂ‚BB\™]\›ˆÚY\”›ÙÜ˜[NÂ‚B_B‚BYÙ[™\˜]QÙ[ÜÙ]™\XÙ\ÊÙ[ÜÙ][™^
+HÂ‚BBXÛÛœİÙ[ÜÙ]H\Ë›[Ù[‘Ù[ÜÙ]ÖÙÙ[ÜÙ][™^NÂ‚BBXÛÛœİY™™\ˆH\Ë™\XÙ\ÖÙÙ[ÜÙ][™^NÂ‚BBY›Üˆ
+]HHÈHY™™\‹›[™İÈH
+ÏHÊHÂ‚BBBXÛÛœİ[™^HHÈÎÂ‚BBBXÛÛœİÜ›İ\HÙ[ÜÙ]‘Ü›İ\ÖÙÙ[ÜÙ]•™\^Ü›İ\Ú[™^WNÂ‚BBB\Ù]	Š[\ÜËÙ[ÜÙ]•™\XÙ\ÖÚWKÙ[ÜÙ]•™\XÙ\ÖÚH
+ÈWKÙ[ÜÙ]•™\XÙ\ÖÚH
+È—JNÂ‚BBB\Ù]	Š[\İ[K
+NÂ‚BBBY›Üˆ
+]ˆHÈˆÜ›İ\›[™İÈ
+ÊÚŠHY	Š[\İ[K[\İ[K˜[œÙ›Ü›SX]
+[\™XÌË[\ÜË\Ëœ™[™\™\‘]K››Ù\ÖÙÜ›İ\Ú—WK›X]š^
+JNÂ‚BBB\ØØ[IŠ[\ÜË[\İ[KHÈÜ›İ\›[™İ
+NÂ‚BBBXY™™\–ÚWHH[\ÜÖÌNÂ‚BBBXY™™\–ÚH
+ÈWHH[\ÜÖÌWNÂ‚BBBXY™™\–ÚH
+È—HH[\ÜÖÌ—NÂ‚BB_B‚BB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™\^Y™™\–ÙÙ[ÜÙ][™^JNÂ‚BB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Y™™\‹\Ë™Û‘SSRP×ÑUÊNÂ‚B_B‚B\Ù]^\™T\˜[Y]\œÊ›YÜË\ÓZ\X\ÊHÂ‚BBZYˆ
+›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ÚY
+H\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÔË\Ë™Û”‘TPU
+NÂ‚BBY[ÙH\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÔË\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBZYˆ
+›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ZYÚ
+H\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÕ\Ë™Û”‘TPU
+NÂ‚BBY[ÙH\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÕ\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÓPQ×Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÓRS—Ñ’ST‹\ÓZ\X\ÈÈ\Ë™Û“S‘PT—ÓRTPTÓ‘PT‘TÕˆ\Ë™Û“S‘PTŠNÂ‚BBZYˆ
+\Ë˜[š\Ûİ›ÜXÑ^
+HÂ‚BBBXÛÛœİX^H\Ë™Û™Ù]\˜[Y]\Š\Ë˜[š\Ûİ›ÜXÑ^“PVÕVT‘WÓPVĞS’TÓÕ“ÔWÑV
+NÂ‚BBB]\Ë™Û^\˜[Y]\™Š\Ë™Û•VT‘WÌ‘\Ë˜[š\Ûİ›ÜXÑ^•VT‘WÓPVĞS’TÓÕ“ÔWÑVX^
+NÂ‚BB_B‚B_B‚B\›ØÙ\ÜÑ[“X\Ê]
+HÂ‚BBZYˆ
+]\Ëœ™[™\™\‘]Kœ™\]Z\™Y[“X\ÖÜ]HJ\Ëœ™[™\™\‘]K^\™\ÖÜ]H\Ëœ™[™\™\‘]K™ÜU^\™\ÖÜ]JHJ\ÕÙX‘ÓŠ\Ë™Û
+H\Ë™]šXÙJHJ\Ë˜ÛÛÜY™™\‘›Ø]^\Ë™]šXÙJJH™]\›Â‚BBZYˆ
+\Ë™Û
+HÂ‚BBB]\Ë™Û™\ØX›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™\ØX›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û™\ØX›J\Ë™ÛÕSÑPÑJNÂ‚BB_B‚BBXÛÛœİX]š^HÜ™X]IÊ
+NÂ‚BBXÛÛœİ]“X]š^HÜ™X]IÊ
+NÂ‚BBXÛÛœİ^YHHœ›ÛU˜[Y\ÉŠ
+NÂ‚BB[]Ù[\Â‚BB[]\Â‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBXÙ[\ˆHÂ‚BBBBYœ›ÛU˜[Y\ÉŠK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠK
+K‚BBBBYœ›ÛU˜[Y\ÉŠJK‚BBBBYœ›ÛU˜[Y\ÉŠLJB‚BBBWNÂ‚BBB]\HÂ‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLJK‚BBBBYœ›ÛU˜[Y\ÉŠJK‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+B‚BBBWNÂ‚BB_H[ÙHÂ‚BBBXÙ[\ˆHÂ‚BBBBYœ›ÛU˜[Y\ÉŠK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠJK‚BBBBYœ›ÛU˜[Y\ÉŠLJB‚BBBWNÂ‚BBB]\HÂ‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠJK‚BBBBYœ›ÛU˜[Y\ÉŠLJK‚BBBBYœ›ÛU˜[Y\ÉŠLK
+K‚BBBBYœ›ÛU˜[Y\ÉŠLK
+B‚BBBWNÂ‚BB_B‚BB\\œÜXİ]™JX]š^X]”HÈ‹KŒKL
+NÂ‚BB[]œ˜[YXY™™\Â‚BB[]İX™[X\Â‚BB[]ÜPİX™[X\Â‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBYÜPİX™[X\H\Ëœ™[™\™\‘]K™ÜQ[•^\™\ÖÜ]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBBB[X™[ˆ[ˆİX™[X\	Ü]X‚BBBB\Ú^™NˆÂ‚BBBBBQS•—ÓPTÔÒV‘K‚BBBBBQS•—ÓPTÔÒV‘K‚BBBBBM‚‚BBBBWK‚BBBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•ÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘Ë‚BBBB[Z\]™[Ûİ[ˆPVÑS•—ÓRTÓU‘SÂ‚BBB_JNÂ‚BBBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\ŠÈX™[ˆ™[ˆÈİX™[X\ˆJNÂ‚BBBXÛÛœİY™™\œÈH×NÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊÂ‚BBBBB[X™[ˆ™[ˆÈİX™[X\‹‚BBBBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBBBB]šY]ÎˆÜPİX™[X\˜Ü™X]UšY]ÊÂ‚BBBBBBBY[Y[œÚ[ÛˆŒ™‹‚BBBBBBBX˜\ÙP\œ˜^S^Y\ˆK‚BBBBBBBX˜\ÙSZ\]™[ˆ‚BBBBBBB[Z\]™[Ûİ[ˆB‚BBBBBB_JK‚BBBBBBXÛX\•˜[YNˆÂ‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBLB‚BBBBBBWK‚BBBBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBBBB\İÜ™SÜˆœİÜ™H‚‚BBBBB_WB‚BBBB_JNÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+NÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠB‚BBBB_NÂ‚BBBBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBBBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BBBBXÛÛœİY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆ[ˆÈİX™[X\œÈ[šY›Ü›\È	Ú_X‚BBBBB\Ú^™NˆL‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBB_JNÂ‚BBBBXY™™\œËœ\Ú
+Y™™\ŠNÂ‚BBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBXÛÛœİš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBB[X™[ˆ[ˆÈİX™[X\œÈš[™Ü›İ\	Ú_X‚BBBBB[^[İ]ˆ\Ë™[•ĞİX™[X\”Ğš[™Ü›İ\^[İ]‚BBBBBY[šY\ÎˆŞÂ‚BBBBBBXš[™[™Îˆ‚BBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆB‚BBBBB_WB‚BBBB_JNÂ‚BBBB\\ÜËœÙ]š[™Ü›İ\
+š[™Ü›İ\
+NÂ‚BBBBXÛÛœİœÕ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBB[X™[ˆ[ˆÈİX™[X\œÈ[šY›Ü›\È	Ú_X‚BBBBB[^[İ]ˆ\Ë™[•ĞİX™[X\”Ğš[™Ü›İ\^[İ]‚BBBBBY[šY\ÎˆŞÂ‚BBBBBBXš[™[™Îˆ‚BBBBBB\™\Ûİ\˜ÙNˆ\Ë™[•ĞİX™[X\Ø[\\‚‚BBBBB_KÂ‚BBBBBBXš[™[™ÎˆK‚BBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜU^\™\ÖÜ]K˜Ü™X]UšY]Ê
+B‚BBBBB_WB‚BBBB_JNÂ‚BBBB\\ÜËœÙ]š[™Ü›İ\
+KœÕ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBBB\\ÜËœÙ]\[[™J\Ë™[•ĞİX™[X\Y\[[™JNÂ‚BBBB\\ÜËœÙ]™\^Y™™\Š\Ë˜İX™QÔU™\^Y™™\ŠNÂ‚BBBB\\ÜË™˜]ÊÍŠNÂ‚BBBB\\ÜË™[™
+
+NÂ‚BBB_B‚BBBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BBB]\Ë™]šXÙKœ]Y]YK›Û”İX›Z]YÛÜšÑÛ™J
+K™š[˜[J
+
+HOˆÂ‚BBBBXY™™\œË™›Ü‘XXÚ
+
+Y™™\ŠHOˆÂ‚BBBBBXY™™\‹™\İ›ŞJ
+NÂ‚BBBB_JNÂ‚BBB_JNÂ‚BB_H[ÙHYˆ
+\ÕÙX‘ÓŠ\Ë™Û
+JHÂ‚BBBYœ˜[YXY™™\ˆH\Ë™Û˜Ü™X]Qœ˜[YXY™™\Š
+NÂ‚BBB]\Ë™Û\ÙT›ÙÜ˜[J\Ë™[•ĞİX™[X\œ›ÙÜ˜[JNÂ‚BBBXİX™[X\H\Ëœ™[™\™\‘]K™[•^\™\ÖÜ]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LJNÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPTİX™[X\
+NÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJH\Ë™Û^[XYÙL‘
+\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈK\Ë™Û”‘ĞLM‘‹S•—ÓPTÔÒV‘KS•—ÓPTÔÒV‘K\Ë™Û”‘ĞK\Ë™Û‘“ĞU[
+NÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔË\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÕ\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔ‹\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓRS—Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓPQ×Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\Ë™[•ĞİX™[X\˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û™\^]šX”Ú[\Š\Ë™[•ĞİX™[X\˜]šX]\Ë˜TÜËË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹œ˜[YXY™™\ŠNÂ‚BBB]\Ë™Û[šY›Ü›SX]š^Š\Ë™[•ĞİX™[X\[šY›Ü›\ËTX]š^˜[ÙKX]š^
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÜ]JNÂ‚BBB]\Ë™Û[šY›Ü›LZJ\Ë™[•ĞİX™[X\[šY›Ü›\ËQ\]Z\™Xİ[™İ[\“X\
+NÂ‚BBB]\Ë™ÛšY]ÜÜ
+S•—ÓPTÔÒV‘KS•—ÓPTÔÒV‘JNÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBB]\Ë™Û™œ˜[YXY™™\•^\™L‘
+\Ë™Û‘”SQP•Q‘‘T‹\Ë™ÛÓÓÔ—ĞUPÒQS•\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈKİX™[X\
+NÂ‚BBBB]\Ë™Û˜ÛX\Š\Ë™ÛÓÓÔ—Ğ•Q‘‘T—Ğ’U\Ë™Û‘TĞ•Q‘‘T—Ğ’U
+NÂ‚BBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBB]\Ë™Û[šY›Ü›SX]š^Š\Ë™[•ĞİX™[X\[šY›Ü›\ËSU“X]š^˜[ÙK]“X]š^
+NÂ‚BBBB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û•’PS‘ÓTËÍŠNÂ‚BBB_B‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\Ë™[•ĞİX™[X\˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹[
+NÂ‚BB_B‚BBZYˆ
+\Ë™]šXÙJHÙ[™\˜]SZ\Ê\Ë™]šXÙKÜPİX™[X\
+NÂ‚BBY[ÙHÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPTİX™[X\
+NÂ‚BBB]\Ë™Û™Ù[™\˜]SZ\X\
+\Ë™Û•VT‘WĞÕP‘WÓPT
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT[
+NÂ‚BB_B‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBYÜPİX™[X\H\Ëœ™[™\™\‘]K™ÜR\œ˜YX[˜ÙSX\Ü]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBBB[X™[ˆÛÛ›Û]HY™\ÙH	Ü]X‚BBBB\Ú^™NˆÂ‚BBBBBQS•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘K‚BBBBBQS•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘K‚BBBBBM‚‚BBBBWK‚BBBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•ÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘Ë‚BBBB[Z\]™[Ûİ[ˆB‚BBB_JNÂ‚BBBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\ŠÈX™[ˆ˜ÛÛ›Û]HY™\ÙHˆJNÂ‚BBBXÛÛœİY™™\œÈH×NÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊÂ‚BBBBB[X™[ˆ˜ÛÛ›Û]HY™\ÙH‹‚BBBBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBBBB]šY]ÎˆÜPİX™[X\˜Ü™X]UšY]ÊÂ‚BBBBBBBY[Y[œÚ[ÛˆŒ™‹‚BBBBBBBX˜\ÙP\œ˜^S^Y\ˆK‚BBBBBBBX˜\ÙSZ\]™[ˆ‚BBBBBBB[Z\]™[Ûİ[ˆB‚BBBBBB_JK‚BBBBBBXÛX\•˜[YNˆÂ‚BBBBBBBL‚BBBBBBBL‚BBBBBBBL‚BBBBBBBLB‚BBBBBBWK‚BBBBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBBBB\İÜ™SÜˆœİÜ™H‚‚BBBBB_WB‚BBBB_JNÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+NÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠB‚BBBB_NÂ‚BBBBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBBBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BBBBXÛÛœİY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆÛÛ›Û]HY™\ÙHœÈ[šY›Ü›\È	Ú_X‚BBBBB\Ú^™NˆL‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBB_JNÂ‚BBBBXY™™\œËœ\Ú
+Y™™\ŠNÂ‚BBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBXÛÛœİš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBB[X™[ˆÛÛ›Û]HY™\ÙHœÈš[™Ü›İ\	Ú_X‚BBBBB[^[İ]ˆ\Ë˜ÛÛ›Û]QY™\ÙQ[•”Ğš[™Ü›İ\^[İ]‚BBBBBY[šY\ÎˆŞÂ‚BBBBBBXš[™[™Îˆ‚BBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆB‚BBBBB_WB‚BBBB_JNÂ‚BBBB\\ÜËœÙ]š[™Ü›İ\
+š[™Ü›İ\
+NÂ‚BBBBXÛÛœİœÕ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBB[X™[ˆÛÛ›Û]HY™\ÙHœÈ[šY›Ü›\È	Ú_X‚BBBBB[^[İ]ˆ\Ë˜ÛÛ›Û]QY™\ÙQ[‘”Ğš[™Ü›İ\^[İ]‚BBBBBY[šY\ÎˆŞÂ‚BBBBBBXš[™[™Îˆ‚BBBBBB\™\Ûİ\˜ÙNˆ\Ë˜ÛÛ›Û]QY™\ÙQ[”Ø[\\‚‚BBBBB_KÂ‚BBBBBBXš[™[™ÎˆK‚BBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜQ[•^\™\ÖÜ]K˜Ü™X]UšY]ÊÈ[Y[œÚ[Ûˆ˜İX™HˆJB‚BBBBB_WB‚BBBB_JNÂ‚BBBB\\ÜËœÙ]š[™Ü›İ\
+KœÕ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBBB\\ÜËœÙ]\[[™J\Ë˜ÛÛ›Û]QY™\ÙQ[”Y\[[™JNÂ‚BBBB\\ÜËœÙ]™\^Y™™\Š\Ë˜İX™QÔU™\^Y™™\ŠNÂ‚BBBB\\ÜË™˜]ÊÍŠNÂ‚BBBB\\ÜË™[™
+
+NÂ‚BBB_B‚BBBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BBB]\Ë™]šXÙKœ]Y]YK›Û”İX›Z]YÛÜšÑÛ™J
+K™š[˜[J
+
+HOˆÂ‚BBBBXY™™\œË™›Ü‘XXÚ
+
+Y™™\ŠHOˆÂ‚BBBBBXY™™\‹™\İ›ŞJ
+NÂ‚BBBB_JNÂ‚BBB_JNÂ‚BB_H[ÙHYˆ
+\ÕÙX‘ÓŠ\Ë™Û
+JHÂ‚BBB]\Ë™Û\ÙT›ÙÜ˜[J\Ë˜ÛÛ›Û]QY™\ÙQ[‹œ›ÙÜ˜[JNÂ‚BBBXÛÛœİY™\ÙPİX™[X\H\Ëœ™[™\™\‘]Kš\œ˜YX[˜ÙSX\Ü]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LJNÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPTY™\ÙPİX™[X\
+NÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJH\Ë™Û^[XYÙL‘
+\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈK\Ë™Û”‘ĞLM‘‹S•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘KS•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘K\Ë™Û”‘ĞK\Ë™Û‘“ĞU[
+NÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔË\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÕ\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔ‹\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓRS—Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓPQ×Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\Ë˜ÛÛ›Û]QY™\ÙQ[‹˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û™\^]šX”Ú[\Š\Ë˜ÛÛ›Û]QY™\ÙQ[‹˜]šX]\Ë˜TÜËË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹œ˜[YXY™™\ŠNÂ‚BBB]\Ë™Û[šY›Ü›SX]š^Š\Ë˜ÛÛ›Û]QY™\ÙQ[‹[šY›Ü›\ËTX]š^˜[ÙKX]š^
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT\Ëœ™[™\™\‘]K™[•^\™\ÖÜ]JNÂ‚BBB]\Ë™Û[šY›Ü›LZJ\Ë˜ÛÛ›Û]QY™\ÙQ[‹[šY›Ü›\ËQ[š\›Û›Y[X\
+NÂ‚BBB]\Ë™ÛšY]ÜÜ
+S•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘KS•—ĞÓÓ•“ÓUWÑQ‘•TÑWÔÒV‘JNÂ‚BBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBB]\Ë™Û™œ˜[YXY™™\•^\™L‘
+\Ë™Û‘”SQP•Q‘‘T‹\Ë™ÛÓÓÔ—ĞUPÒQS•\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈKY™\ÙPİX™[X\
+NÂ‚BBBB]\Ë™Û˜ÛX\Š\Ë™ÛÓÓÔ—Ğ•Q‘‘T—Ğ’U\Ë™Û‘TĞ•Q‘‘T—Ğ’U
+NÂ‚BBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBB]\Ë™Û[šY›Ü›SX]š^Š\Ë˜ÛÛ›Û]QY™\ÙQ[‹[šY›Ü›\ËSU“X]š^˜[ÙK]“X]š^
+NÂ‚BBBB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û•’PS‘ÓTËÍŠNÂ‚BBB_B‚BBB]\Ë™Û™\ØX›U™\^]šX\œ˜^J\Ë˜ÛÛ›Û]QY™\ÙQ[‹˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹[
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPTY™\ÙPİX™[X\
+NÂ‚BBB]\Ë™Û™Ù[™\˜]SZ\X\
+\Ë™Û•VT‘WĞÕP‘WÓPT
+NÂ‚BB_B‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBXÛÛœİ™Yš[\‘[ˆH\Ëœ™[™\™\‘]K™ÜT™Yš[\™Y[“X\Ü]HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBBB[X™[ˆ™Yš[\ˆ[ˆ	Ü]X‚BBBB\Ú^™NˆÂ‚BBBBBQS•—Ô‘Q’ST—ÔÒV‘K‚BBBBBQS•—Ô‘Q’ST—ÔÒV‘K‚BBBBBM‚‚BBBBWK‚BBBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•ÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘Ë‚BBBB[Z\]™[Ûİ[ˆPVÑS•—ÓRTÓU‘SÂ‚BBB_JNÂ‚BBBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\ŠÈX™[ˆœ™Yš[\ˆ[ˆˆJNÂ‚BBBXÛÛœİY™™\œÈH×NÂ‚BBBY›Üˆ
+]Z\HÈZ\PVÑS•—ÓRTÓU‘SÎÈ
+ÊÛZ\
+HÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\Š
+NÂ‚BBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÈ›İYÚ™\ÜÎˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ÊHNÂ‚BBBBXÛÛœİ›İYÚ™\ÜÈHZ\È
+PVÑS•—ÓRTÓU‘SÈHJNÂ‚BBBBQ”Õ[šY›Ü›\ÕšY]ÜËœ›İYÚ™\ÜËœÙ]
+Ü›İYÚ™\Ü×JNÂ‚BBBBXÛÛœİœĞY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆ™Yš[\ˆ[ˆœÈ[šY›Ü›\È	ÛZ\X‚BBBBB\Ú^™Nˆ‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBB_JNÂ‚BBBBXY™™\œËœ\Ú
+œĞY™™\ŠNÂ‚BBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠœĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBXÛÛœİœÕ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBB[X™[ˆ™Yš[\ˆ[ˆœÈ[šY›Ü›\È	ÛZ\X‚BBBBB[^[İ]ˆ\Ëœ™Yš[\‘[‘”Ğš[™Ü›İ\^[İ]‚BBBBBY[šY\ÎˆÂ‚BBBBBB^Â‚BBBBBBBXš[™[™Îˆ‚BBBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆœĞY™™\ˆB‚BBBBBB_K‚BBBBBB^Â‚BBBBBBBXš[™[™ÎˆK‚BBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™Yš[\‘[”Ø[\\‚‚BBBBBB_K‚BBBBBB^Â‚BBBBBBBXš[™[™Îˆ‹‚BBBBBBB\™\Ûİ\˜ÙNˆ\Ëœ™[™\™\‘]K™ÜQ[•^\™\ÖÜ]K˜Ü™X]UšY]ÊÈ[Y[œÚ[Ûˆ˜İX™HˆJB‚BBBBBB_B‚BBBBBWB‚BBBB_JNÂ‚BBBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBBBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊÂ‚BBBBBB[X™[ˆœ™Yš[\ˆ[ˆ‹‚BBBBBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBBBBB]šY]Îˆ™Yš[\‘[‹˜Ü™X]UšY]ÊÂ‚BBBBBBBBY[Y[œÚ[ÛˆŒ™‹‚BBBBBBBBX˜\ÙP\œ˜^S^Y\ˆK‚BBBBBBBBX˜\ÙSZ\]™[ˆZ\‚BBBBBBBB[Z\]™[Ûİ[ˆB‚BBBBBBB_JK‚BBBBBBBXÛX\•˜[YNˆÂ‚BBBBBBBBL‚BBBBBBBBL‚BBBBBBBBL‚BBBBBBBBLB‚BBBBBBBWK‚BBBBBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBBBBB\İÜ™SÜˆœİÜ™H‚‚BBBBBB_WB‚BBBBB_JNÂ‚BBBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\Õ˜[Y\ÈHÊˆ×ÔT‘W×È
+‹È™]È\œ˜^PY™™\ŠL
+NÂ‚BBBBBXÛÛœİ”Õ[šY›Ü›\ÕšY]ÜÈHÂ‚BBBBBB[]“X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠK‚BBBBBB\X]š^ˆ™]È›Ø]Ì\œ˜^J”Õ[šY›Ü›\Õ˜[Y\ËMŠB‚BBBBB_NÂ‚BBBBBU”Õ[šY›Ü›\ÕšY]ÜË›]“X]š^œÙ]
+]“X]š^
+NÂ‚BBBBBU”Õ[šY›Ü›\ÕšY]ÜËœX]š^œÙ]
+X]š^
+NÂ‚BBBBBXÛÛœİœĞY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBBB[X™[ˆœ™Yš[\ˆ[ˆœÈ[šY›Ü›\È‹‚BBBBBB\Ú^™NˆL‚BBBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBBBB_JNÂ‚BBBBBXY™™\œËœ\Ú
+œĞY™™\ŠNÂ‚BBBBB]\Ë™]šXÙKœ]Y]YKÜš]PY™™\ŠœĞY™™\‹”Õ[šY›Ü›\Õ˜[Y\ÊNÂ‚BBBBBXÛÛœİœĞš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBBBB[X™[ˆœ™Yš[\ˆ[ˆœÈš[™Ü›İ\‹‚BBBBBB[^[İ]ˆ\Ëœ™Yš[\‘[•”Ğš[™Ü›İ\^[İ]‚BBBBBBY[šY\ÎˆŞÂ‚BBBBBBBXš[™[™Îˆ‚BBBBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆœĞY™™\ˆB‚BBBBBB_WB‚BBBBB_JNÂ‚BBBBB\\ÜËœÙ]\[[™J\Ëœ™Yš[\‘[”Y\[[™JNÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+œĞš[™Ü›İ\
+NÂ‚BBBBB\\ÜËœÙ]š[™Ü›İ\
+KœÕ[šY›Ü›\Ğš[™Ü›İ\
+NÂ‚BBBBB\\ÜËœÙ]™\^Y™™\Š\Ë˜İX™QÔU™\^Y™™\ŠNÂ‚BBBBB\\ÜË™˜]ÊÍŠNÂ‚BBBBB\\ÜË™[™
+
+NÂ‚BBBB_B‚BBB_B‚BBBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BBB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BBB]\Ë™]šXÙKœ]Y]YK›Û”İX›Z]YÛÜšÑÛ™J
+K™š[˜[J
+
+HOˆÂ‚BBBBXY™™\œË™›Ü‘XXÚ
+
+Y™™\ŠHOˆÂ‚BBBBBXY™™\‹™\İ›ŞJ
+NÂ‚BBBB_JNÂ‚BBB_JNÂ‚BB_H[ÙHYˆ
+\ÕÙX‘ÓŠ\Ë™Û
+JHÂ‚BBB]\Ë™Û\ÙT›ÙÜ˜[J\Ëœ™Yš[\‘[‹œ›ÙÜ˜[JNÂ‚BBBXÛÛœİ™Yš[\İX™[X\H\Ëœ™[™\™\‘]Kœ™Yš[\™Y[“X\Ü]HH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LJNÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT™Yš[\İX™[X\
+NÂ‚BBB]\Ë™Û^İÜ˜YÙL‘
+\Ë™Û•VT‘WĞÕP‘WÓPTPVÑS•—ÓRTÓU‘SË\Ë™Û”‘ĞLM‘‹S•—Ô‘Q’ST—ÔÒV‘KS•—Ô‘Q’ST—ÔÒV‘JNÂ‚BBBY›Üˆ
+]Z\HÈZ\PVÑS•—ÓRTÓU‘SÎÈ
+ÊÛZ\
+H›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBBXÛÛœİÚ^™HHS•—Ô‘Q’ST—ÔÒV‘H
+ˆH
+ŠˆZ\Â‚BBBBXÛÛœİ]HH™]È›Ø]Ì\œ˜^JÚ^™H
+ˆÚ^™H
+ˆ
+NÂ‚BBBB]\Ë™Û^İX’[XYÙL‘
+\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈKZ\Ú^™KÚ^™K\Ë™Û”‘ĞK\Ë™Û‘“ĞU]JNÂ‚BBB_B‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔË\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÕ\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÕÔTÔ‹\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓRS—Ñ’ST‹\Ë™Û“S‘PT—ÓRTPTÓS‘PTŠNÂ‚BBB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WĞÕP‘WÓPT\Ë™Û•VT‘WÓPQ×Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\Ëœ™Yš[\‘[‹˜]šX]\Ë˜TÜÊNÂ‚BBB]\Ë™Û™\^]šX”Ú[\Š\Ëœ™Yš[\‘[‹˜]šX]\Ë˜TÜËË\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BBB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹œ˜[YXY™™\ŠNÂ‚BBB]\Ë™Û[šY›Ü›SX]š^Š\Ëœ™Yš[\‘[‹[šY›Ü›\ËTX]š^˜[ÙKX]š^
+NÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT\Ëœ™[™\™\‘]K™[•^\™\ÖÜ]JNÂ‚BBB]\Ë™Û[šY›Ü›LZJ\Ëœ™Yš[\‘[‹[šY›Ü›\ËQ[š\›Û›Y[X\
+NÂ‚BBBY›Üˆ
+]Z\HÈZ\PVÑS•—ÓRTÓU‘SÎÈ
+ÊÛZ\
+HÂ‚BBBBXÛÛœİZ\ÚYHS•—Ô‘Q’ST—ÔÒV‘H
+ˆH
+ŠˆZ\Â‚BBBBXÛÛœİZ\ZYÚHS•—Ô‘Q’ST—ÔÒV‘H
+ˆH
+ŠˆZ\Â‚BBBB]\Ë™ÛšY]ÜÜ
+Z\ÚYZ\ZYÚ
+NÂ‚BBBBXÛÛœİ›İYÚ™\ÜÈHZ\È
+PVÑS•—ÓRTÓU‘SÈHJNÂ‚BBBB]\Ë™Û[šY›Ü›LYŠ\Ëœ™Yš[\‘[‹[šY›Ü›\ËT›İYÚ™\ÜË›İYÚ™\ÜÊNÂ‚BBBBY›Üˆ
+]HHÈHÈ
+ÊÚJHÂ‚BBBBB]\Ë™Û™œ˜[YXY™™\•^\™L‘
+\Ë™Û‘”SQP•Q‘‘T‹\Ë™ÛÓÓÔ—ĞUPÒQS•\Ë™Û•VT‘WĞÕP‘WÓPTÔÔÒUU‘WÖ
+ÈK™Yš[\İX™[X\Z\
+NÂ‚BBBBB]\Ë™Û˜ÛX\Š\Ë™ÛÓÓÔ—Ğ•Q‘‘T—Ğ’U\Ë™Û‘TĞ•Q‘‘T—Ğ’U
+NÂ‚BBBBB[ÛÚĞ]
+]“X]š^^YKÙ[\–ÚWK\ÚWJNÂ‚BBBBB]\Ë™Û[šY›Ü›SX]š^Š\Ëœ™Yš[\‘[‹[šY›Ü›\ËSU“X]š^˜[ÙK]“X]š^
+NÂ‚BBBBB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û•’PS‘ÓTËÍŠNÂ‚BBBB_B‚BBB_B‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LJNÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WĞÕP‘WÓPT[
+NÂ‚BBB]\Ë™Û™[]Qœ˜[YXY™™\Šœ˜[YXY™™\ŠNÂ‚BB_B‚B_B‚BZ[š]ÚY\”›ÙÜ˜[J™\^œ˜YÛY[]šX]\Ñ\ØË[šY›Ü›\Ñ\ØÊHÂ‚BBXÛÛœİ™\^ÚY\ˆHÙ]ÚY\Š\Ë™Û™\^\Ë™Û•‘T•VÔÒQTŠNÂ‚BBXÛÛœİœ˜YÛY[ÚY\ˆHÙ]ÚY\Š\Ë™Ûœ˜YÛY[\Ë™Û‘”QÓQS•ÔÒQTŠNÂ‚BBXÛÛœİ›ÙÜ˜[HH\Ë™Û˜Ü™X]T›ÙÜ˜[J
+NÂ‚BB]\Ë™Û˜]XÚÚY\Š›ÙÜ˜[K™\^ÚY\ŠNÂ‚BB]\Ë™Û˜]XÚÚY\Š›ÙÜ˜[Kœ˜YÛY[ÚY\ŠNÂ‚BB]\Ë™Û›[šÔ›ÙÜ˜[J›ÙÜ˜[JNÂ‚BBZYˆ
+]\Ë™Û™Ù]›ÙÜ˜[T\˜[Y]\Š›ÙÜ˜[K\Ë™Û“S’×ÔÕUTÊJH›İÈ™]È\œ›ÜŠÛİ[›İ[š]X[\ÙHÚY\œÈŠNÂ‚BBXÛÛœİ]šX]\ÈHßNÂ‚BBY›Üˆ
+ÛÛœİ˜[YH[ˆ]šX]\Ñ\ØÊHÂ‚BBBX]šX]\ÖÛ˜[YWHH\Ë™Û™Ù]]šX“ØØ][ÛŠ›ÙÜ˜[K˜[YJNÂ‚BBBZYˆ
+]šX]\ÖÛ˜[YWH
+H›İÈ™]È\œ›ÜŠ“Z\ÜÚ[™ÈÚY\ˆ]šX]HØØ][Ûˆˆ
+È˜[YJNÂ‚BB_B‚BBXÛÛœİ[šY›Ü›\ÈHßNÂ‚BBY›Üˆ
+ÛÛœİ˜[YH[ˆ[šY›Ü›\Ñ\ØÊHÂ‚BBB][šY›Ü›\ÖÛ˜[YWHH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠ›ÙÜ˜[K˜[YJNÂ‚BBBZYˆ
+][šY›Ü›\ÖÛ˜[YWJH›İÈ™]È\œ›ÜŠ“Z\ÜÚ[™ÈÚY\ˆ[šY›Ü›HØØ][Ûˆˆ
+È˜[YJNÂ‚BB_B‚BB\™]\›ˆÂ‚BBB\›ÙÜ˜[K‚BBB]™\^ÚY\‹‚BBBYœ˜YÛY[ÚY\‹‚BBBX]šX]\Ë‚BBB][šY›Ü›\Â‚BB_NÂ‚B_B‚BY\İ›ŞTÚY\”›ÙÜ˜[SØš™Xİ
+Øš™Xİ
+HÂ‚BBZYˆ
+Øš™Xİœ›ÙÜ˜[JHÂ‚BBBZYˆ
+Øš™Xİ™\^ÚY\ŠHÂ‚BBBB]\Ë™Û™]XÚÚY\ŠØš™Xİœ›ÙÜ˜[KØš™Xİ™\^ÚY\ŠNÂ‚BBBB]\Ë™Û™[]TÚY\ŠØš™Xİ™\^ÚY\ŠNÂ‚BBBB[Øš™Xİ™\^ÚY\ˆH[Â‚BBB_B‚BBBZYˆ
+Øš™Xİ™œ˜YÛY[ÚY\ŠHÂ‚BBBB]\Ë™Û™]XÚÚY\ŠØš™Xİœ›ÙÜ˜[KØš™Xİ™œ˜YÛY[ÚY\ŠNÂ‚BBBB]\Ë™Û™[]TÚY\ŠØš™Xİ™œ˜YÛY[ÚY\ŠNÂ‚BBBB[Øš™Xİ™œ˜YÛY[ÚY\ˆH[Â‚BBB_B‚BBB]\Ë™Û™[]T›ÙÜ˜[JØš™Xİœ›ÙÜ˜[JNÂ‚BBB[Øš™Xİœ›ÙÜ˜[HH[Â‚BB_B‚B_B‚BZ[š]ÚY\œÊ
+HÂ‚BBZYˆ
+\ËœÚY\”›ÙÜ˜[JH™]\›Â‚BB[]™\^ÚY\”Ûİ\˜ÙNÂ‚BBZYˆ
+\Ëš\Ò
+H™\^ÚY\”Ûİ\˜ÙHH\ÕÙX‘ÓŠ\Ë™Û
+HÈ™\^ÚY\’\™Ø\™TÚÚ[›š[™Ó™]Èˆ™\^ÚY\’\™Ø\™TÚÚ[›š[™ÓÛÂ‚BBY[ÙHYˆ
+\ËœÛÙØ\™TÚÚ[›š[™ÊH™\^ÚY\”Ûİ\˜ÙHHÙÛÙØ\™TÚÚ[›š[™×İœ×ÙY˜][Â‚BBY[ÙH™\^ÚY\”Ûİ\˜ÙHH™\^ÚY\’\™Ø\™TÚÚ[›š[™ÎÂ‚BB[]œ˜YÛY[ÚY\”Ûİ\˜ÙNÂ‚BBZYˆ
+\Ëš\Ò
+Hœ˜YÛY[ÚY\”Ûİ\˜ÙHH\ÕÙX‘ÓŠ\Ë™Û
+HÈœ˜YÛY[ÚY\’™]ÈˆÛÙœ×ÙY˜][Â‚BBY[ÙHœ˜YÛY[ÚY\”Ûİ\˜ÙHHÙÙœ×ÙY˜][Â‚BBXÛÛœİ™\^H\Ë™\^ÚY\ˆHÙ]ÚY\Š\Ë™Û™\^ÚY\”Ûİ\˜ÙK\Ë™Û•‘T•VÔÒQTŠNÂ‚BBXÛÛœİœ˜YÛY[H\Ë™œ˜YÛY[ÚY\ˆHÙ]ÚY\Š\Ë™Ûœ˜YÛY[ÚY\”Ûİ\˜ÙK\Ë™Û‘”QÓQS•ÔÒQTŠNÂ‚BBXÛÛœİÚY\”›ÙÜ˜[HH\ËœÚY\”›ÙÜ˜[HH\Ë™Û˜Ü™X]T›ÙÜ˜[J
+NÂ‚BB]\Ë™Û˜]XÚÚY\ŠÚY\”›ÙÜ˜[K™\^
+NÂ‚BB]\Ë™Û˜]XÚÚY\ŠÚY\”›ÙÜ˜[Kœ˜YÛY[
+NÂ‚BB]\Ë™Û›[šÔ›ÙÜ˜[JÚY\”›ÙÜ˜[JNÂ‚BBZYˆ
+]\Ë™Û™Ù]›ÙÜ˜[T\˜[Y]\ŠÚY\”›ÙÜ˜[K\Ë™Û“S’×ÔÕUTÊJH[\
+Ûİ[›İ[š]X[\ÙHÚY\œÈŠNÂ‚BB]\Ë™Û\ÙT›ÙÜ˜[JÚY\”›ÙÜ˜[JNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^ÜÚ][Û]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜U™\^ÜÚ][ÛˆŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ğ]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜S›Ü›X[ŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË^\™PÛÛÜ™]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜U^\™PÛÛÜ™ŠNÂ‚BBZYˆ
+\Ëš\Ò
+HÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚÚ[]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜TÚÚ[ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÙZYÚ]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜P›Û™UÙZYÚŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË[™Ù[]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜U[™Ù[ŠNÂ‚BB_H[ÙHYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊH\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™Ü›İ\]šX]HH\Ë™Û™Ù]]šX“ØØ][ÛŠÚY\”›ÙÜ˜[K˜QÜ›İ\ŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœX]š^[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTX]š^ŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›]“X]š^[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KSU“X]š^ŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœØ[\\•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTØ[\\ˆŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›PÛÛÜ•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KT™\XÙXX›PÛÛÜˆŠNÂ‚BBZYˆ
+\Ëš\Ò
+HÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ø[\\•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KS›Ü›X[Ø[\\ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›Ü›TØ[\\•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KSÜ›TØ[\\ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›YÚÜÕ[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KSYÚÜÈŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›YÚÛÛÜ•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KSYÚÛÛÜˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË˜Ø[Y\˜TÜÕ[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KPØ[Y\˜TÜÈŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÔ\˜[\Õ[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTÚYİÔ\˜[\ÈŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÓX\Ø[\\•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTÚYİÓX\Ø[\\ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœÚYİÓX\YÚX]š^[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KTÚYİÓX\YÚX]š^ŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\Ñ[•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KR\Ñ[ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËš\œ˜YX[˜ÙSX\[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KR\œ˜YX[˜ÙSX\ŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™Yš[\™Y[•[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KT™Yš[\™Y[ˆŠNÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË˜œ™“U[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KP”‘“UŠNÂ‚BB_H[ÙH\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›U\U[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KT™\XÙXX›U\HŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\ØØ\™[S]™[[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KQ\ØØ\™[S]™[ŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›^Y\“ÜXÚ]U[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KS^Y\“ÜXÚ]HŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^[š[U[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KU™\^[š[HŠNÂ‚BB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœËÚ\™Yœ˜[YU[šY›Ü›HH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KUÚ\™Yœ˜[YHŠNÂ‚BBZYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊHÂ‚BBB]\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ù\ÓX]šXÙ\Ğ]šX]\ÈH×NÂ‚BBBY›Üˆ
+]HHÈHPVÓ“ÑTÎÈ
+ÊÚJH\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ù\ÓX]šXÙ\Ğ]šX]\ÖÚWHH\Ë™Û™Ù][šY›Ü›SØØ][ÛŠÚY\”›ÙÜ˜[KS›Ù\ÓX]šXÙ\ÖÉÚ_WX
+NÂ‚BB_B‚BBZYˆ
+\Ëš\Ò	‰ˆ\ÕÙX‘ÓŠ\Ë™Û
+JHÂ‚BBB]\Ë™[•ĞİX™[X\H\Ëš[š]ÚY\”›ÙÜ˜[J[•ĞİX™[X\İœ×ÙY˜][[•ĞİX™[X\Ùœ×ÙY˜][ÈTÜÎˆ˜TÜÈˆKÂ‚BBBB]TX]š^ˆTX]š^‹‚BBBB]SU“X]š^ˆSU“X]š^‹‚BBBB]Q\]Z\™Xİ[™İ[\“X\ˆQ\]Z\™Xİ[™İ[\“X\‚‚BBB_JNÂ‚BBB]\Ë™[”Ü\™HH\Ëš[š]ÚY\”›ÙÜ˜[J[—İœ×ÙY˜][[—Ùœ×ÙY˜][ÈTÜÎˆ˜TÜÈˆKÂ‚BBBB]TX]š^ˆTX]š^‹‚BBBB]SU“X]š^ˆSU“X]š^‹‚BBBB]Q[š\›Û›Y[X\ˆQ[š\›Û›Y[X\‚‚BBB_JNÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[ˆH\Ëš[š]ÚY\”›ÙÜ˜[JÛÛ›Û]Q[‘Y™\ÙWİœ×ÙY˜][ÛÛ›Û]Q[‘Y™\ÙWÙœ×ÙY˜][ÈTÜÎˆ˜TÜÈˆKÂ‚BBBB]TX]š^ˆTX]š^‹‚BBBB]SU“X]š^ˆSU“X]š^‹‚BBBB]Q[š\›Û›Y[X\ˆQ[š\›Û›Y[X\‚‚BBB_JNÂ‚BBB]\Ëœ™Yš[\‘[ˆH\Ëš[š]ÚY\”›ÙÜ˜[J™Yš[\‘[—İœ×ÙY˜][™Yš[\‘[—Ùœ×ÙY˜][ÈTÜÎˆ˜TÜÈˆKÂ‚BBBB]TX]š^ˆTX]š^‹‚BBBB]SU“X]š^ˆSU“X]š^‹‚BBBB]Q[š\›Û›Y[X\ˆQ[š\›Û›Y[X\‹‚BBBB]T›İYÚ™\ÜÎˆT›İYÚ™\ÜÈ‚‚BBB_JNÂ‚BBB]\Ëš[YÜ˜]P”‘ˆH\Ëš[š]ÚY\”›ÙÜ˜[J[YÜ˜]P”‘—İœ×ÙY˜][[YÜ˜]P”‘—Ùœ×ÙY˜][ÈTÜÎˆ˜TÜÈˆKßJNÂ‚BB_B‚B_B‚BZ[š]ÔTÚY\œÊ
+HÂ‚BBZYˆ
+\Ë™ÜTÚY\“[Ù[JH™]\›Â‚BB]\Ë™ÜTÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBB[X™[ˆ›XZ[ˆ‹‚BBBXÛÙNˆ\Ëš\ÒÈÚY\ˆˆÙÚY\‚‚BB_JNÂ‚BB]\Ë™ÜQ\ÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBB[X™[ˆ™\‹‚BBBXÛÙNˆ\ÚY\‚‚BB_JNÂ‚BBY›Üˆ
+]HHÈH\Ë›[Ù[•^\™\Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİ›YÜÈH\Ë›[Ù[•^\™\ÖÚWK‘›YÜÎÂ‚BBBXÛÛœİY™\ÜÓ[ÙUHH›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ÚYÈœ™\X]ˆˆ˜Û[\]ËYYÙHÂ‚BBBXÛÛœİY™\ÜÓ[ÙUˆH›YÜÈ	ˆ^\™Q›YÜË•Ü˜\ZYÚÈœ™\X]ˆˆ˜Û[\]ËYYÙHÂ‚BBB]\Ëœ™[™\™\‘]K™ÜTØ[\\œÖÚWHH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBBB[X™[ˆ^\™HØ[\\ˆ	Ú_X‚BBBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBBB[XYÑš[\ˆ›[™X\ˆ‹‚BBBB[Z\X\š[\ˆ›[™X\ˆ‹‚BBBB[X^[š\Ûİ›ÜNˆM‹‚BBBBXY™\ÜÓ[ÙUK‚BBBBXY™\ÜÓ[ÙU‚‚BBB_JNÂ‚BB_B‚BB]\Ëœ™[™\™\‘]K™ÜQ\Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBB[X™[ˆ^\™H\Ø[\\ˆ‹‚BBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBBXÛÛ\\™Nˆ›\ÜÈ‹‚BBB[Z[‘š[\ˆ›™X\™\İ‹‚BBB[XYÑš[\ˆ›™X\™\İ‚‚BB_JNÂ‚BBZYˆ
+\Ëš\Ò
+HÂ‚BBB]\Ë™[”ÚY\“[Ù][HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBBB[X™[ˆ™[ˆ‹‚BBBBXÛÙNˆ[—ÙY˜][‚BBB_JNÂ‚BBB]\Ë™[”Y\[[™HH\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBBB[X™[ˆ™[ˆ‹‚BBBB[^[İ]ˆ˜]]È‹‚BBBB]™\^ˆÂ‚BBBBB[[Ù[Nˆ\Ë™[”ÚY\“[Ù][K‚BBBBBXY™™\œÎˆŞÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_WB‚BBBB_K‚BBBBYœ˜YÛY[ˆÂ‚BBBBB[[Ù[Nˆ\Ë™[”ÚY\“[Ù][K‚BBBBB]\™Ù]ÎˆŞÈ›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+HWB‚BBBB_K‚BBBBY\İ[˜Ú[ˆÂ‚BBBBBY\Üš]Q[˜X›Yˆ˜[ÙK‚BBBBBY\ÛÛ\\™Nˆ˜[Ø^\È‹‚BBBBBY›Ü›X]ˆ™\\È‚‚BBBB_K‚BBBB[][\Ø[\NˆÈÛİ[ˆUSTĞSTHB‚BBB_JNÂ‚BBB]\Ë™[•”Õ[šY›Ü›\ĞY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆ™[ˆœÈ[šY›Ü›\È‹‚BBBB\Ú^™NˆL‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BBB_JNÂ‚BBB]\Ë™[•”Ğš[™Ü›İ\^[İ]H\Ë™[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+
+NÂ‚BBB]\Ë™[•”Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBBB[X™[ˆ™[ˆœÈš[™Ü›İ\‹‚BBBB[^[İ]ˆ\Ë™[•”Ğš[™Ü›İ\^[İ]‚BBBBY[šY\ÎˆŞÂ‚BBBBBXš[™[™Îˆ‚BBBBB\™\Ûİ\˜ÙNˆÈY™™\ˆ\Ë™[•”Õ[šY›Ü›\ĞY™™\ˆB‚BBBB_WB‚BBB_JNÂ‚BBB]\Ë™[”Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBBB[X™[ˆ™[ˆİX™HØ[\\ˆ‹‚BBBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUÎˆ˜Û[\]ËYYÙH‹‚BBBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBBB[XYÑš[\ˆ›[™X\ˆ‚‚BBB_JNÂ‚BBB]\Ë™[‘”Ğš[™Ü›İ\^[İ]H\Ë™[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+JNÂ‚BBB]\Ë™[•ĞİX™[X\ÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBBB[X™[ˆ™[ˆÈİX™[X\‹‚BBBBXÛÙNˆ[•ĞİX™[X\ÙY˜][‚BBB_JNÂ‚BBB]\Ë™[•ĞİX™[X\Y\[[™HH\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBBB[X™[ˆ™[ˆÈİX™[X\‹‚BBBB[^[İ]ˆ˜]]È‹‚BBBB]™\^ˆÂ‚BBBBB[[Ù[Nˆ\Ë™[•ĞİX™[X\ÚY\“[Ù[K‚BBBBBXY™™\œÎˆŞÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_WB‚BBBB_K‚BBBBYœ˜YÛY[ˆÂ‚BBBBB[[Ù[Nˆ\Ë™[•ĞİX™[X\ÚY\“[Ù[K‚BBBBB]\™Ù]ÎˆŞÈ›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+HWB‚BBBB_B‚BBB_JNÂ‚BBB]\Ë™[•ĞİX™[X\”Ğš[™Ü›İ\^[İ]H\Ë™[•ĞİX™[X\Y\[[™K™Ù]š[™Ü›İ\^[İ]
+
+NÂ‚BBB]\Ë™[•ĞİX™[X\Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBBB[X™[ˆ™[ˆÈİX™[X\Ø[\\ˆ‹‚BBBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBBB[XYÑš[\ˆ›[™X\ˆ‚‚BBB_JNÂ‚BBB]\Ë™[•ĞİX™[X\”Ğš[™Ü›İ\^[İ]H\Ë™[•ĞİX™[X\Y\[[™K™Ù]š[™Ü›İ\^[İ]
+JNÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[”ÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBBB[X™[ˆ˜ÛÛ›Û]HY™\ÙH‹‚BBBBXÛÙNˆÛÛ›Û]Q[‘Y™\ÙWÙY˜][‚BBB_JNÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[”Y\[[™HH\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBBB[X™[ˆ˜ÛÛ›Û]HY™\ÙH‹‚BBBB[^[İ]ˆ˜]]È‹‚BBBB]™\^ˆÂ‚BBBBB[[Ù[Nˆ\Ë˜ÛÛ›Û]QY™\ÙQ[”ÚY\“[Ù[K‚BBBBBXY™™\œÎˆŞÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_WB‚BBBB_K‚BBBBYœ˜YÛY[ˆÂ‚BBBBB[[Ù[Nˆ\Ë˜ÛÛ›Û]QY™\ÙQ[”ÚY\“[Ù[K‚BBBBB]\™Ù]ÎˆŞÈ›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+HWB‚BBBB_B‚BBB_JNÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[•”Ğš[™Ü›İ\^[İ]H\Ë˜ÛÛ›Û]QY™\ÙQ[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+
+NÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[‘”Ğš[™Ü›İ\^[İ]H\Ë˜ÛÛ›Û]QY™\ÙQ[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+JNÂ‚BBB]\Ë˜ÛÛ›Û]QY™\ÙQ[”Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBBB[X™[ˆ˜ÛÛ›Û]HY™\ÙH‹‚BBBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBBB[XYÑš[\ˆ›[™X\ˆ‚‚BBB_JNÂ‚BBB]\Ëœ™Yš[\‘[”ÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBBB[X™[ˆœ™Yš[\ˆ[ˆ‹‚BBBBXÛÙNˆ™Yš[\‘[—ÙY˜][‚BBB_JNÂ‚BBB]\Ëœ™Yš[\‘[”Y\[[™HH\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBBB[X™[ˆœ™Yš[\ˆ[ˆ‹‚BBBB[^[İ]ˆ˜]]È‹‚BBBB]™\^ˆÂ‚BBBBB[[Ù[Nˆ\Ëœ™Yš[\‘[”ÚY\“[Ù[K‚BBBBBXY™™\œÎˆŞÂ‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_WB‚BBBB_K‚BBBBYœ˜YÛY[ˆÂ‚BBBBB[[Ù[Nˆ\Ëœ™Yš[\‘[”ÚY\“[Ù[K‚BBBBB]\™Ù]ÎˆŞÈ›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+HWB‚BBBB_B‚BBB_JNÂ‚BBB]\Ëœ™Yš[\‘[•”Ğš[™Ü›İ\^[İ]H\Ëœ™Yš[\‘[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+
+NÂ‚BBB]\Ëœ™Yš[\‘[‘”Ğš[™Ü›İ\^[İ]H\Ëœ™Yš[\‘[”Y\[[™K™Ù]š[™Ü›İ\^[İ]
+JNÂ‚BBB]\Ëœ™Yš[\‘[”Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBBB[X™[ˆœ™Yš[\ˆ[ˆ‹‚BBBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBBBXY™\ÜÓ[ÙUÎˆ˜Û[\]ËYYÙH‹‚BBBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBBB[XYÑš[\ˆ›[™X\ˆ‚‚BBB_JNÂ‚BB_B‚B_B‚BXÜ™X]UÚ\™Yœ˜[YPY™™\Š[™^
+HÂ‚BBXÛÛœİ˜XÙ\ÈH\Ë›[Ù[‘Ù[ÜÙ]ÖÚ[™^K‘˜XÙ\ÎÂ‚BBXÛÛœİ[™\ÈH™]ÈZ[M\œ˜^J˜XÙ\Ë›[™İ
+ˆŠNÂ‚BBY›Üˆ
+]HHÈH˜XÙ\Ë›[™İÈH
+ÏHÊHÂ‚BBB[[™\ÖÚH
+ˆ—HH˜XÙ\ÖÚWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈWHH˜XÙ\ÖÚH
+ÈWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+È—HH˜XÙ\ÖÚH
+ÈWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+È×HH˜XÙ\ÖÚH
+È—NÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈHH˜XÙ\ÖÚH
+È—NÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈWHH˜XÙ\ÖÚWNÂ‚BB_B‚BB]\ËÚ\™Yœ˜[YR[™^Y™™\–Ú[™^HH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BB]\Ë™Û˜š[™Y™™\Š\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹\ËÚ\™Yœ˜[YR[™^Y™™\–Ú[™^JNÂ‚BB]\Ë™Û˜Y™™\‘]J\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹[™\Ë\Ë™Û”ÕUP×ÑUÊNÂ‚B_B‚BXÜ™X]UÚ\™Yœ˜[YQÔPY™™\Š[™^
+HÂ‚BBXÛÛœİ˜XÙ\ÈH\Ë›[Ù[‘Ù[ÜÙ]ÖÚ[™^K‘˜XÙ\ÎÂ‚BBXÛÛœİ[™\ÈH™]ÈZ[M\œ˜^J˜XÙ\Ë›[™İ
+ˆŠNÂ‚BBY›Üˆ
+]HHÈH˜XÙ\Ë›[™İÈH
+ÏHÊHÂ‚BBB[[™\ÖÚH
+ˆ—HH˜XÙ\ÖÚWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈWHH˜XÙ\ÖÚH
+ÈWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+È—HH˜XÙ\ÖÚH
+ÈWNÂ‚BBB[[™\ÖÚH
+ˆˆ
+È×HH˜XÙ\ÖÚH
+È—NÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈHH˜XÙ\ÖÚH
+È—NÂ‚BBB[[™\ÖÚH
+ˆˆ
+ÈWHH˜XÙ\ÖÚWNÂ‚BB_B‚BB]\ËÚ\™Yœ˜[YR[™^ÔPY™™\–Ú[™^HH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBB[X™[ˆÚ\™Yœ˜[YH	Ú[™^X‚BBB\Ú^™Nˆ[™\Ë˜]S[™İ‚BBB]\ØYÙNˆÔPY™™\•\ØYÙK’S‘V‚BBB[X\Y]Ü™X][ÛˆYB‚BB_JNÂ‚BB[™]ÈZ[M\œ˜^J\ËÚ\™Yœ˜[YR[™^ÔPY™™\–Ú[™^K™Ù]X\Y˜[™ÙJ\ËÚ\™Yœ˜[YR[™^ÔPY™™\–Ú[™^KœÚ^™JJKœÙ]
+[™\ÊNÂ‚BB]\ËÚ\™Yœ˜[YR[™^ÔPY™™\–Ú[™^K[›X\
+
+NÂ‚B_B‚BZ[š]Y™™\œÊ
+HÂ‚BBY›Üˆ
+]HHÈH\Ë›[Ù[‘Ù[ÜÙ]Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİÙ[ÜÙ]H\Ë›[Ù[‘Ù[ÜÙ]ÖÚWNÂ‚BBB]\Ë™\^Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBBZYˆ
+\ËœÛÙØ\™TÚÚ[›š[™ÊH\Ë™\XÙ\ÖÚWHH™]È›Ø]Ì\œ˜^JÙ[ÜÙ]•™\XÙ\Ë›[™İ
+NÂ‚BBBY[ÙHÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™\^Y™™\–ÚWJNÂ‚BBBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Ù[ÜÙ]•™\XÙ\Ë\Ë™Û”ÕUP×ÑUÊNÂ‚BBB_B‚BBB]\Ë››Ü›X[Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë››Ü›X[Y™™\–ÚWJNÂ‚BBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Ù[ÜÙ]“›Ü›X[Ë\Ë™Û”ÕUP×ÑUÊNÂ‚BBB]\Ë^ÛÛÜ™Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë^ÛÛÜ™Y™™\–ÚWJNÂ‚BBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Ù[ÜÙ]•™\XÙ\ÖÌK\Ë™Û”ÕUP×ÑUÊNÂ‚BBBZYˆ
+\Ëš\Ò
+HÂ‚BBBB]\ËœÚÚ[•ÙZYÚY™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÚÚ[•ÙZYÚY™™\–ÚWJNÂ‚BBBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Ù[ÜÙ]”ÚÚ[•ÙZYÚË\Ë™Û”ÕUP×ÑUÊNÂ‚BBBB]\Ë[™Ù[Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë[™Ù[Y™™\–ÚWJNÂ‚BBBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Ù[ÜÙ]•[™Ù[Ë\Ë™Û”ÕUP×ÑUÊNÂ‚BBB_H[ÙHYˆ
+]\ËœÛÙØ\™TÚÚ[›š[™ÊHÂ‚BBBB]\Ë™Ü›İ\Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë™Ü›İ\Y™™\–ÚWJNÂ‚BBBBXÛÛœİY™™\ˆH™]ÈZ[M\œ˜^JÙ[ÜÙ]•™\^Ü›İ\›[™İ
+ˆ
+NÂ‚BBBBY›Üˆ
+]ˆHÈˆY™™\‹›[™İÈˆ
+ÏH
+HÂ‚BBBBBXÛÛœİ[™^HˆÈÂ‚BBBBBXÛÛœİÜ›İ\HÙ[ÜÙ]‘Ü›İ\ÖÙÙ[ÜÙ]•™\^Ü›İ\Ú[™^WNÂ‚BBBBBXY™™\–Ú—HHÜ›İ\ÌNÂ‚BBBBBXY™™\–Úˆ
+ÈWHHÜ›İ\›[™İˆHÈÜ›İ\ÌWHˆPVÓ“ÑTÎÂ‚BBBBBXY™™\–Úˆ
+È—HHÜ›İ\›[™İˆˆÈÜ›İ\Ì—HˆPVÓ“ÑTÎÂ‚BBBBBXY™™\–Úˆ
+È×HHÜ›İ\›[™İˆÈÈÜ›İ\Ì×HˆPVÓ“ÑTÎÂ‚BBBB_B‚BBBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹Y™™\‹\Ë™Û”ÕUP×ÑUÊNÂ‚BBB_B‚BBB]\Ëš[™^Y™™\–ÚWHH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹\Ëš[™^Y™™\–ÚWJNÂ‚BBB]\Ë™Û˜Y™™\‘]J\Ë™Û‘SSQS•ĞT”VWĞ•Q‘‘T‹Ù[ÜÙ]‘˜XÙ\Ë\Ë™Û”ÕUP×ÑUÊNÂ‚BB_B‚B_B‚BXÜ™X]QÔT\[[™J˜[YK›[™\ÚY\“[Ù[HH\Ë™ÜTÚY\“[Ù[K^˜HHßJHÂ‚BB\™]\›ˆ\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBB[X™[ˆ\[[™H	Û˜[Y_X‚BBB[^[İ]ˆ\Ë™ÜT\[[™S^[İ]‚BBB]™\^ˆÂ‚BBBB[[Ù[NˆÚY\“[Ù[K‚BBBBXY™™\œÎˆÂ‚BBBBB^Â‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_K‚BBBBB^Â‚BBBBBBX\œ˜^TİšYNˆL‹‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][ÛˆK‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]ÌÈ‚‚BBBBBB_WB‚BBBBB_K‚BBBBB^Â‚BBBBBBX\œ˜^TİšYNˆ‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][Ûˆ‹‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆ™›Ø]Ìˆ‚‚BBBBBB_WB‚BBBBB_K‚BBBBBK‹‹\Ëš\ÒÈÂ‚BBBBBB^Â‚BBBBBBBX\œ˜^TİšYNˆM‹‚BBBBBBBX]šX]\ÎˆŞÂ‚BBBBBBBB\ÚY\“ØØ][ÛˆË‚BBBBBBBB[Ù™œÙ]ˆ‚BBBBBBBBY›Ü›X]ˆ™›Ø]Ì‚‚BBBBBBB_WB‚BBBBBB_K‚BBBBBB^Â‚BBBBBBBX\œ˜^TİšYNˆ‚BBBBBBBX]šX]\ÎˆŞÂ‚BBBBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBBBB[Ù™œÙ]ˆ‚BBBBBBBBY›Ü›X]ˆZ[‚‚BBBBBBB_WB‚BBBBBB_K‚BBBBBB^Â‚BBBBBBBX\œ˜^TİšYNˆ‚BBBBBBBX]šX]\ÎˆŞÂ‚BBBBBBBB\ÚY\“ØØ][ÛˆK‚BBBBBBBB[Ù™œÙ]ˆ‚BBBBBBBBY›Ü›X]ˆ[›Ü›N‚‚BBBBBBB_WB‚BBBBBB_B‚BBBBBWHˆŞÂ‚BBBBBBX\œ˜^TİšYNˆ‚BBBBBBX]šX]\ÎˆŞÂ‚BBBBBBB\ÚY\“ØØ][ÛˆË‚BBBBBBB[Ù™œÙ]ˆ‚BBBBBBBY›Ü›X]ˆZ[‚‚BBBBBB_WB‚BBBBB_WB‚BBBBWB‚BBB_K‚BBBYœ˜YÛY[ˆÂ‚BBBB[[Ù[NˆÚY\“[Ù[K‚BBBB]\™Ù]ÎˆŞÂ‚BBBBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBBBBX›[™‚BBBB_WB‚BBB_K‚BBBY\İ[˜Ú[ˆ\‚BBB[][\Ø[\NˆÈÛİ[ˆUSTĞSTHK‚BBBK‹‹™^˜B‚BB_JNÂ‚B_B‚BXÜ™X]QÔT\[[™PS^Y\Šš[\“[ÙKÛÔÚYY
+HÂ‚BB\™]\›ˆ\Ë˜Ü™X]QÔT\[[™J‹‹‘ÔWÓVQT—Ô“ÔÖÙš[\“[ÙWK›ÚYÈš[Z]]™NˆÈİ[[ÙNˆÛÔÚYYÈ››Û™Hˆˆ˜˜XÚÈˆHJNÂ‚B_B‚BYÙ]ÔT\[[™J^Y\ŠHÂ‚BBXÛÛœİš[\“[ÙHH^Y\‹‘š[\“[ÙHÂ‚BBXÛÛœİÛÔÚYYH›ÛÛX[Š
+^Y\‹”ÚY[™È
+H	ˆ^Y\”ÚY[™Ë•ÛÔÚYY
+NÂ‚BBXÛÛœİÙ^HH	Ùš[\“[Ù_KIİÛÔÚYYXÂ‚BBZYˆ
+]\Ë™ÜT\[[™\ÖÚÙ^WJH\Ë™ÜT\[[™\ÖÚÙ^WHH\Ë˜Ü™X]QÔT\[[™PS^Y\Šš[\“[ÙKÛÔÚYY
+NÂ‚BB\™]\›ˆ\Ë™ÜT\[[™\ÖÚÙ^WNÂ‚B_B‚BZ[š]ÔT\[[™J
+HÂ‚BB]\ËœĞš[™Ü›İ\^[İ]H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\^[İ]
+Â‚BBB[X™[ˆœÈš[™Ü›İ\^[İ]‹‚BBBY[šY\ÎˆŞÂ‚BBBBXš[™[™Îˆ‚BBBB]š\ÚXš[]NˆÔTÚY\”İYÙK•‘T•V‚BBBBXY™™\ˆÂ‚BBBBB]\Nˆ[šY›Ü›H‹‚BBBBBZ\Ñ[˜[ZXÓÙ™œÙ]ˆ˜[ÙK‚BBBBB[Z[š[™[™ÔÚ^™NˆL
+È
+ˆPVÓ“ÑTÂ‚BBBB_B‚BBB_WB‚BB_JNÂ‚BB]\Ë™œĞš[™Ü›İ\^[İ]H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\^[İ]
+Â‚BBB[X™[ˆ™œÈš[™Ü›İ\^[İ]ˆ‹‚BBBY[šY\Îˆ\Ëš\ÒÈÂ‚BBBB^Â‚BBBBBXš[™[™Îˆ‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBBXY™™\ˆÂ‚BBBBBB]\Nˆ[šY›Ü›H‹‚BBBBBBZ\Ñ[˜[ZXÓÙ™œÙ]ˆ˜[ÙK‚BBBBBB[Z[š[™[™ÔÚ^™NˆNL‚‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆK‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™Îˆ‹‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆË‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™Îˆ‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆK‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™Îˆ‹‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆË‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ˜ÛÛ\\š\ÛÛˆˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™Îˆ‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™\‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆK‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆL‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[Ûˆ˜İX™H‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆLK‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆL‹‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[Ûˆ˜İX™H‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆLË‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆM‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_B‚BBBWHˆÂ‚BBBB^Â‚BBBBBXš[™[™Îˆ‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBBXY™™\ˆÂ‚BBBBBB]\Nˆ[šY›Ü›H‹‚BBBBBBZ\Ñ[˜[ZXÓÙ™œÙ]ˆ˜[ÙK‚BBBBBB[Z[š[™[™ÔÚ^™Nˆ‚BBBBB_B‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™ÎˆK‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB\Ø[\\ˆÈ\Nˆ™š[\š[™ÈˆB‚BBBB_K‚BBBB^Â‚BBBBBXš[™[™Îˆ‹‚BBBBB]š\ÚXš[]NˆÔTÚY\”İYÙK‘”QÓQS•‚BBBBB]^\™NˆÂ‚BBBBBB\Ø[\U\Nˆ™›Ø]‹‚BBBBBB]šY]Ñ[Y[œÚ[ÛˆŒ™‹‚BBBBBB[][\Ø[\Yˆ˜[ÙB‚BBBBB_B‚BBBB_B‚BBBWB‚BB_JNÂ‚BB]\Ë™ÜT\[[™S^[İ]H\Ë™]šXÙK˜Ü™X]T\[[™S^[İ]
+Â‚BBB[X™[ˆœ\[[™H^[İ]‹‚BBBXš[™Ü›İ\^[İ]Îˆİ\ËœĞš[™Ü›İ\^[İ]\Ë™œĞš[™Ü›İ\^[İ]B‚BB_JNÂ‚BB]\Ë™ÜUÚ\™Yœ˜[YT\[[™HH\Ë˜Ü™X]QÔT\[[™JÚ\™Yœ˜[YH‹Â‚BBBXÛÛÜˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆœÜ˜ËX[H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_K‚BBBX[NˆÂ‚BBBB[Ü\˜][Ûˆ˜Y‹‚BBBB\Ü˜Ñ˜XİÜˆ›Û™H‹‚BBBBYİ˜XİÜˆ›Û™K[Z[\Ë\Ü˜ËX[H‚‚BBB_B‚BB_KÂ‚BBBY\Üš]Q[˜X›YˆYK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\\È‚‚BB_K›ÚYÈš[Z]]™NˆÈÜÛÙŞNˆ›[™K[\İˆHJNÂ‚BBZYˆ
+\Ëš\Ò
+H\Ë™ÜTÚYİÔ\[[™HH\Ë˜Ü™X]QÔT\[[™JœÚYİÈ‹›ÚYÂ‚BBBY\Üš]Q[˜X›YˆYK‚BBBY\ÛÛ\\™Nˆ›\ÜËY\]X[‹‚BBBY›Ü›X]ˆ™\Ì™›Ø]‚‚BB_K\Ë™ÜQ\ÚY\“[Ù[KÂ‚BBBYœ˜YÛY[ˆÂ‚BBBB[[Ù[Nˆ\Ë™ÜQ\ÚY\“[Ù[K‚BBBB]\™Ù]Îˆ×B‚BBB_K‚BBB[][\Ø[\NˆÈÛİ[ˆHB‚BB_JNÂ‚BB]\Ë™ÜT™[™\”\ÜÑ\ØÜš\ÜˆHÂ‚BBB[X™[ˆ˜˜\ÚXÈ™[™\”\ÜÈ‹‚BBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBB]šY]Îˆ[‚BBBBXÛX\•˜[YNˆÂ‚BBBBBKŒMK‚BBBBBKŒMK‚BBBBBKŒMK‚BBBBBLB‚BBBBWK‚BBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBB\İÜ™SÜˆœİÜ™H‚‚BBB_WB‚BB_NÂ‚B_B‚BZ[š]ÔPY™™\œÊ
+HÂ‚BBY›Üˆ
+]HHÈH\Ë›[Ù[‘Ù[ÜÙ]Ë›[™İÈ
+ÊÚJHÂ‚BBBXÛÛœİÙ[ÜÙ]H\Ë›[Ù[‘Ù[ÜÙ]ÖÚWNÂ‚BBB]\Ë™ÜU™\^Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆ™\^	Ú_X‚BBBB\Ú^™NˆÙ[ÜÙ]•™\XÙ\Ë˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^J\Ë™ÜU™\^Y™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜU™\^Y™™\–ÚWKœÚ^™JJKœÙ]
+Ù[ÜÙ]•™\XÙ\ÊNÂ‚BBB]\Ë™ÜU™\^Y™™\–ÚWK[›X\
+
+NÂ‚BBB]\Ë™ÜS›Ü›X[Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆ›Ü›X[	Ú_X‚BBBB\Ú^™NˆÙ[ÜÙ]“›Ü›X[Ë˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^J\Ë™ÜS›Ü›X[Y™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜS›Ü›X[Y™™\–ÚWKœÚ^™JJKœÙ]
+Ù[ÜÙ]“›Ü›X[ÊNÂ‚BBB]\Ë™ÜS›Ü›X[Y™™\–ÚWK[›X\
+
+NÂ‚BBB]\Ë™ÜU^ÛÛÜ™Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆ^ÛÛÜ™	Ú_X‚BBBB\Ú^™NˆÙ[ÜÙ]•™\XÙ\ÖÌK˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^J\Ë™ÜU^ÛÛÜ™Y™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜU^ÛÛÜ™Y™™\–ÚWKœÚ^™JJKœÙ]
+Ù[ÜÙ]•™\XÙ\ÖÌJNÂ‚BBB]\Ë™ÜU^ÛÛÜ™Y™™\–ÚWK[›X\
+
+NÂ‚BBBZYˆ
+\Ëš\Ò
+HÂ‚BBBB]\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆÚÚ[•ÙZYÚ	Ú_X‚BBBBB\Ú^™NˆÙ[ÜÙ]”ÚÚ[•ÙZYÚË˜]S[™İ‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBBB[X\Y]Ü™X][ÛˆYB‚BBBB_JNÂ‚BBBB[™]ÈZ[\œ˜^J\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWKœÚ^™JJKœÙ]
+Ù[ÜÙ]”ÚÚ[•ÙZYÚÊNÂ‚BBBB]\Ë™ÜTÚÚ[•ÙZYÚY™™\–ÚWK[›X\
+
+NÂ‚BBBB]\Ë™ÜU[™Ù[Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆ[™Ù[È	Ú_X‚BBBBB\Ú^™NˆÙ[ÜÙ]•[™Ù[Ë˜]S[™İ‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBBB[X\Y]Ü™X][ÛˆYB‚BBBB_JNÂ‚BBBB[™]È›Ø]Ì\œ˜^J\Ë™ÜU[™Ù[Y™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜU[™Ù[Y™™\–ÚWKœÚ^™JJKœÙ]
+Ù[ÜÙ]•[™Ù[ÊNÂ‚BBBB]\Ë™ÜU[™Ù[Y™™\–ÚWK[›X\
+
+NÂ‚BBB_H[ÙHÂ‚BBBBXÛÛœİY™™\ˆH™]ÈZ[\œ˜^JÙ[ÜÙ]•™\^Ü›İ\›[™İ
+ˆ
+NÂ‚BBBBY›Üˆ
+]ˆHÈˆY™™\‹›[™İÈˆ
+ÏH
+HÂ‚BBBBBXÛÛœİ[™^HˆÈÂ‚BBBBBXÛÛœİÜ›İ\HÙ[ÜÙ]‘Ü›İ\ÖÙÙ[ÜÙ]•™\^Ü›İ\Ú[™^WNÂ‚BBBBBXY™™\–Ú—HHÜ›İ\ÌNÂ‚BBBBBXY™™\–Úˆ
+ÈWHHÜ›İ\›[™İˆHÈÜ›İ\ÌWHˆPVÓ“ÑTÎÂ‚BBBBBXY™™\–Úˆ
+È—HHÜ›İ\›[™İˆˆÈÜ›İ\Ì—HˆPVÓ“ÑTÎÂ‚BBBBBXY™™\–Úˆ
+È×HHÜ›İ\›[™İˆÈÈÜ›İ\Ì×HˆPVÓ“ÑTÎÂ‚BBBB_B‚BBBB]\Ë™ÜQÜ›İ\Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBBB[X™[ˆÜ›İ\	Ú_X‚BBBBB\Ú^™Nˆ
+ˆÙ[ÜÙ]•™\^Ü›İ\›[™İ‚BBBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBBB[X\Y]Ü™X][ÛˆYB‚BBBB_JNÂ‚BBBB[™]ÈZ[\œ˜^J\Ë™ÜQÜ›İ\Y™™\–ÚWK™Ù]X\Y˜[™ÙJ\Ë™ÜQÜ›İ\Y™™\–ÚWKœÚ^™JJKœÙ]
+Y™™\ŠNÂ‚BBBB]\Ë™ÜQÜ›İ\Y™™\–ÚWK[›X\
+
+NÂ‚BBB_B‚BBBXÛÛœİÚ^™HHX]˜ÙZ[
+Ù[ÜÙ]‘˜XÙ\Ë˜]S[™İÈ
+H
+ˆÂ‚BBB]\Ë™ÜR[™^Y™™\–ÚWHH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆ[™^	Ú_X‚BBBB\Ú^™Nˆˆ
+ˆÚ^™K‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK’S‘V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]ÈZ[M\œ˜^J\Ë™ÜR[™^Y™™\–ÚWK™Ù]X\Y˜[™ÙJÚ^™JJKœÙ]
+Ù[ÜÙ]‘˜XÙ\ÊNÂ‚BBB]\Ë™ÜR[™^Y™™\–ÚWK[›X\
+
+NÂ‚BB_B‚B_B‚BZ[š]ÔU[šY›Ü›PY™™\œÊ
+HÂ‚BB]\Ë™ÜU”Õ[šY›Ü›\ĞY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBB[X™[ˆœÈ[šY›Ü›\È‹‚BBB\Ú^™NˆL
+È
+ˆPVÓ“ÑTË‚BBB]\ØYÙNˆÔPY™™\•\ØYÙK•S’Q“Ô“HÔPY™™\•\ØYÙKÓÔWÑÕ‚BB_JNÂ‚BB]\Ë™ÜU”Õ[šY›Ü›\Ğš[™Ü›İ\H\Ë™]šXÙK˜Ü™X]Pš[™Ü›İ\
+Â‚BBB[X™[ˆœÈ[šY›Ü›\Èš[™Ü›İ\‹‚BBB[^[İ]ˆ\ËœĞš[™Ü›İ\^[İ]‚BBBY[šY\ÎˆŞÂ‚BBBBXš[™[™Îˆ‚BBBB\™\Ûİ\˜ÙNˆÈY™™\ˆ\Ë™ÜU”Õ[šY›Ü›\ĞY™™\ˆB‚BBB_WB‚BB_JNÂ‚B_B‚BZ[š]ÔS][\Ø[\U^\™J
+HÂ‚BB]\Ë™ÜS][\Ø[\U^\™HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ›][\Ø[\H^]™H‹‚BBB\Ú^™Nˆİ\Ë˜Ø[˜\ËÚY\Ë˜Ø[˜\ËšZYÚK‚BBBY›Ü›X]ˆ˜]šYØ]Ü‹™ÜK™Ù]™Y™\œ™YØ[˜\Ñ›Ü›X]
+
+K‚BBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•‚BBB\Ø[\PÛİ[ˆUSTĞSTB‚BB_JNÂ‚B_B‚BZ[š]ÔQ\^\™J
+HÂ‚BB]\Ë™ÜQ\^\™HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ™\^\™H‹‚BBB\Ú^™Nˆİ\Ë˜Ø[˜\ËÚY\Ë˜Ø[˜\ËšZYÚK‚BBBY›Ü›X]ˆ™\\È‹‚BBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•‚BBB\Ø[\PÛİ[ˆUSTĞSTB‚BB_JNÂ‚B_B‚BZ[š]ÔQ[\U^\™J
+HÂ‚BBXÛÛœİ^\™HH\Ëœ™[™\™\‘]K™ÜQ[\U^\™HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ™[\H^\™H‹‚BBB\Ú^™NˆÌKWK‚BBBY›Ü›X]ˆœ™Ø˜N[›Ü›H‹‚BBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕ‚BB_JNÂ‚BB]\Ë™]šXÙKœ]Y]YKÜš]U^\™JÈ^\™HK™]ÈZ[\œ˜^JÂ‚BBBLMK‚BBBLMK‚BBBLMK‚BBBLMB‚BBWJKÈ]\Ô\”›İÎˆKÂ‚BBB]ÚYˆK‚BBBZZYÚˆB‚BB_JNÂ‚BB]\Ëœ™[™\™\‘]K™ÜQ[\PİX™U^\™HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ™[\HİX™H^\™H‹‚BBB\Ú^™NˆÂ‚BBBBLK‚BBBBLK‚BBBBM‚‚BBBWK‚BBBY›Ü›X]ˆœ™Ø˜N[›Ü›H‹‚BBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕ‚BB_JNÂ‚BB]\Ëœ™[™\™\‘]K™ÜQ\[\U^\™HH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ™[\H\^\™H‹‚BBB\Ú^™NˆÌKWK‚BBBY›Ü›X]ˆ™\Ì™›Ø]‹‚BBB]\ØYÙNˆÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘ÈÔU^\™U\ØYÙKÓÔWÑÕ‚BB_JNÂ‚B_B‚BZ[š]İX™J
+HÂ‚BBXÛÛœİ]HH™]È›Ø]Ì\œ˜^JÂ‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKK‚BBBKKK‚BBBKK‚BBBKK‚BBBKB‚BBWJNÂ‚BBZYˆ
+\Ë™]šXÙJHÂ‚BBBXÛÛœİ™\^H\Ë˜İX™QÔU™\^Y™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBBB[X™[ˆœÚÙ[]Ûˆ™\^‹‚BBBB\Ú^™Nˆ]K˜]S[™İ‚BBBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBBB[X\Y]Ü™X][ÛˆYB‚BBB_JNÂ‚BBB[™]È›Ø]Ì\œ˜^J™\^™Ù]X\Y˜[™ÙJ™\^œÚ^™JJKœÙ]
+]JNÂ‚BBB]™\^[›X\
+
+NÂ‚BB_H[ÙHÂ‚BBB]\Ë˜İX™U™\^Y™™\ˆH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BBB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\Ë˜İX™U™\^Y™™\ŠNÂ‚BBB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹]K\Ë™Û”ÕUP×ÑUÊNÂ‚BB_B‚B_B‚BZ[š]Ü]X\™J
+HÂ‚BB]\ËœÜ]X\™U™\^Y™™\ˆH\Ë™Û˜Ü™X]PY™™\Š
+NÂ‚BB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÜ]X\™U™\^Y™™\ŠNÂ‚BB]\Ë™Û˜Y™™\‘]J\Ë™ÛT”VWĞ•Q‘‘T‹™]È›Ø]Ì\œ˜^JÂ‚BBBKLK‚BBBKLK‚BBBLK‚BBBKLK‚BBBKLK‚BBBLK‚BBBLK‚BBBKLK‚BBBLK‚BBBLK‚BBBKLK‚BBBLB‚BBWJK\Ë™Û”ÕUP×ÑUÊNÂ‚B_B‚BZ[š]”‘“U
+
+HÂ‚BBZYˆ
+Z\ÕÙX‘ÓŠ\Ë™Û
+H]\Ëš\Ò]\Ë˜ÛÛÜY™™\‘›Ø]^
+H™]\›Â‚BB]\Ë˜œ™“UH\Ë™Û˜Ü™X]U^\™J
+NÂ‚BB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ë˜œ™“U
+NÂ‚BB]\Ë™Û^[XYÙL‘
+\Ë™Û•VT‘WÌ‘\Ë™Û”‘ÌM‘‹”‘—ÓUÔÒV‘K”‘—ÓUÔÒV‘K\Ë™Û”‘Ë\Ë™Û‘“ĞU[
+NÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÔË\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÕÔTÕ\Ë™ÛÓSTÕ×ÑQÑJNÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÓRS—Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BB]\Ë™Û^\˜[Y]\šJ\Ë™Û•VT‘WÌ‘\Ë™Û•VT‘WÓPQ×Ñ’ST‹\Ë™Û“S‘PTŠNÂ‚BBXÛÛœİœ˜[YXY™™\ˆH\Ë™Û˜Ü™X]Qœ˜[YXY™™\Š
+NÂ‚BB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹œ˜[YXY™™\ŠNÂ‚BB]\Ë™Û™œ˜[YXY™™\•^\™L‘
+\Ë™Û‘”SQP•Q‘‘T‹\Ë™ÛÓÓÔ—ĞUPÒQS•\Ë™Û•VT‘WÌ‘\Ë˜œ™“U
+NÂ‚BB]\Ë™Û\ÙT›ÙÜ˜[J\Ëš[YÜ˜]P”‘‹œ›ÙÜ˜[JNÂ‚BB]\Ë™ÛšY]ÜÜ
+”‘—ÓUÔÒV‘K”‘—ÓUÔÒV‘JNÂ‚BB]\Ë™Û˜ÛX\Š\Ë™ÛÓÓÔ—Ğ•Q‘‘T—Ğ’U\Ë™Û‘TĞ•Q‘‘T—Ğ’U
+NÂ‚BB]\Ë™Û˜š[™Y™™\Š\Ë™ÛT”VWĞ•Q‘‘T‹\ËœÜ]X\™U™\^Y™™\ŠNÂ‚BB]\Ë™Û™[˜X›U™\^]šX\œ˜^J\Ëš[YÜ˜]P”‘‹˜]šX]\Ë˜TÜÊNÂ‚BB]\Ë™Û™\^]šX”Ú[\Š\Ëš[YÜ˜]P”‘‹˜]šX]\Ë˜TÜË‹\Ë™Û‘“ĞU˜[ÙK
+NÂ‚BB]\Ë™Û™˜]Ğ\œ˜^\Ê\Ë™Û•’PS‘ÓTËŠNÂ‚BB]\Ë™Û˜š[™œ˜[YXY™™\Š\Ë™Û‘”SQP•Q‘‘T‹[
+NÂ‚BB]\Ë™Û™[]Qœ˜[YXY™™\Šœ˜[YXY™™\ŠNÂ‚B_B‚BZ[š]ÔP”‘“U
+
+HÂ‚BBXÛÛœİÚY\“[Ù[HH\Ë™]šXÙK˜Ü™X]TÚY\“[Ù[JÂ‚BBB[X™[ˆš[YÜ˜]Hœ™ˆ‹‚BBBXÛÙNˆ[YÜ˜]P”‘—ÙY˜][‚BB_JNÂ‚BB]\Ë™ÜPœ™“UH\Ë™]šXÙK˜Ü™X]U^\™JÂ‚BBB[X™[ˆ˜œ™ˆ‹‚BBB\Ú^™NˆĞ”‘—ÓUÔÒV‘K”‘—ÓUÔÒV‘WK‚BBBY›Ü›X]ˆœ™ÌM™›Ø]‹‚BBB]\ØYÙNˆÔU^\™U\ØYÙK”‘S‘T—ĞUPÒQS•ÔU^\™U\ØYÙK•VT‘WĞ’S‘S‘Â‚BB_JNÂ‚BBXÛÛœİÜ]X\™HH™]È›Ø]Ì\œ˜^JÂ‚BBBKLK‚BBBKLK‚BBBLK‚BBBKLK‚BBBKLK‚BBBLK‚BBBLK‚BBBKLK‚BBBLK‚BBBLK‚BBBKLK‚BBBLB‚BBWJNÂ‚BBXÛÛœİY™™\ˆH\Ë™]šXÙK˜Ü™X]PY™™\ŠÂ‚BBB[X™[ˆ˜œ™ˆÜ]X\™H‹‚BBB\Ú^™NˆÜ]X\™K˜]S[™İ‚BBB]\ØYÙNˆÔPY™™\•\ØYÙK•‘T•V‚BBB[X\Y]Ü™X][ÛˆYB‚BB_JNÂ‚BB[™]È›Ø]Ì\œ˜^JY™™\‹™Ù]X\Y˜[™ÙJY™™\‹œÚ^™JJKœÙ]
+Ü]X\™JNÂ‚BBXY™™\‹[›X\
+
+NÂ‚BBXÛÛœİ[˜ÛÙ\ˆH\Ë™]šXÙK˜Ü™X]PÛÛ[X[™[˜ÛÙ\ŠÈX™[ˆš[YÜ˜]Hœ™ˆˆJNÂ‚BBXÛÛœİ\ÜÈH[˜ÛÙ\‹˜™YÚ[”™[™\”\ÜÊÂ‚BBB[X™[ˆš[YÜ˜]Hœ™ˆ‹‚BBBXÛÛÜ]XÚY[ÎˆŞÂ‚BBBB]šY]Îˆ\Ë™ÜPœ™“U˜Ü™X]UšY]Ê
+K‚BBBBXÛX\•˜[YNˆÂ‚BBBBBL‚BBBBBL‚BBBBBL‚BBBBBLB‚BBBBWK‚BBBB[ØYÜˆ˜ÛX\ˆ‹‚BBBB\İÜ™SÜˆœİÜ™H‚‚BBB_WB‚BB_JNÂ‚BB\\ÜËœÙ]\[[™J\Ë™]šXÙK˜Ü™X]T™[™\”\[[™JÂ‚BBB[X™[ˆš[YÜ˜]Hœ™ˆ‹‚BBB[^[İ]ˆ˜]]È‹‚BBB]™\^ˆÂ‚BBBB[[Ù[NˆÚY\“[Ù[K‚BBBBXY™™\œÎˆŞÂ‚BBBBBX\œ˜^TİšYNˆ‚BBBBBX]šX]\ÎˆŞÂ‚BBBBBB\ÚY\“ØØ][Ûˆ‚BBBBBB[Ù™œÙ]ˆ‚BBBBBBY›Ü›X]ˆ™›Ø]Ìˆ‚‚BBBBB_WB‚BBBB_WB‚BBB_K‚BBBYœ˜YÛY[ˆÂ‚BBBB[[Ù[NˆÚY\“[Ù[K‚BBBB]\™Ù]ÎˆŞÈ›Ü›X]ˆœ™ÌM™›Ø]ˆWB‚BBB_B‚BB_JJNÂ‚BB\\ÜËœÙ]™\^Y™™\ŠY™™\ŠNÂ‚BB\\ÜË™˜]ÊŠNÂ‚BB\\ÜË™[™
+
+NÂ‚BBXÛÛœİÛÛ[X[™Y™™\ˆH[˜ÛÙ\‹™š[š\Ú
+
+NÂ‚BB]\Ë™]šXÙKœ]Y]YKœİX›Z]
+ØÛÛ[X[™Y™™\—JNÂ‚BB]\Ë™]šXÙKœ]Y]YK›Û”İX›Z]YÛÜšÑÛ™J
+K™š[˜[J
+
+HOˆÂ‚BBBXY™™\‹™\İ›ŞJ
+NÂ‚BB_JNÂ‚BB]\Ë™ÜPœ™”Ø[\\ˆH\Ë™]šXÙK˜Ü™X]TØ[\\ŠÂ‚BBB[X™[ˆ˜œ™ˆ]‹‚BBBXY™\ÜÓ[ÙUNˆ˜Û[\]ËYYÙH‹‚BBBXY™\ÜÓ[ÙUˆ˜Û[\]ËYYÙH‹‚BBB[Z[‘š[\ˆ›[™X\ˆ‹‚BBB[XYÑš[\ˆ›[™X\ˆ‚‚BB_JNÂ‚B_B‚B]\]QÛØ˜[Ù\]Y[˜Ù\Ê[JHÂ‚BBY›Üˆ
+]HHÈH\Ëœ™[™\™\‘]K™ÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\Ë›[™İÈ
+ÊÚJHÂ‚BBB]\Ëœ™[™\™\‘]K™ÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\ÖÚWH
+ÏH[NÂ‚BBBZYˆ
+\Ëœ™[™\™\‘]K™ÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\ÖÚWHˆ\Ë›[Ù[‘ÛØ˜[Ù\]Y[˜Ù\ÖÚWJH\Ëœ™[™\™\‘]K™ÛØ˜[Ù\]Y[˜Ù\Ñœ˜[Y\ÖÚWHHÂ‚BB_B‚B_B‚B]\]S›ÙJ›ÙJHÂ‚BBXÛÛœİ˜[œÛ][Û”™\ÈH\Ëš[\œ™XÌÊ˜[œÛ][Û‹›ÙK››ÙK•˜[œÛ][ÛŠNÂ‚BBXÛÛœİ›İ][Û”™\ÈH\Ëš[\œœ]X]
+›İ][Û‹›ÙK››ÙK”›İ][ÛŠNÂ‚BBXÛÛœİØØ[[™Ô™\ÈH\Ëš[\œ™XÌÊØØ[[™Ë›ÙK››ÙK”ØØ[[™ÊNÂ‚BBZYˆ
+]˜[œÛ][Û”™\È	‰ˆ\›İ][Û”™\È	‰ˆ\ØØ[[™Ô™\ÊHY[]J›ÙK›X]š^
+NÂ‚BBY[ÙHYˆ
+˜[œÛ][Û”™\È	‰ˆ\›İ][Û”™\È	‰ˆ\ØØ[[™Ô™\ÊHœ›ÛU˜[œÛ][ÛŠ›ÙK›X]š^˜[œÛ][Û”™\ÊNÂ‚BBY[ÙHYˆ
+]˜[œÛ][Û”™\È	‰ˆ›İ][Û”™\È	‰ˆ\ØØ[[™Ô™\ÊHX]œ›ÛT›İ][Û“ÜšYÚ[Š›ÙK›X]š^›İ][Û”™\Ë›ÙK››ÙK”]›İÚ[
+NÂ‚BBY[ÙHœ›ÛT›İ][Û•˜[œÛ][Û”ØØ[SÜšYÚ[Š›ÙK›X]š^›İ][Û”™\ÈY˜][›İ][Û‹˜[œÛ][Û”™\ÈY˜][˜[œÛ][Û‹ØØ[[™Ô™\ÈY˜][ØØ[[™Ë›ÙK››ÙK”]›İÚ[
+NÂ‚BBZYˆ
+›ÙK››ÙK”\™[›ÙK››ÙK”\™[OOH
+H][
+›ÙK›X]š^\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK››ÙK”\™[K›X]š^›ÙK›X]š^
+NÂ‚BBXÛÛœİš[›Ø\™YØÚÈH›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖ›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖH›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖÂ‚BBZYˆ
+›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™Y
+HÂ‚BBB]˜[œÙ›Ü›SX]
+[\˜[œÙ›Ü›YY]›İÚ[›ÙK››ÙK”]›İÚ[›ÙK›X]š^
+NÂ‚BBBZYˆ
+›ÙK››ÙK”\™[›ÙK››ÙK”\™[OOH
+HÂ‚BBBBYÙ]›İ][ÛŠ[\\™[›İ][Û”]X]\Ëœ™[™\™\‘]K››Ù\ÖÛ›ÙK››ÙK”\™[K›X]š^
+NÂ‚BBBBZ[™\
+[\\™[›İ][Û”]X][\\™[›İ][Û”]X]
+NÂ‚BBBB[X]œ›ÛT›İ][Û“ÜšYÚ[Š[\\™[›İ][Û“X][\\™[›İ][Û”]X][\˜[œÙ›Ü›YY]›İÚ[
+NÂ‚BBBB[][
+›ÙK›X]š^[\\™[›İ][Û“X]›ÙK›X]š^
+NÂ‚BBB_B‚BBB[X]œ›ÛT›İ][Û“ÜšYÚ[Š[\Ø[Y\˜SX]\Ëœ™[™\™\‘]K˜Ø[Y\˜T]X][\˜[œÙ›Ü›YY]›İÚ[
+NÂ‚BBB[][
+›ÙK›X]š^[\Ø[Y\˜SX]›ÙK›X]š^
+NÂ‚BB_H[ÙHYˆ
+š[›Ø\™YØÚÊHÂ‚BBB]˜[œÙ›Ü›SX]
+[\˜[œÙ›Ü›YY]›İÚ[›ÙK››ÙK”]›İÚ[›ÙK›X]š^
+NÂ‚BBBXÛÜIŠ[\^\Ë›ÙK››ÙK”]›İÚ[
+NÂ‚BBBZYˆ
+›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖ
+H[\^\ÖÌH
+ÏHNÂ‚BBBY[ÙHYˆ
+›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖJH[\^\ÖÌWH
+ÏHNÂ‚BBBY[ÙHYˆ
+›ÙK››ÙK‘›YÜÈ	ˆ›ÙQ›YÜËš[›Ø\™YØÚÖŠH[\^\ÖÌ—H
+ÏHNÂ‚BBB]˜[œÙ›Ü›SX]
+[\^\Ë[\^\Ë›ÙK›X]š^
+NÂ‚BBB\İXŠ[\^\Ë[\^\Ë[\˜[œÙ›Ü›YY]›İÚ[
+NÂ‚BBB\Ù]	Š[\^\ËK
+NÂ‚BBBXY	Š[\^\Ë[\^\Ë›ÙK››ÙK”]›İÚ[
+NÂ‚BBB]˜[œÙ›Ü›SX]
+[\^\Ë[\^\Ë›ÙK›X]š^
+NÂ‚BBB\İXŠ[\^\Ë[\^\Ë[\˜[œÙ›Ü›YY]›İÚ[
+NÂ‚BBB\Ù]	Š[\Ø[Y\˜U™XËLK
+NÂ‚BBB]˜[œÙ›Ü›T]X]
+[\Ø[Y\˜U™XË[\Ø[Y\˜U™XË\Ëœ™[™\™\‘]K˜Ø[Y\˜T]X]
+NÂ‚BBBXÜ›ÜÜÊ[\Ü›ÜÜÌ[\^\Ë[\Ø[Y\˜U™XÊNÂ‚BBBXÜ›ÜÜÊ[\Ü›ÜÜÌK[\^\Ë[\Ü›ÜÜÌ
+NÂ‚BBB[›Ü›X[^™IŠ[\Ü›ÜÜÌK[\Ü›ÜÜÌJNÂ‚BBB\›İ][Û•Ê[\ØÚÔ]X][\^\Ë[\Ü›ÜÜÌJNÂ‚BBB[X]œ›ÛT›İ][Û“ÜšYÚ[Š[\ØÚÓX][\ØÚÔ]X][\˜[œÙ›Ü›YY]›İÚ[
+NÂ‚BBB[][
+›ÙK›X]š^[\ØÚÓX]›ÙK›X]š^
+NÂ‚BB_B‚BBY›Üˆ
+ÛÛœİÚ[Ùˆ›ÙK˜Ú[ÊH\Ë\]S›ÙJÚ[
+NÂ‚B_B‚BYš[™[JÙ[ÜÙ]Y
+HÂ‚BBXÛÛœİÙ[ÜÙ][š[HH\Ëœ™[™\™\‘]K™Ù[ÜÙ][š[\ÖÙÙ[ÜÙ]YNÂ‚BBZYˆ
+YÙ[ÜÙ][š[HÙ[ÜÙ][š[K[HOOH›ÚY
+H™]\›ˆNÂ‚BBZYˆ
+\[ÙˆÙ[ÜÙ][š[K[HOOH›[X™\ˆŠH™]\›ˆÙ[ÜÙ][š[K[NÂ‚BBXÛÛœİ[\œ™\ÈH\Ëš[\œ›[JÙ[ÜÙ][š[K[JNÂ‚BBZYˆ
+[\œ™\ÈOOH[
+H™]\›ˆNÂ‚BB\™]\›ˆ[\œ™\ÎÂ‚B_B‚BYÙ]^ÛÛÜ™X]š^
+^Y\ŠHÂ‚BBZYˆ
+\[Ùˆ^Y\‹•™\^[š[RYOOH›[X™\ˆŠHÂ‚BBBXÛÛœİ[š[HH\Ëœ™[™\™\‘]K›[Ù[•^\™P[š[\ÖÛ^Y\‹•™\^[š[RYNÂ‚BBBXÛÛœİ˜[œÛ][Û”™\ÈH\Ëš[\œ™XÌÊ˜[œÛ][Û‹[š[K•˜[œÛ][ÛŠNÂ‚BBBXÛÛœİ›İ][Û”™\ÈH\Ëš[\œœ]X]
+›İ][Û‹[š[K”›İ][ÛŠNÂ‚BBBXÛÛœİØØ[[™Ô™\ÈH\Ëš[\œ™XÌÊØØ[[™Ë[š[K”ØØ[[™ÊNÂ‚BBBYœ›ÛT›İ][Û•˜[œÛ][Û”ØØ[J^ÛÛÜ™X]›İ][Û”™\ÈY˜][›İ][Û‹˜[œÛ][Û”™\ÈY˜][˜[œÛ][Û‹ØØ[[™Ô™\ÈY˜][ØØ[[™ÊNÂ‚BBB\Ù]	Ê^ÛÛÜ™X]Ë^ÛÛÜ™X]ÌK^ÛÛÜ™X]ÌWK^ÛÛÜ™X]ÍK^ÛÛÜ™X]ÍWK^ÛÛÜ™X]ÌL—K^ÛÛÜ™X]ÌL×K
+NÂ‚BBB\™]\›ˆ^ÛÛÜ™X]ÎÂ‚BB_H[ÙH™]\›ˆY[YSX]ÎÂ‚B_B‚B\Ù]^Y\”›ÜÊ^Y\‹^\™RQÙ[ÜÙ]ÜXÚ]JHÂ‚BBXÛÛœİ^\™HH\Ë›[Ù[•^\™\Öİ^\™RQNÂ‚BBKËÈ]šX[ˆÛ\ÜÚXÈX]\šX[[™Ù[ÜÙ]˜XÚÜÈØ[ˆ[š[X]HÜXÚ]H[™\[™[K‚‚BBXÛÛœİ^Y\“ÜXÚ]HH\[Ùˆ^Y\‹[HOOH›[X™\ˆˆÈ^Y\‹[H‚‚BBB[^Y\‹[HÈ\Ëš[\œ›[J^Y\‹[JHÏÈHˆNÂ‚BBXÛÛœİÜXÚ]HH^Y\“ÜXÚ]H
+ˆ
+Ù[ÜÙ]ÜXÚ]HÏÈJNÂ‚BB]\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›^Y\“ÜXÚ]U[šY›Ü›KÜXÚ]JNÂ‚BBZYˆ
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë•ÛÔÚYY
+H\Ë™Û™\ØX›J\Ë™ÛÕSÑPÑJNÂ‚BBY[ÙH\Ë™Û™[˜X›J\Ë™ÛÕSÑPÑJNÂ‚BBZYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[
+H\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\ØØ\™[S]™[[šY›Ü›KÍJNÂ‚BBY[ÙH\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\ØØ\™[S]™[[šY›Ü›K
+NÂ‚BBZYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“›Û™H^Y\‹‘š[\“[ÙHOOH›ÚY
+HÂ‚BBBZYˆ
+ÜXÚ]HNNJHÂ‚BBBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSK\Ë™Û“Ó‘K\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSJNÂ‚BBB_H[ÙH\Ë™Û™\ØX›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û™\X\ÚÊÜXÚ]HHNNJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSK\Ë™Û“Ó‘K\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSJNÂ‚BBB]\Ë™Û™\X\ÚÊÜXÚ]HHNNJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK›[™
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSK\Ë™Û“Ó‘K\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSJNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙKY]]™JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜Ê\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙKY[JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜Ê\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“[Ù[]JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û–‘T“Ë\Ë™Û”Ô×ĞÓÓÔ‹\Ë™Û–‘T“Ë\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“[Ù[]L
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û‘ÕĞÓÓÔ‹\Ë™Û”Ô×ĞÓÓÔ‹\Ë™Û–‘T“Ë\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_B‚BBZYˆ
+^\™K’[XYÙJHÂ‚BBB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BBB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\Öİ^\™K’[XYÙWJNÂ‚BBB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœØ[\\•[šY›Ü›K
+NÂ‚BBB]\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›U\U[šY›Ü›K
+NÂ‚BB_H[ÙHYˆ
+^\™K”™\XÙXX›RYOOHH^\™K”™\XÙXX›RYOOHŠHÂ‚BBB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›PÛÛÜ•[šY›Ü›K\Ëœ™[™\™\‘]KX[PÛÛÜŠNÂ‚BBB]\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›U\U[šY›Ü›K^\™K”™\XÙXX›RY
+NÂ‚BB_B‚BBZYˆ
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\\İ
+H\Ë™Û™\ØX›J\Ë™Û‘TÕTÕ
+NÂ‚BBZYˆ
+^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\Ù]
+H\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB]\Ë™Û[šY›Ü›SX]š^ÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^[š[U[šY›Ü›K˜[ÙK\Ë™Ù]^ÛÛÜ™X]š^
+^Y\ŠJNÂ‚B_B‚B\Ù]^Y\”›ÜÒ
+X]\šX[Q^Y\œÊHÂ‚BBXÛÛœİ˜\ÙS^Y\ˆH^Y\œÖÌNÂ‚BBXÛÛœİ^\™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\•^\™RQÛX]\šX[QNÂ‚BBXÛÛœİ›Ü›X[^™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\“›Ü›X[^\™RQÛX]\šX[QNÂ‚BBXÛÛœİÜ›U^™\ÈH\Ëœ™[™\™\‘]K›X]\šX[^Y\“Ü›U^\™RQÛX]\šX[QNÂ‚BBXÛÛœİY™\ÙU^\™RQH^\™\ÖÌNÂ‚BBXÛÛœİY™\ÙU^\™HH\Ë›[Ù[•^\™\ÖÙY™\ÙU^\™RQNÂ‚BBXÛÛœİ›Ü›X[^\™RQH˜\ÙS^Y\Ë”ÚY\•\RYOOHHÈ›Ü›X[^™\ÖÌHˆ^\™\ÖÌWNÂ‚BBXÛÛœİ›Ü›X[^\™HH\Ë›[Ù[•^\™\ÖÛ›Ü›X[^\™RQNÂ‚BBXÛÛœİÜ›U^\™RQH˜\ÙS^Y\Ë”ÚY\•\RYOOHHÈÜ›U^™\ÖÌHˆ^\™\ÖÌ—NÂ‚BBXÛÛœİÜ›U^\™HH\Ë›[Ù[•^\™\ÖÛÜ›U^\™RQNÂ‚BBZYˆ
+˜\ÙS^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë•ÛÔÚYY
+H\Ë™Û™\ØX›J\Ë™ÛÕSÑPÑJNÂ‚BBY[ÙH\Ë™Û™[˜X›J\Ë™ÛÕSÑPÑJNÂ‚BBZYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[
+H\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\ØØ\™[S]™[[šY›Ü›KÍJNÂ‚BBY[ÙH\Ë™Û[šY›Ü›LYŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\ØØ\™[S]™[[šY›Ü›K
+NÂ‚BBZYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“›Û™JHÂ‚BBB]\Ë™Û™\ØX›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û™\X\ÚÊYJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK•˜[œÜ\™[
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSK\Ë™Û“Ó‘K\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSJNÂ‚BBB]\Ë™Û™\X\ÚÊYJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK›[™
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSK\Ë™Û“Ó‘K\Ë™Û“Ó‘WÓRS•T×ÔÔ×ĞSJNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙKY]]™JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜Ê\Ë™Û”Ô×ĞÓÓÔ‹\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙKY[JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜Ê\Ë™Û”Ô×ĞSK\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“[Ù[]JHÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û–‘T“Ë\Ë™Û”Ô×ĞÓÓÔ‹\Ë™Û–‘T“Ë\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_H[ÙHYˆ
+˜\ÙS^Y\‹‘š[\“[ÙHOOHš[\“[ÙK“[Ù[]L
+HÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û“S‘
+NÂ‚BBB]\Ë™Û™[˜X›J\Ë™Û‘TÕTÕ
+NÂ‚BBB]\Ë™Û˜›[™[˜ÔÙ\\˜]J\Ë™Û‘ÕĞÓÓÔ‹\Ë™Û”Ô×ĞÓÓÔ‹\Ë™Û–‘T“Ë\Ë™Û“Ó‘JNÂ‚BBB]\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BB_B‚BB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘L
+NÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÙY™\ÙU^\™K’[XYÙWJNÂ‚BB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœØ[\\•[šY›Ü›K
+NÂ‚BBZYˆ
+˜\ÙS^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\\İ
+H\Ë™Û™\ØX›J\Ë™Û‘TÕTÕ
+NÂ‚BBZYˆ
+˜\ÙS^Y\‹”ÚY[™È	ˆ^Y\”ÚY[™Ë“›Ñ\Ù]
+H\Ë™Û™\X\ÚÊ˜[ÙJNÂ‚BBZYˆ
+\[Ùˆ˜\ÙS^Y\‹•™\^[š[RYOOH›[X™\ˆŠHÂ‚BBBXÛÛœİ[š[HH\Ëœ™[™\™\‘]K›[Ù[•^\™P[š[\ÖØ˜\ÙS^Y\‹•™\^[š[RYNÂ‚BBBXÛÛœİ˜[œÛ][Û”™\ÈH\Ëš[\œ™XÌÊ˜[œÛ][Û‹[š[K•˜[œÛ][ÛŠNÂ‚BBBXÛÛœİ›İ][Û”™\ÈH\Ëš[\œœ]X]
+›İ][Û‹[š[K”›İ][ÛŠNÂ‚BBBXÛÛœİØØ[[™Ô™\ÈH\Ëš[\œ™XÌÊØØ[[™Ë[š[K”ØØ[[™ÊNÂ‚BBBYœ›ÛT›İ][Û•˜[œÛ][Û”ØØ[J^ÛÛÜ™X]›İ][Û”™\ÈY˜][›İ][Û‹˜[œÛ][Û”™\ÈY˜][˜[œÛ][Û‹ØØ[[™Ô™\ÈY˜][ØØ[[™ÊNÂ‚BBB\Ù]	Ê^ÛÛÜ™X]Ë^ÛÛÜ™X]ÌK^ÛÛÜ™X]ÌWK^ÛÛÜ™X]ÍK^ÛÛÜ™X]ÍWK^ÛÛÜ™X]ÌL—K^ÛÛÜ™X]ÌL×K
+NÂ‚BBB]\Ë™Û[šY›Ü›SX]š^ÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^[š[U[šY›Ü›K˜[ÙK^ÛÛÜ™X]ÊNÂ‚BB_H[ÙH\Ë™Û[šY›Ü›SX]š^ÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË™\^[š[U[šY›Ü›K˜[ÙKY[YSX]ÊNÂ‚BB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LJNÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÛ›Ü›X[^\™K’[XYÙWJNÂ‚BB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË››Ü›X[Ø[\\•[šY›Ü›KJNÂ‚BB]\Ë™Û˜Xİ]™U^\™J\Ë™Û•VT‘LŠNÂ‚BB]\Ë™Û˜š[™^\™J\Ë™Û•VT‘WÌ‘\Ëœ™[™\™\‘]K^\™\ÖÛÜ›U^\™K’[XYÙWJNÂ‚BB]\Ë™Û[šY›Ü›LZJ\ËœÚY\”›ÙÜ˜[SØØ][ÛœË›Ü›TØ[\\•[šY›Ü›KŠNÂ‚BB]\Ë™Û[šY›Ü›LÙŠ\ËœÚY\”›ÙÜ˜[SØØ][ÛœËœ™\XÙXX›PÛÛÜ•[šY›Ü›K\Ëœ™[™\™\‘]KX[PÛÛÜŠNÂ‚B_B‚_NÂ‚KËÈÙ[™™YÚ[Û‚‚Y^ÜË“[Ù[™[™\™\ˆH[Ù[™[™\™\Â‚SØš™Xİ™Yš[™T›Ü\J^ÜË˜›‹Â‚BY[[Y\˜X›NˆYK‚BYÙ]ˆ[˜İ[ÛŠ
+HÂ‚BB\™]\›ˆ›[XYÙWÙ^ÜÎÂ‚B_B‚_JNÂ‚Y^ÜË™XÛÙP“HXÛÙNÂ‚Y^ÜË™Ù[™\˜]SQHÙ[™\˜]NÂ‚Y^ÜË™Ù[™\˜]SQHÙ[™\˜]INÂ‚Y^ÜË™Ù]“[XYÙQ]HHÙ][XYÙQ]NÂ‚SØš™Xİ™Yš[™T›Ü\J^ÜË›[Ù[‹Â‚BY[[Y\˜X›NˆYK‚BYÙ]ˆ[˜İ[ÛŠ
+HÂ‚BB\™]\›ˆ[Ù[Ù^ÜÎÂ‚B_B‚_JNÂ‚Y^ÜËœ\œÙSQH\œÙNÂ‚Y^ÜËœ\œÙSQH\œÙINÂŸJNÂ‚‹ËÈÈÛİ\˜ÙSX\[™ÕT“]Ø\ŒË[[Ù[˜œ›İÜÙ\‹šœË›X\

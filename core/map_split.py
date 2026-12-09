@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .mix_archive import create_embedded_mix
 from .mpq import MPQ, SERVICE_FILES, _STANDARD_MAP_NAMES_LOWER, open_mpyq_archive
+from .mpq_writer import write_mpq
 
 
 _MAP_SYSTEM_NAMES = {
@@ -96,52 +97,26 @@ def create_system_only_map(source_map: Path | str, extracted_dir: Path | str,
 
         create_embedded_mix(template, staged_mix, move_entries, editor=editor)
 
-        # Remove every non-system MPQ member from the copied map in one editor
-        # process, then replace war3map.imp with an empty import table.
-        map_names = source_mpq.listfile(refresh=True, verbose=False)
-        delete_names = sorted({
-            name.replace("/", "\\") for name in map_names
-            if not _is_map_system_file(name)
-            and name not in SERVICE_FILES
-        }, key=str.casefold)
+        # Rebuild the system map instead of deleting entries in-place. This
+        # drops obsolete CRC metadata from removed assets and writes a fresh
+        # (attributes) table for the retained files.
         empty_imp = temp / "war3map.imp"
         empty_imp.write_bytes(b"\x01\x00\x00\x00\x00\x00\x00\x00")
-        verify_listing = temp / "map-listing"
-        verify_listing.mkdir()
-        target_mpq = MPQ(staged_map, editor=editor)
-        archive_arg = target_mpq._script_quote(target_mpq._convert(str(staged_map)))
-        commands = [f"delete {archive_arg} {target_mpq._script_quote(name)}"
-                    for name in delete_names]
-        commands.extend((
-            f"delete {archive_arg} {target_mpq._script_quote('war3map.imp')}",
-            f"add {archive_arg} "
-            f"{target_mpq._script_quote(target_mpq._convert(str(empty_imp)))} "
-            f"{target_mpq._script_quote('war3map.imp')}",
-            f"extract {archive_arg} {target_mpq._script_quote('(listfile)')} "
-            f"{target_mpq._script_quote(target_mpq._convert(str(verify_listing)))}",
-        ))
-        if not target_mpq.run_script(commands):
-            raise RuntimeError("MPQEditor не смог собрать системную карту.")
-
-        listfile = verify_listing / "(listfile)"
-        if not listfile.is_file():
-            raise RuntimeError("Не удалось проверить состав системной карты.")
-        remaining = {line.strip().replace("/", "\\").casefold()
-                     for line in listfile.read_text(
-                         encoding="utf-8", errors="replace").splitlines()
-                     if line.strip()}
-        imports_left = [name for name in remaining
-                        if not _is_map_system_file(name)
-                        and name.casefold() not in {s.casefold() for s in SERVICE_FILES}]
-        if imports_left:
-            raise RuntimeError(
-                f"В системной карте остались импортированные файлы: {imports_left[:5]}")
-        # Verify the empty import table directly; ordinary map scripts and
-        # terrain files remain untouched in the staged archive.
-        with open_mpyq_archive(staged_map, listfile=False) as archive:
-            imp = archive.read_file("war3map.imp")
-            if imp != b"\x01\x00\x00\x00\x00\x00\x00\x00":
+        system_files = [
+            (name, path) for path, name in local_files.values()
+            if _is_map_system_file(name)
+            and name.casefold() != "war3map.imp"
+        ]
+        system_files.append(("war3map.imp", empty_imp))
+        write_mpq(system_files, staged_map, compress=True, add_attributes=True)
+        with open_mpyq_archive(staged_map, listfile=True) as archive:
+            if archive.read_file("war3map.imp") != empty_imp.read_bytes():
                 raise RuntimeError("В системной карте не очищен war3map.imp.")
+            system_names = {name.casefold() for name, _ in system_files}
+            actual = {name.decode("utf-8", "replace") if isinstance(name, bytes)
+                      else str(name) for name in archive.files or []}
+            if not system_names.issubset({name.casefold() for name in actual}):
+                raise RuntimeError("В системной карте отсутствуют системные файлы.")
 
         # Outputs are committed only after both staged artifacts pass checks.
         os.replace(staged_map, map_out)
