@@ -626,6 +626,102 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     return changed, changed_symbols, None
 
 
+def clean_blp_jpeg_padding(root: Path) -> tuple[set[str], int, int]:
+    """Remove only trailing zero padding from BLP1 shared JPEG headers.
+
+    Every mipmap is decoded before and after the edit. If the file is malformed
+    or any decoded level changes, it is left byte-for-byte untouched.
+    """
+    from utils.blp import _decode_blp1
+
+    changed: set[str] = set()
+    bytes_saved = 0
+    skipped = 0
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.casefold() != ".blp":
+            continue
+        source = path.read_bytes()
+        if len(source) < 0xA0 or source[:4] != b"BLP1":
+            continue
+        compression = struct.unpack_from("<I", source, 4)[0]
+        if compression != 0:
+            continue
+        shared_size = struct.unpack_from("<I", source, 0x9C)[0]
+        shared_end = 0xA0 + shared_size
+        if shared_size <= 0 or shared_end > len(source):
+            skipped += 1
+            continue
+        shared = source[0xA0:shared_end]
+        padding = len(shared) - len(shared.rstrip(b"\0"))
+        if not padding:
+            continue
+
+        offsets = list(struct.unpack_from("<16I", source, 0x1C))
+        sizes = struct.unpack_from("<16I", source, 0x5C)
+        chunks = [(offset, size) for offset, size in zip(offsets, sizes)
+                  if offset or size]
+        if (not chunks or any(offset < shared_end or size <= 0
+                              for offset, size in chunks)):
+            skipped += 1
+            continue
+        levels = [(index, offset, size) for index, (offset, size)
+                  in enumerate(zip(offsets, sizes)) if offset and size]
+        try:
+            decoded_before = {
+                index: _decode_blp1(source, index, model_texture=True)
+                for index, _, _ in levels
+            }
+
+            def candidate_for(trim: int) -> bytes:
+                candidate = bytearray(source[:0xA0] + shared[:-trim]
+                                      + source[shared_end:])
+                struct.pack_into("<I", candidate, 0x9C, shared_size - trim)
+                for index, offset, _ in levels:
+                    struct.pack_into("<I", candidate, 0x1C + index * 4,
+                                     offset - trim)
+                return bytes(candidate)
+
+            # Some trailing zero bytes are actual JPEG table values. Find the
+            # largest removable suffix and retain every byte required to keep
+            # all decoded mipmaps identical.
+            low, high = 0, padding
+            best = source
+            best_trim = 0
+            while low <= high:
+                trim = (low + high) // 2
+                candidate = candidate_for(trim)
+                try:
+                    decoded_after = {
+                        index: _decode_blp1(candidate, index, model_texture=True)
+                        for index, _, _ in levels
+                    }
+                    valid = decoded_before == decoded_after
+                except Exception:
+                    valid = False
+                if valid:
+                    best, best_trim = candidate, trim
+                    low = trim + 1
+                else:
+                    high = trim - 1
+            if not best_trim:
+                skipped += 1
+                continue
+            result = best
+        except Exception:
+            skipped += 1
+            logger.debug("Skipping BLP cleanup; validation failed: %s", path,
+                         exc_info=True)
+            continue
+
+        path.write_bytes(result)
+        relative = path.relative_to(root).as_posix().replace("/", "\\")
+        changed.add(relative)
+        bytes_saved += len(source) - len(result)
+    logger.info("BLP JPEG padding cleanup: files=%d bytes_saved=%d skipped=%d",
+                len(changed), bytes_saved, skipped)
+    return changed, bytes_saved, skipped
+
+
 def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
     payload = path.read_bytes()
     if len(payload) < 8:
@@ -831,6 +927,7 @@ def _rename_imports_and_references(root: Path) -> tuple[dict[str, str], set[str]
 def transform_release_files(root: Path, *, optimize_scripts: bool,
                             optimize_other_scripts: bool = False,
                             compress_names: bool = False,
+                            clean_blp: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
     """Apply release transformations to an extracted staging directory."""
@@ -840,6 +937,9 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     removed: set[str] = set()
     wts_values = read_wts(root / "war3map.wts") if optimize_scripts else {}
     inlined_wts = 0
+    if clean_blp:
+        blp_changed, _, _ = clean_blp_jpeg_padding(root)
+        changed.update(blp_changed)
     if compress_names:
         renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
         changed.update(renamed_scripts)

@@ -208,7 +208,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         raise ValueError("Пути карты и MIX должны быть разными и не совпадать с исходником.")
 
     should_transform = any(options.get(key) for key in
-                           ("optimize_scripts", "optimize_other_scripts", "compress_names", "protect_editor_data",
+                           ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp", "protect_editor_data",
                             "protect_scripts_and_names"))
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
@@ -218,11 +218,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     logger.info("Map release started: source=%s output=%s mix=%s",
                 source_map, map_out, mix_out)
     logger.info("Release options: optimize_map=%s optimize_scripts=%s "
-                "optimize_other_scripts=%s compress_names=%s add_attributes=%s "
+                "optimize_other_scripts=%s compress_names=%s clean_blp=%s add_attributes=%s "
                 "protect_editor_data=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
                 options.get("optimize_map"), options.get("optimize_scripts"),
                 options.get("optimize_other_scripts"), options.get("compress_names"),
+                options.get("clean_blp"),
                 options.get("add_attributes", True),
                 options.get("protect_editor_data"),
                 options.get("protect_scripts_and_names"), options.get("pack_mix"),
@@ -360,6 +361,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 optimize_scripts=bool(options.get("optimize_scripts")),
                 optimize_other_scripts=bool(options.get("optimize_other_scripts")),
                 compress_names=bool(options.get("compress_names")),
+                clean_blp=bool(options.get("clean_blp")),
                 protect_editor_data=bool(options.get("protect_editor_data")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         after_paths = {
