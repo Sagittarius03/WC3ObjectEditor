@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from utils.i18n import tr
 from core.trigger_project import FUNCTION, TriggerProject, decode, verify_game_script
+from core.regions import read_regions, region_jass_symbols
 from core.object_db import KIND_LABELS
 from ui.object_list_picker import ObjectListPickerDialog
 import json
@@ -664,9 +665,11 @@ class TriggerEditorDialog(QDialog):
         self.vscode_button = QPushButton("Открыть в VS Code")
         self.read_button = QPushButton("Загрузить из VS Code")
         self.object_button = QPushButton("Вставить ID объекта…")
+        self.region_button = QPushButton("Вставить область…")
         self.draft_button = QPushButton("Сохранить черновик")
         self.goto_object_button = QPushButton("Перейти к объекту")
-        for button in (self.folder_button, self.file_button, self.object_button, self.draft_button):
+        for button in (self.folder_button, self.file_button, self.object_button,
+                       self.region_button, self.draft_button):
             actions.addWidget(button)
         more = QToolButton()
         more.setText("Действия")
@@ -850,6 +853,7 @@ class TriggerEditorDialog(QDialog):
         self.vscode_button.clicked.connect(self._open_vscode)
         self.read_button.clicked.connect(self._read_vscode)
         self.object_button.clicked.connect(self._insert_object)
+        self.region_button.clicked.connect(self._insert_region)
         self.draft_button.clicked.connect(self._save_draft)
         self.goto_object_button.clicked.connect(self._goto_object)
         self.check_button.clicked.connect(lambda: self._compile(False))
@@ -1214,6 +1218,29 @@ class TriggerEditorDialog(QDialog):
             editor.insertPlainText(f"'{raw}'")
             editor.setFocus()
 
+    def _insert_region(self):
+        page = self.stack.currentWidget()
+        editor = next((editor for widget, editor in self.editors.values() if widget == page), None)
+        if editor is None or editor.isReadOnly():
+            return
+        region_path = self.map_root / "war3map.w3r"
+        try:
+            _version, regions = read_regions(region_path.read_bytes() if region_path.is_file() else b"")
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Вставить область", str(exc))
+            return
+        if not regions:
+            QMessageBox.information(self, "Вставить область", "На карте пока нет областей.")
+            return
+        symbols = region_jass_symbols(regions)
+        choices = {f"{region.name} · {symbols[region.region_id]}": symbols[region.region_id]
+                   for region in regions}
+        choice, ok = QInputDialog.getItem(self, "Вставить область", "Область",
+                                          list(choices), editable=False)
+        if ok:
+            editor.insertPlainText(choices[choice])
+            editor.setFocus()
+
     def _goto_object(self):
         editor = next(editor for page, editor in self.editors.values() if page == self.stack.currentWidget())
         cursor = editor.textCursor()
@@ -1402,6 +1429,7 @@ class TriggerEditorDialog(QDialog):
         self._update_search_actions()
         self.object_button.setEnabled(self.object_db is not None and index in self.original
                                       and self._task is None)
+        self.region_button.setEnabled(index in self.original and self._task is None)
         self.goto_object_button.setEnabled(self.object_db is not None and index in self.editors
                                            and self._task is None)
 
@@ -1439,6 +1467,7 @@ class TriggerEditorDialog(QDialog):
         index = next((key for key, (page, _) in self.editors.items()
                       if page == self.stack.currentWidget()), None)
         self.object_button.setEnabled(not busy and self.object_db is not None and index in self.original)
+        self.region_button.setEnabled(not busy and index in self.original)
         self.goto_object_button.setEnabled(not busy and self.object_db is not None and index in self.editors)
 
     def _compile(self, save, *, runtime=False):

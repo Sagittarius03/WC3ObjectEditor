@@ -51,6 +51,55 @@ class TerrainBridge(QObject):
         self.viewport = viewport
         self.previous_brush = None
         self.object_gesture = None
+        self.map_feature_gesture = None
+
+    @Slot(str)
+    def beginMapFeatureGesture(self, key):
+        editor = self.viewport.editor
+        if key.startswith("m") and key[1:] in editor.marks:
+            self.map_feature_gesture = ("mark", key[1:])
+        elif key.startswith("r") and key[1:].isdigit():
+            region_id = int(key[1:])
+            if any(region.region_id == region_id for region in editor.regions):
+                self.map_feature_gesture = ("region", region_id)
+
+    @Slot(float, float)
+    def updateMapFeatureGesture(self, dx, dy):
+        if self.map_feature_gesture is None:
+            return
+        kind, key = self.map_feature_gesture
+        editor = self.viewport.editor
+        if kind == "mark" and key in editor.marks:
+            mark = editor.marks[key]
+            editor.marks[key] = dict(mark, x=mark["x"]+dx*TILE_SIZE,
+                                     y=mark["y"]+dy*TILE_SIZE)
+            editor.refresh_placements()
+        elif kind == "region":
+            region = next((r for r in editor.regions if r.region_id == key), None)
+            if region is not None:
+                shift_x, shift_y = dx*TILE_SIZE, dy*TILE_SIZE
+                region.left += shift_x
+                region.right += shift_x
+                region.bottom += shift_y
+                region.top += shift_y
+                self.viewport.invalidate(objects=True)
+
+    @Slot()
+    def endMapFeatureGesture(self):
+        if self.map_feature_gesture and self.map_feature_gesture[0] == "mark":
+            self.viewport.editor._save_marks()
+        elif self.map_feature_gesture and self.map_feature_gesture[0] == "region":
+            try:
+                self.viewport.editor.persist_regions()
+            except (OSError, ValueError) as exc:
+                self.viewport.editor.status.setText(f"Не удалось сохранить область: {exc}")
+        self.map_feature_gesture = None
+
+    @Slot(int)
+    def scaleMarkWheel(self, direction):
+        editor = self.viewport.editor
+        if editor.selected_marks or editor.selected_mark in editor.marks:
+            editor.scale_object((1 if direction < 0 else -1) * .25)
 
     @Slot()
     def pageReady(self):
@@ -189,6 +238,12 @@ class TerrainBridge(QObject):
             editor.select_mark(key[1:])
             QTimer.singleShot(0, editor, editor.edit_selection)
             return
+        if key.startswith("r") and key[1:].isdigit():
+            region_id = int(key[1:])
+            if any(region.region_id == region_id for region in editor.regions):
+                from ui.region_editor import RegionEditorDialog
+                RegionEditorDialog(editor, editor, selected_key=region_id).exec()
+            return
         entry = self.viewport.entries.get(key)
         if entry is not None and editor._placement_kind(entry) == editor.kind.currentData():
             if entry not in editor.selection:
@@ -204,8 +259,27 @@ class TerrainBridge(QObject):
             keys = json.loads(encoded_keys)
         except (TypeError, ValueError):
             return
-        if len(keys) == 1 and keys[0].startswith("m") and keys[0][1:] in editor.marks:
-            editor.select_mark(keys[0][1:])
+        mark_keys = [key[1:] for key in keys if key.startswith("m") and key[1:] in editor.marks]
+        region_keys = [key[1:] for key in keys if key.startswith("r") and key[1:].isdigit()]
+        if mark_keys:
+            editor.select_marks(mark_keys, additive=additive)
+            return
+        if region_keys:
+            editor._update_selection([])
+            editor.selected_marks.clear()
+            editor.selected_mark = None
+            editor.selected_region = int(region_keys[-1])
+            editor.selection_label.setText(next((r.name for r in editor.regions
+                                                 if r.region_id == editor.selected_region), "Область карты"))
+            editor.refresh_placements()
+            return
+        if editor.kind.currentData() == "mark":
+            editor.select_marks([], additive=False)
+            return
+        if editor.kind.currentData() == "region":
+            editor.selected_region = None
+            editor.selection_label.clear()
+            editor.refresh_placements()
             return
         editor._update_selection(
             [self.viewport.entries[key] for key in keys if key in self.viewport.entries],
@@ -514,7 +588,7 @@ class TerrainViewport(QWidget):
         cells = np.zeros((h, w, 4), dtype=np.uint8)
         cells[..., 0] = points[..., 4] & 15
         cells[..., 1] = points[..., 5] >> 3
-        cells[..., 2] = points[..., 4] & 64
+        cells[..., 2] = points[..., 4] & 0xF0
         if editor.path_overlay.isChecked():
             path = np.frombuffer(editor.pathing.cells, dtype=np.uint8).reshape(
                 terrain.height-1, 4, terrain.width-1, 4)[y:top+1, :, x:right+1, :]
@@ -580,11 +654,13 @@ class TerrainViewport(QWidget):
             categories = (("item", "unit") if identity[2] == "item" else ("unit", "item")) \
                 if entry.unit_file else ("doodad", "destructable")
             obj = next((row for category in categories if (row := db.get_object(category, raw))), None)
-            path, label, scale, replacement = "", raw, 1., (0, "")
+            path, label, scale, replacement, animation = "", raw, 1., (0, ""), ""
             variations = 0
             if obj is not None:
                 path = db.preview_model_paths([obj]).get((obj.kind, raw), "")
                 scale = db.preview_object_scale(obj.kind, raw)
+                if obj.kind == "unit":
+                    animation = str(db.effective_value("unit", raw, "uani") or "").strip()
                 label = obj.display_name or raw
                 if obj.kind == "destructable":
                     replacement_path = str(db.effective_value(obj.kind, raw, "btxf") or "")
@@ -601,13 +677,13 @@ class TerrainViewport(QWidget):
                     variations = int(db.effective_value(obj.kind, raw, count_field) or 0) if count_field else 0
                 except (ValueError, TypeError):
                     variations = 0
-            self.descriptions[identity] = path, label, scale, replacement, variations
-        path, label, scale, replacement, variations = self.descriptions[identity]
+            self.descriptions[identity] = path, label, scale, replacement, variations, animation
+        path, label, scale, replacement, variations, animation = self.descriptions[identity]
         if variations > 1 and path and not entry.unit_file:
             model = PureWindowsPath(path)
             path = str(model.with_name(
                 f"{model.stem}{variant % variations}{model.suffix or '.mdx'}")) + "|" + path
-        result = path, label, scale, replacement
+        result = path, label, scale, replacement, animation
         self.description_variants[variant_key] = result
         return result
 
@@ -649,12 +725,12 @@ class TerrainViewport(QWidget):
                 for _, _, _, entry in bucket:
                     if entry.rawcode == "sloc":
                         continue
-                    path, _, _, replacement = self.describe(entry)
+                    path, _, _, replacement, animation = self.describe(entry)
                     path = path.casefold()
                     if not show_helpers and self.is_helper(entry, path):
                         continue
                     if path:
-                        self.asset_identities[(path, replacement)] = None
+                        self.asset_identities[(path, replacement, animation)] = None
                     else:
                         self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
         keep = self.asset_identities
@@ -678,10 +754,10 @@ class TerrainViewport(QWidget):
         initial_model_keys = []
         if not self.initial_batch_sealed:
             initial_model_keys = [self.queue_model(identity) for identity in keep]
-        for px, py, key, entry, (path, name, scale, replacement) in visible:
+        for px, py, key, entry, (path, name, scale, replacement, animation) in visible:
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
-            identity = path.casefold(), replacement
+            identity = path.casefold(), replacement, animation
             selected = id(entry) in selected_entries
             model = self.queue_model(identity, selected=selected) if identity in keep else -1
             manifest.append([
@@ -690,15 +766,32 @@ class TerrainViewport(QWidget):
                 [min(25, max(.01, abs(value * scale))) if math.isfinite(value) else 1.
                  for value in entry.scales],
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
+                animation,
             ])
         editor = self.editor
-        for key, mark in editor.marks.items():
-            px, scene_y = editor.scene_point(mark["x"], mark["y"])
-            py = editor.terrain.height-1-scene_y
-            z = editor.terrain.height_at(mark["x"], mark["y"])/TILE_SIZE
-            rgb = [int(mark["color"][i:i+2], 16)/255 for i in (1, 3, 5)]
-            manifest.append([px, py, z+.35, -1, "m"+key, editor.mark_tooltip(mark),
-                             -1, 0, 1, key == editor.selected_mark, "mark", rgb])
+        if editor.marks_visible:
+            selected_marks = editor.selected_marks
+            for key, mark in editor.marks.items():
+                px, scene_y = editor.scene_point(mark["x"], mark["y"])
+                py = editor.terrain.height-1-scene_y
+                z = editor.terrain.height_at(mark["x"], mark["y"])/TILE_SIZE
+                rgb = [int(mark["color"][i:i+2], 16)/255 for i in (1, 3, 5)]
+                manifest.append([px, py, z+.35, -1, "m"+key, editor.mark_tooltip(mark),
+                                 -1, 0, 1, key in selected_marks, "mark", rgb,
+                                 False, None, float(mark.get("radius", 0))/TILE_SIZE])
+        if editor.visibility["regions"].isChecked():
+            selected_region = editor.selected_region
+            for region in editor.regions:
+                left, top = editor.scene_point(region.left, region.top)
+                right, bottom = editor.scene_point(region.right, region.bottom)
+                cx, cy = (left+right)/2, (top+bottom)/2
+                world_x, world_y = (region.left+region.right)/2, (region.bottom+region.top)/2
+                z = editor.terrain.height_at(world_x, world_y)/TILE_SIZE
+                rgb = [channel/255 for channel in region.color]
+                manifest.append([cx, cy, z+.06, -1, f"r{region.region_id}", region.name,
+                                 -1, 0, [1, 1, 1], region.region_id == selected_region,
+                                 "region", rgb, False, None,
+                                 [min(left, right), min(top, bottom), max(left, right), max(top, bottom)]])
         self.visible_placement_keys = {entry[4] for entry in manifest}
         self.bridge.placements.emit(json.dumps(manifest, ensure_ascii=True, separators=(",", ":")))
         if not self.initial_batch_sealed:
@@ -719,7 +812,7 @@ class TerrainViewport(QWidget):
             return key
         key = next(self.keys)
         self.models[identity] = key
-        path, replacement = identity
+        path, replacement, _animation = identity
         self.model_entries[key] = replacement
         self.model_paths[key] = path
         self.model_stops[key] = Event()

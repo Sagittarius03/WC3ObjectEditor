@@ -95,6 +95,8 @@ class MapSession:
         self.created_db = False
         self._terrain_changes: set[str] = set()
         self._logger: logging.Logger | None = None
+        self._source_snapshot = self.work_dir / "_opened_map_snapshot" / self.map_path.name
+        self._source_signature = None
 
     def __enter__(self):
         self.open()
@@ -246,6 +248,24 @@ class MapSession:
             self._store_hashes()
             self.log("  импорт завершён, хэши сохранены")
 
+        # Keep a stable copy of the archive as it looked when this editing
+        # session finished opening. It lets Save As recover even if another
+        # process locks, replaces or damages the original MPQ later.
+        self._source_snapshot.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.map_path, self._source_snapshot)
+        self._source_signature = self._archive_signature(self.map_path)
+
+    @staticmethod
+    def _archive_signature(path: Path):
+        stat = path.stat()
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    def adopt_saved_path(self, path: Path | str) -> None:
+        """Make a successful Save As result the active document path."""
+        self.map_path = Path(path).resolve()
+        shutil.copy2(self.map_path, self._source_snapshot)
+        self._source_signature = self._archive_signature(self.map_path)
+
     def _clean_dir(self, path: Path) -> None:
         """Полностью очистить каталог (все файлы и подкаталоги)."""
         for p in list(path.iterdir()):
@@ -394,6 +414,20 @@ class MapSession:
                       else self.map_path.with_name(
                           f"{self.map_path.stem}_patched"
                           f"{self.map_path.suffix}"))
+        if not in_place and target == self.map_path:
+            raise ValueError("Для «Сохранить как» выберите путь, отличный от исходной карты.")
+        if in_place:
+            try:
+                current_signature = self._archive_signature(self.map_path)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Исходная карта недоступна для записи: {exc}. "
+                    "Можно сохранить текущую работу как отдельную карту.") from exc
+            if self._source_signature and current_signature != self._source_signature:
+                raise RuntimeError(
+                    "Исходный MPQ-файл изменился после открытия или занят другой "
+                    "программой. Исходная карта оставлена без изменений; "
+                    "сохраните текущую работу как отдельный файл.")
         note = f" (форматы: {', '.join(sorted(only))})" if only else ""
         self.log(f"Сохранение → {target}{note}")
 
@@ -438,9 +472,13 @@ class MapSession:
         edited = set(scripts) | self._terrain_changes | {p.name for p in written}
         also_add.update(edited)
         self.log(f"  repack (also_add: {sorted(also_add)})")
-        repack(self.map_path, self.extracted_dir, target,
+        stage_target = (self.work_dir / "_save_stage" / target.name) if in_place else target
+        stage_target.parent.mkdir(parents=True, exist_ok=True)
+        stage_target.unlink(missing_ok=True)
+        archive_source = self._source_snapshot
+        repack(archive_source, self.extracted_dir, stage_target,
                also_add=also_add, verbose=True)
-        self.log(f"  repack завершён → {target}")
+        self.log(f"  repack завершён → {stage_target}")
 
         try:
             verify_dir = self.work_dir / "_verify_extract"
@@ -451,7 +489,7 @@ class MapSession:
             verify_dir.mkdir(parents=True, exist_ok=True)
 
             extract_ok: dict[str, bool] = {}
-            with MPQ(target) as mpq:
+            with MPQ(stage_target) as mpq:
                 required = {"war3map.w3i", "war3map.w3e", "war3map.db"}
                 for name in sorted(required | edited):
                     p = mpq.extract(name.replace("/", chr(92)), verify_dir, verbose=False)
@@ -476,8 +514,30 @@ class MapSession:
             raise
         except Exception as e:
             self.log(f"  ! проверка extract не удалась: {e}")
-            if self._terrain_changes:
-                raise
+            raise RuntimeError(f"Не удалось проверить собранный MPQ-файл: {e}") from e
+
+        if in_place:
+            try:
+                if self._archive_signature(self.map_path) != self._source_signature:
+                    raise RuntimeError(
+                        "Исходный MPQ-файл изменился во время сохранения. "
+                        "Готовая версия оставлена в рабочей папке; исходная карта "
+                        "не заменена. Сохраните работу как отдельный файл.")
+                backup = self.map_path.with_name(self.map_path.name + ".bak")
+                backup_stage = self.work_dir / "_save_stage" / (self.map_path.name + ".bak")
+                shutil.copy2(self.map_path, backup_stage)
+                os.replace(backup_stage, backup)
+                os.replace(stage_target, self.map_path)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Не удалось безопасно заменить исходный MPQ-файл: {exc}. "
+                    "Готовая версия сохранена в рабочей папке; исходная карта "
+                    "не повреждена. Сохраните работу как отдельный файл.") from exc
+            self._source_signature = self._archive_signature(self.map_path)
+            shutil.copy2(self.map_path, self._source_snapshot)
+            target = self.map_path
+        else:
+            target = stage_target
 
         return target
 
