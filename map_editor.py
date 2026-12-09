@@ -723,12 +723,16 @@ class _MapSaveSignals(QObject):
 
 
 class _MapSaveTask(QRunnable):
-    def __init__(self, session, *, in_place, out_path, only):
+    def __init__(self, session, *, in_place, out_path, only,
+                 offer_save_as=False, adopt_out_path=False, is_autosave=False):
         super().__init__()
         self.session = session
         self.in_place = in_place
         self.out_path = out_path
         self.only = only
+        self.offer_save_as = offer_save_as
+        self.adopt_out_path = adopt_out_path
+        self.is_autosave = is_autosave
         self.signals = _MapSaveSignals()
 
     def run(self):
@@ -2577,6 +2581,7 @@ class MainWindow(QMainWindow):
         self._terrain_progress_dialog = None
         self._terrain_progress_label = None
         self._terrain_progress_bar = None
+        self._open_regions_after_terrain = False
         self._save_callback = None
         self._graph_dialog = None
         self._tool_windows = {}
@@ -2619,7 +2624,13 @@ class MainWindow(QMainWindow):
     def _add_update_action(self):
         action = QAction(tr("Проверить обновления GitHub…"), self)
         action.triggered.connect(self._check_github_updates)
-        self._add_workbench_menu(tr("Справка"), [action])
+        about = QAction(tr("О программе…"), self)
+        about.triggered.connect(self._show_about_dialog)
+        self._add_workbench_menu(tr("Справка"), [about, None, action])
+
+    def _show_about_dialog(self):
+        from ui.about_dialog import AboutDialog
+        AboutDialog(self).exec()
 
     def _check_github_updates(self):
         from utils.github_updates import check_update, open_release
@@ -2676,6 +2687,8 @@ class MainWindow(QMainWindow):
         self.act_map_info.triggered.connect(self._open_map_info)
         self.act_terrain = QAction(tr("Ландшафт…"), self)
         self.act_terrain.triggered.connect(self._open_terrain)
+        self.act_regions = QAction(tr("Области карты…"), self)
+        self.act_regions.triggered.connect(self._open_regions)
 
         self.act_folders = QAction(tr("Папки..."), self)
         self.act_folders.triggered.connect(self._open_folders)
@@ -2793,7 +2806,7 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_split_map_mix,
             None,
-            self.act_map_info, self.act_terrain,
+            self.act_map_info, self.act_terrain, self.act_regions,
             self.act_folders,
             None,
             self.act_settings,
@@ -3315,7 +3328,9 @@ class MainWindow(QMainWindow):
             if self.db is not None:
                 self.db.commit()
             task = _MapSaveTask(self.session, in_place=not save_as,
-                                out_path=out_path, only=only)
+                                out_path=out_path, only=only,
+                                offer_save_as=not save_as,
+                                adopt_out_path=save_as)
             task.signals.finished.connect(self._on_map_save_finished)
             self._save_task = task
             self._save_callback = on_saved
@@ -3440,7 +3455,8 @@ class MainWindow(QMainWindow):
             self.db.commit()
             task = _MapSaveTask(
                 self.session, in_place=True, out_path=None,
-                only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"})
+                only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"},
+                offer_save_as=True, is_autosave=True)
             task.signals.finished.connect(self._on_map_save_finished)
             self._save_task = task
             self._save_callback = None
@@ -3476,6 +3492,7 @@ class MainWindow(QMainWindow):
         return self.db
 
     def _on_map_save_finished(self, result, error):
+        task = self._save_task
         self._save_task = None
         callback = self._save_callback
         self._save_callback = None
@@ -3484,9 +3501,39 @@ class MainWindow(QMainWindow):
         if error is not None:
             import traceback
             traceback.print_exception(type(error), error, error.__traceback__)
+            if (task is not None and task.in_place and task.offer_save_as):
+                prompt = QMessageBox(self)
+                prompt.setIcon(QMessageBox.Icon.Warning)
+                prompt.setWindowTitle(tr("Не удалось сохранить исходную карту"))
+                prompt.setText(
+                    tr("Исходный MPQ-файл изменился, занят другой программой или "
+                       "не прошёл проверку сохранения. Изменения остались в открытой "
+                       "сессии; исходный файл не заменён.") + "\n\n" + str(error))
+                prompt.setInformativeText(tr("Сохранить текущую работу в отдельный файл?"))
+                save_as_button = prompt.addButton(
+                    tr("Сохранить как…"), QMessageBox.ButtonRole.AcceptRole)
+                prompt.addButton(QMessageBox.StandardButton.Cancel)
+                prompt.exec()
+                self.status.showMessage(tr("Ошибка сохранения исходной карты"))
+                if prompt.clickedButton() is save_as_button:
+                    self.save_map(True, on_saved=callback)
+                elif task.is_autosave and hasattr(self, "_autosave_timer"):
+                    self._autosave_timer.stop()
+                    self.status.showMessage(
+                        tr("Автосохранение приостановлено после конфликта MPQ"))
+                return
             QMessageBox.critical(self, tr("Ошибка сохранения"), str(error))
             self.status.showMessage(tr("Ошибка сохранения"))
             return
+        if task is not None and task.adopt_out_path and self.session is not None:
+            try:
+                self.session.adopt_saved_path(result)
+                self.settings.setValue("last_path", str(self.session.map_path))
+            except OSError as exc:
+                QMessageBox.warning(
+                    self, tr("Сохранено с предупреждением"),
+                    tr("Карта сохранена, но не удалось обновить путь активной сессии: ")
+                    + str(exc))
         self._dirty = False
         self._update_title()
         self.status.showMessage(f"Сохранено: {result}")
@@ -3831,6 +3878,20 @@ class MainWindow(QMainWindow):
         session._terrain_preloaded = result
         self._show_terrain_editor()
 
+    def _open_regions(self):
+        terrain = self._tool_windows.get("terrain")
+        if terrain is not None:
+            terrain.open_regions()
+            return
+        if self.session is None or self.db is None:
+            self._open_terrain()
+            return
+        if self._save_task is not None or self._open_task is not None:
+            self._open_terrain()
+            return
+        self._open_regions_after_terrain = True
+        self._open_terrain()
+
     def _show_terrain_editor(self):
         if self.session is None or self.db is None:
             return
@@ -3848,6 +3909,9 @@ class MainWindow(QMainWindow):
 
         dialog.changesApplied.connect(applied)
         self._show_tool("terrain", dialog)
+        if self._open_regions_after_terrain:
+            self._open_regions_after_terrain = False
+            QTimer.singleShot(0, dialog.open_regions)
 
     def _terrain_archives(self):
         archives = self.app_settings.discovered_game_mpqs()

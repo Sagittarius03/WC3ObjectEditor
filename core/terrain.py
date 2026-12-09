@@ -88,6 +88,14 @@ class Terrain:
             self.points[p] = self.points[p] & 240 | texture
             self.points[p + 1] &= 224  # remove variations belonging to the old tile
 
+    def set_flag(self, x, y, mask, enabled):
+        """Set a W3E vertex flag without disturbing texture or other flags."""
+        p = self.offset(x, y) + 4
+        if enabled:
+            self.points[p] |= mask
+        else:
+            self.points[p] &= ~mask
+
     def set_height(self, x, y, delta):
         p = self.offset(x, y)
         height = struct.unpack_from("<h", self.points, p)[0]

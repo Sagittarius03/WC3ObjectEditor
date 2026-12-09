@@ -6788,7 +6788,7 @@
 			} else if (layer.FilterMode === FilterMode.Additive) {
 				this.gl.enable(this.gl.BLEND);
 				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_COLOR, this.gl.ONE);
+				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
 				this.gl.depthMask(false);
 			} else if (layer.FilterMode === FilterMode.AddAlpha) {
 				this.gl.enable(this.gl.BLEND);
@@ -9821,7 +9821,7 @@
 			} else if (layer.FilterMode === FilterMode.Additive) {
 				this.gl.enable(this.gl.BLEND);
 				this.gl.enable(this.gl.DEPTH_TEST);
-				this.gl.blendFunc(this.gl.SRC_COLOR, this.gl.ONE);
+				this.gl.blendFunc(this.gl.SRC_ALPHA, this.gl.ONE);
 				this.gl.depthMask(false);
 			} else if (layer.FilterMode === FilterMode.AddAlpha) {
 				this.gl.enable(this.gl.BLEND);

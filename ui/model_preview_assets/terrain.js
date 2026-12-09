@@ -16,10 +16,11 @@ let active = false, mode = "pan", brushSize = 1, square = false, hover;
 let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
+let lastAnimationUpdate = 0, needsAnimationFrame = false;
 let interactiveUntil = 0, settleTimer;
 let places = [];
 let placesByKey = new Map();
-let layers = {terrain:true, water:true, doodads:true, units:true, lighting:true, grid:false};
+let layers = {terrain:true, water:true, doodads:true, units:true, lighting:true, grid:false, blight:true, boundary:true};
 const models = new Map();
 
 function from64(value) {
@@ -104,7 +105,7 @@ function initGround() {
         uniform vec2 pointer;
         uniform vec4 playable;
         uniform float radius;
-        uniform bool square, waterLayer, lighting, gridLines;
+        uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary;
         out vec4 outputColor;
         vec4 atlasColor(int layer, int mask, int variation, vec2 uv) {
             bool extended = (wideAtlases & (1 << layer)) != 0;
@@ -174,6 +175,9 @@ function initGround() {
                 color = mix(color, vec3(.62,.72,.71), shore*(.23+.16*wave));
             }
             if (!waterLayer) {
+                uint terrainFlags = tileAt(cell).b;
+                if (showBlight && (terrainFlags & 32u) != 0u) color = mix(color, vec3(.48,.18,.58), .42);
+                if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
                 uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
                 if ((mask & 2u) != 0u) color = mix(color, vec3(.96,.17,.31), .37);
                 if ((mask & 4u) != 0u) color = mix(color, vec3(.25,.69,.94), .34);
@@ -192,7 +196,7 @@ function initGround() {
             if (radius > 0.0) color = mix(color, vec3(1.,.81,.37), ring*.92);
             float waterOpacity = mix(.48,.92,smoothstep(.015,.46,wetness));
             outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
-        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
+        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.art);
@@ -349,7 +353,7 @@ function uploadWaterMesh() {
             let total=0, count=0, submerged=false;
             for (const corner of corners) {
                 const v=i+corner;
-                if (!cells[v*4+2]) continue;
+                if (!(cells[v*4+2] & 64)) continue;
                 total+=water[v];
                 count++;
                 submerged ||= water[v]>elevation[v];
@@ -363,7 +367,7 @@ function uploadWaterMesh() {
     for (let i=0;i<quads.length;i+=2) {
         const cell=quads[i], surface=quads[i+1];
         for (const corner of triangles) {
-            const v=cell+corner, wet=cells[v*4+2]!==0;
+            const v=cell+corner, wet=(cells[v*4+2] & 64)!==0;
             vertices[offset++]=x+v%w;
             vertices[offset++]=y+Math.floor(v/w);
             vertices[offset++]=wet ? water[v] : surface;
@@ -412,7 +416,7 @@ function loadGridPatch(json) {
         grid.elevation.set(elevation.subarray(src,src+data.w),dst);
         grid.water.set(water.subarray(src,src+data.w),dst);
         for (let i=0;i<data.w;i++) {
-            waterChanged ||= !!(grid.cells[(dst+i)*4+2] || cells[(src+i)*4+2]);
+            waterChanged ||= !!((grid.cells[(dst+i)*4+2] | cells[(src+i)*4+2]) & 64);
             vertices[i*4]=data.x+i;
             vertices[i*4+1]=data.y+row;
             vertices[i*4+2]=elevation[src+i];
@@ -472,6 +476,8 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.waterLayer,waterLayer);
     gl.uniform1i(u.lighting,layers.lighting);
     gl.uniform1i(u.gridLines,layers.grid);
+    gl.uniform1i(u.showBlight,layers.blight !== false);
+    gl.uniform1i(u.showBoundary,layers.boundary !== false);
     gl.uniform4f(u.playable,...grid.playable);
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
@@ -508,9 +514,10 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         renderer.setSequence(Math.max(0,index));
         renderer.update(0);
         const bounds = modelBounds(model);
-        renderer.setLightPosition([-450,-620,1100]);
+        const lightDistance = Math.max(1, bounds.radius) * 3;
+        renderer.setLightPosition([bounds.center[0]+lightDistance, bounds.center[1]-lightDistance, bounds.center[2]+lightDistance*2]);
         const paths=[...new Set(model.Textures.map(texture=>texture.Image).filter(Boolean))];
-        const instance={renderer,bounds,loading:new Set(paths),readySent:false};
+        const instance={renderer,bounds,loading:new Set(paths),readySent:false,sequenceTags:""};
         models.set(key,instance);
         if (paths.length) bridge.texturesNeeded(key,paths);
         else markModelReady(key,instance);
@@ -645,6 +652,28 @@ function drawObjects(interacting) {
     }
     // Blend far models before near ones.
     visible.sort((a,b)=>a[1]-b[1]);
+    const animationTargets = new Map();
+    for (const [entry,,,,model] of visible) {
+        if (model?.readySent && !animationTargets.has(model)) animationTargets.set(model, String(entry[15] || ""));
+    }
+    const animationNow = performance.now();
+    const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
+    lastAnimationUpdate = animationNow;
+    needsAnimationFrame = false;
+    for (const [model, tags] of animationTargets) {
+        const tokens = tags.toLowerCase().match(/[a-z0-9]+/g) || [];
+        const sequences = model.renderer.model.Sequences;
+        let sequence = tokens.length ? sequences.findIndex(item => tokens.every(token => item.Name.toLowerCase().includes(token))) : -1;
+        if (sequence < 0) sequence = sequences.findIndex(item => /^stand(?:\s+\d+)?$/i.test(item.Name.trim()));
+        if (sequence < 0) sequence = 0;
+        if (model.sequence !== sequence) {
+            model.renderer.setSequence(sequence);
+            model.sequence = sequence;
+        }
+        model.renderer.update(delta);
+        const interval = sequences[sequence]?.Interval || [0,0];
+        needsAnimationFrame ||= interval[1] > interval[0] || model.renderer.model.ParticleEmitters2?.length > 0 || model.renderer.model.Ribbons?.length > 0;
+    }
     for (let index=visible.length-1; index>=0; index--) {
         const [entry,,diameter,preserve,model,shape] = visible[index];
         const [x,y,z,key,,,owner,,,selected,kind,rgb,startLocation] = entry;
@@ -654,9 +683,7 @@ function drawObjects(interacting) {
             markers.push(x,y,z+.15,...color,-28);
             continue;
         }
-        if (kind==="mark") {
-            if (selected) markers.push(x,y,z+.1,1,.94,.65,17);
-            markers.push(x,y,z+.12,...color,12);
+        if (kind==="mark" || kind==="region") {
             continue;
         }
         if (!model || model.loading.size || (model.retryAfter || 0)>now) {
@@ -677,7 +704,7 @@ function drawObjects(interacting) {
             renderer.setTeamColor(color);
             renderer.setCamera([(dx*cos+dy*sin)/scale[0],(-dx*sin+dy*cos)/scale[1],
                 (camera.eye[2]-z)/scale[2]],camera.quaternion);
-            renderer.setLightColor(selected ? [1.17,1.08,.75] : [1,1,1]);
+            renderer.setLightColor(selected ? [1.05,.98,.82] : [.86,.86,.86]);
             renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,{});
             if (model.renderIssue) {
                 model.renderIssue=false;
@@ -694,7 +721,7 @@ function drawObjects(interacting) {
         }
     }
     drawPoints(markers);
-    return visible.filter(([entry])=>entry[9] && entry[10]!=="mark");
+    return visible.filter(([entry])=>entry[9] && !["mark","region"].includes(entry[10]));
 }
 
 const ringVertices=Array.from({length:33},(_,step)=>{
@@ -737,6 +764,92 @@ function drawSelectionRings(selected) {
         display.lineWidth=2.4*width/canvas.clientWidth;
         display.strokeStyle="#ffd34e";
         display.stroke();
+    }
+    display.restore();
+}
+
+function regionScreenPolygon(entry) {
+    const bounds=entry[14];
+    if (!Array.isArray(bounds) || bounds.length!==4) return null;
+    const [x0,y0,x1,y1]=bounds;
+    const points=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]].map(([x,y])=>{
+        const z=groundHeight(x,y);
+        const point=projectionPoint(x,y,(z ?? entry[2])+.05);
+        return point && point[2]<=clipDistance
+            ? [(1+point[0])*canvas.width/2,(1-point[1])*canvas.height/2,point[2]] : null;
+    });
+    return points.every(Boolean) ? points : null;
+}
+
+function drawRegionOverlays() {
+    display.save();
+    display.lineJoin="round";
+    for (const entry of places) {
+        if (entry[10]!=="region") continue;
+        const polygon=regionScreenPolygon(entry);
+        if (!polygon) continue;
+        const color=entry[11] || [.5,.5,1];
+        display.beginPath();
+        polygon.forEach(([x,y],i)=>i ? display.lineTo(x,y) : display.moveTo(x,y));
+        display.closePath();
+        display.fillStyle=`rgba(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)},.19)`;
+        display.fill();
+        display.lineWidth=(entry[9]?3:1.8)*canvas.width/canvas.clientWidth;
+        display.strokeStyle=entry[9] ? "#fff0a6" : `rgb(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)})`;
+        display.stroke();
+    }
+    display.restore();
+}
+
+function drawMarkOverlays() {
+    const width=canvas.width, height=canvas.height;
+    const sx=width/canvas.clientWidth, sy=height/canvas.clientHeight;
+    display.save();
+    display.lineJoin="round";
+    display.lineCap="round";
+    for (const entry of places) {
+        if (entry[10]!=="mark") continue;
+        const x=entry[0], y=entry[1], z=entry[2], selected=entry[9];
+        const rgb=entry[11], radius=entry[14];
+        const color=rgb || [1,.7,.27];
+        const center=projectionPoint(x,y,z);
+        if (!center || center[2]>clipDistance) continue;
+        const cx=(1+center[0])*width/2, cy=(1-center[1])*height/2;
+        const pxRadius=10*sx;
+        if (radius>0) {
+            display.beginPath();
+            let clipped=false, started=false;
+            for (let step=0;step<=48;step++) {
+                const angle=step*Math.PI*2/48;
+                const px=x+Math.cos(angle)*radius, py=y+Math.sin(angle)*radius;
+                const ground=groundHeight(px,py);
+                const point=projectionPoint(px,py,(ground ?? z)+.045);
+                if (!point) { clipped=true; started=false; continue; }
+                const ax=(1+point[0])*width/2, ay=(1-point[1])*height/2;
+                if (started) display.lineTo(ax,ay); else display.moveTo(ax,ay);
+                started=true;
+            }
+            if (!clipped) display.closePath();
+            display.fillStyle=`rgba(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)},.16)`;
+            display.fill();
+            display.lineWidth=1.5*sx;
+            display.strokeStyle=`rgba(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)},.95)`;
+            display.stroke();
+        }
+        display.beginPath();
+        display.moveTo(cx,cy);
+        display.lineTo(cx-pxRadius*.62,cy-12*sy);
+        display.arc(cx,cy-17*sy,pxRadius*.62,Math.PI,2*Math.PI);
+        display.closePath();
+        display.fillStyle=`rgb(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)})`;
+        display.strokeStyle=selected ? "#fff0a6" : "#15191e";
+        display.lineWidth=(selected?2.8:2)*sx;
+        display.fill();
+        display.stroke();
+        display.beginPath();
+        display.arc(cx,cy-17*sy,3.4*sx,0,Math.PI*2);
+        display.fillStyle="#f4f0df";
+        display.fill();
     }
     display.restore();
 }
@@ -805,7 +918,10 @@ function draw() {
     // Present through the regular page surface. Qt on Windows can retain a
     // black or edit-window-sized WebGL layer after the loading cover is removed.
     display.drawImage(renderCanvas,0,0);
+    drawRegionOverlays();
+    drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
+    if (needsAnimationFrame) schedule();
     if (initialRenderRequested) {
         initialRenderRequested=false;
         initialFrameComplete=true;
@@ -868,11 +984,22 @@ function sendViewBounds() {
 }
 
 function visibleObject(entry) {
-    return entry[10]==="mark" || layers[entry[4].startsWith("d") ? "doodads" : "units"];
+    if (entry[10]==="mark") return !!layers.marks;
+    if (entry[10]==="region") return !!layers.regions;
+    return layers[entry[4].startsWith("d") ? "doodads" : "units"];
 }
 
 function selectableObject(entry) {
-    return visibleObject(entry) && (entry[10]==="mark" || entry[10]===layers.selectionKind);
+    return visibleObject(entry) && entry[10]===layers.selectionKind;
+}
+
+function pointInPolygon(x,y,polygon) {
+    let inside=false;
+    for (let i=0,j=polygon.length-1;i<polygon.length;j=i++) {
+        const [xi,yi]=polygon[i], [xj,yj]=polygon[j];
+        if (((yi>y)!==(yj>y)) && x<(xj-xi)*(y-yi)/(yj-yi)+xi) inside=!inside;
+    }
+    return inside;
 }
 
 function rayBoxDepth(origin, direction, min, max) {
@@ -899,6 +1026,17 @@ function pickObject(event) {
     for (const entry of places) {
         const [x,y,z,id,,,,degrees,scales,selected,kind,,startLocation]=entry;
         if (!selectableObject(entry)) continue;
+        if (kind==="region") {
+            const polygon=regionScreenPolygon(entry);
+            const rect=canvas.getBoundingClientRect();
+            const sx=(event.clientX-rect.left)*canvas.width/canvas.clientWidth;
+            const sy=(event.clientY-rect.top)*canvas.height/canvas.clientHeight;
+            if (polygon && pointInPolygon(sx,sy,polygon)) {
+                const depth=Math.min(...polygon.map(point=>point[2]));
+                if (depth<bestDepth) { best=entry; bestDepth=depth; }
+            }
+            continue;
+        }
         const bounds=models.get(id)?.bounds;
         const pivot=projectionPoint(x,y,z);
         if (!pivot || pivot[2]>clipDistance) continue;
@@ -924,8 +1062,12 @@ function pickObject(event) {
             const radius=bounds ? footprint(bounds,scales) : (startLocation ? .65 : .35);
             if (t>0 && Math.hypot(camera.eye[0]+ray[0]*t-gx,camera.eye[1]+ray[1]*t-gy)<=radius) {
                 depth=t;
+            } else if (!bounds && kind==="mark") {
+                const dx=(nx-pivot[0])*canvas.clientWidth*camera.aspect/2;
+                const dy=(ny-pivot[1])*canvas.clientHeight/2;
+                if (Math.abs(dx)<=13 && dy>=-4 && dy<=31) depth=pivot[2];
             } else if (!bounds && Math.hypot((nx-pivot[0])*camera.aspect,ny-pivot[1])
-                       <= (kind==="mark" ? 20 : 17)/canvas.clientHeight) {
+                       <= 17/canvas.clientHeight) {
                 depth=pivot[2];
             }
         }
@@ -1026,6 +1168,11 @@ function panCamera(right, forward) {
 canvas.tabIndex=0;
 canvas.addEventListener("keydown",event=>{
     if (!active || !camera) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code==="KeyG") {
+        event.preventDefault();
+        bridge.objectShortcut("Alt+G");
+        return;
+    }
     if (!event.altKey && !event.metaKey && !event.shiftKey) {
         const keypad=event.code.startsWith("Numpad");
         const suffix=event.code.slice(6);
@@ -1073,7 +1220,13 @@ canvas.addEventListener("pointerdown",event=>{
     if (event.button!==0 || (event.shiftKey && mode!=="select") || mode==="pan") return;
     if (mode==="select") {
         const hit=pickObject(event);
-        if (hit?.[10] !== "mark" && (event.ctrlKey || (!event.shiftKey && hit?.[9]))) {
+        if (["mark","region"].includes(hit?.[10]) && !event.shiftKey && hit[9]) {
+            pointer.gesture="mapFeatureMove";
+            pointer.ground=pickGround(event);
+            pointer.lastUpdate=-Infinity;
+            bridge.beginMapFeatureGesture(hit[4]);
+        } else if (hit?.[10]!=="mark" && hit?.[10]!=="region" &&
+                   (event.ctrlKey || (!event.shiftKey && hit?.[9]))) {
             pointer.gesture=event.ctrlKey ? "rotate" : "move";
             pointer.ground=pickGround(event);
             pointer.lastUpdate=-Infinity;
@@ -1133,6 +1286,14 @@ function updateGesture(event, state, force=false) {
     const now=performance.now();
     if (!force && now-state.lastUpdate<28) return;
     state.lastUpdate=now;
+    if (state.gesture==="mapFeatureMove") {
+        const ground=pickGround(event);
+        if (ground && state.ground) {
+            bridge.updateMapFeatureGesture(ground[0]-state.ground[0],ground[1]-state.ground[1]);
+            state.ground=ground;
+        }
+        return;
+    }
     if (state.gesture==="rotate") {
         bridge.updateObjectGesture(0,0,(event.clientX-state.startX)*.75);
     } else {
@@ -1148,8 +1309,9 @@ function release(event, canceled=false) {
     const current=pointer;
     if (current.gesture) {
         if (!canceled && current.dragged) updateGesture(event,current,true);
+        if (current.gesture==="mapFeatureMove") bridge.endMapFeatureGesture();
         const facing=!canceled && !current.dragged && current.gesture==="rotate" && pickGround(event);
-        bridge.endObjectGesture(...(facing || [0,0]),!!facing);
+        if (current.gesture!=="mapFeatureMove") bridge.endObjectGesture(...(facing || [0,0]),!!facing);
     } else if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
         const additive=current.additive;
         if (current.selectRect) {
@@ -1160,7 +1322,7 @@ function release(event, canceled=false) {
             const keys=[];
             for (const entry of places) {
                 const [x,y,z,,key]=entry;
-                if (!selectableObject(entry) || entry[10]==="mark") continue;
+                if (!selectableObject(entry)) continue;
                 const p=projectionPoint(x,y,z+.1);
                 if (p && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1) keys.push(key);
             }
@@ -1186,7 +1348,9 @@ canvas.addEventListener("pointerleave",()=>{ if (!pointer) { hover=undefined; sc
 canvas.addEventListener("wheel",event=>{
     if (!active || !camera) return;
     event.preventDefault();
-    if (event.ctrlKey) {
+    if (event.ctrlKey && layers.selectionKind==="mark") {
+        bridge.scaleMarkWheel(event.deltaY);
+    } else if (event.ctrlKey) {
         extendInteraction();
         clipDistance=Math.max(distance+4,Math.min(900,clipDistance*Math.exp(event.deltaY*.002)));
     } else {
