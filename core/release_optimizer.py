@@ -626,6 +626,152 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     return changed, changed_symbols, None
 
 
+def inline_simple_jass_constants(
+        root: Path) -> tuple[set[str], dict[str, int], str | None]:
+    """Inline literal global constants only when every use is statically safe."""
+    script_paths = sorted((path for path in root.rglob("*")
+                           if path.is_file() and path.suffix.casefold() == ".j"),
+                          key=lambda item: item.as_posix().casefold())
+    reference_paths = sorted((path for path in root.rglob("*")
+                              if path.is_file()
+                              and path.suffix.casefold() in {".ai", ".pld"}),
+                             key=lambda item: item.as_posix().casefold())
+    if not script_paths:
+        return set(), {}, "карта не содержит JASS-файлов"
+    sources = [path.read_bytes() for path in script_paths]
+    reference_sources = [path.read_bytes() for path in reference_paths]
+    if any(b"\0" in source for source in sources + reference_sources):
+        return set(), {}, "в скрипте найден двоичный нулевой байт"
+    token_sets = [_lex_jass(source) for source in sources]
+    reference_tokens = [_lex_jass(source) for source in reference_sources]
+    if any(token.kind == "directive"
+           for tokens in token_sets + reference_tokens for token in tokens):
+        return set(), {}, "обнаружена директива //!; константы оставлены без изменений"
+
+    declarations: dict[bytes, list[tuple[int, int, bytes, int]]] = {}
+    for file_index, tokens in enumerate(token_sets):
+        global_indices = _global_declaration_indices(tokens)
+        for name_index in global_indices:
+            if name_index < 2 or name_index + 2 >= len(tokens):
+                continue
+            line = tokens[name_index].line
+            declaration = tokens[name_index - 2:name_index + 3]
+            if (tokens[name_index - 2].value.lower() != b"constant"
+                    or tokens[name_index + 1].value != b"="
+                    or any(token.line != line for token in declaration)
+                    or [token for token in tokens if token.line == line] != list(declaration)):
+                continue
+            value_type = tokens[name_index - 1].value.lower()
+            literal = tokens[name_index + 2]
+            literal_matches = (
+                (value_type == b"integer" and literal.kind in {"number", "rawcode"})
+                or (value_type == b"real" and literal.kind == "number")
+                or (value_type == b"boolean" and literal.value.lower() in {b"true", b"false"})
+                or (value_type == b"string" and literal.kind == "string")
+            )
+            if literal_matches:
+                name = tokens[name_index].value.lower()
+                declarations.setdefault(name, []).append(
+                    (file_index, name_index, literal.value, line))
+
+    values = {name: found[0][2] for name, found in declarations.items()
+              if len(found) == 1}
+    if not values:
+        return set(), {}, "нет простых глобальных констант"
+
+    string_values: list[bytes] = []
+    external_identifiers: set[bytes] = set()
+    variable_event = False
+    for tokens in token_sets + reference_tokens:
+        for token in tokens:
+            if token.kind == "identifier":
+                variable_event |= token.value.lower() == b"triggerregistervariableevent"
+            elif token.kind in {"string", "rawcode"}:
+                string_values.append(token.value[1:-1].lower())
+    for tokens in reference_tokens:
+        external_identifiers.update(token.value.lower() for token in tokens
+                                    if token.kind == "identifier")
+    values = {
+        name: value for name, value in values.items()
+        if name not in external_identifiers
+        and not variable_event
+        and not any(re.search(rb"(?<![A-Za-z0-9_])" + re.escape(name)
+                              + rb"(?![A-Za-z0-9_])", value, re.IGNORECASE)
+                    for value in string_values)
+    }
+    if not values:
+        return set(), {}, "константы имеют динамические или внешние ссылки"
+
+    declaration_lines: list[dict[int, tuple[bytes, int]]] = [dict()
+                                                             for _ in script_paths]
+    removed_token_indices: list[set[int]] = [set() for _ in script_paths]
+    for name, found in declarations.items():
+        if name not in values:
+            continue
+        file_index, name_index, value, line = found[0]
+        declaration_lines[file_index][line] = (name, name_index)
+        removed_token_indices[file_index].update(
+            index for index, token in enumerate(token_sets[file_index])
+            if token.line == line)
+
+    scoped_names: list[list[tuple[int, int, set[bytes]]]] = []
+    for tokens in token_sets:
+        scoped_names.append([
+            (start, finish, {tokens[index].value.lower()
+                             for index in _function_variable_indices(tokens, start, finish)})
+            for _, start, finish in _function_scopes(tokens)
+        ])
+
+    changed: set[str] = set()
+    inlined_constants = len(values)
+    inlined_references = 0
+    for file_index, (path, source, tokens) in enumerate(
+            zip(script_paths, sources, token_sets)):
+        replacements: dict[int, bytes] = {}
+        declarations_for_file = declaration_lines[file_index]
+        for index, token in enumerate(tokens):
+            if token.kind != "identifier" or index in removed_token_indices[file_index]:
+                continue
+            name = token.value.lower()
+            if name not in values:
+                continue
+            shadowed = any(start < index <= finish and name in local_names
+                           for start, finish, local_names in scoped_names[file_index])
+            if not shadowed:
+                replacements[index] = values[name]
+
+        edits: list[tuple[int, int, bytes]] = []
+        expected: list[bytes] = []
+        for index, token in enumerate(tokens):
+            if index in removed_token_indices[file_index]:
+                continue
+            expected.append(replacements.get(index, token.value))
+        for index, replacement in replacements.items():
+            edits.append((tokens[index].start, tokens[index].end, replacement))
+        for line in declarations_for_file:
+            declaration_token = next(token for token in tokens
+                                     if token.line == line)
+            start = source.rfind(b"\n", 0, declaration_token.start) + 1
+            end = source.find(b"\n", declaration_token.end)
+            end = len(source) if end < 0 else end + 1
+            edits.append((start, end, b""))
+
+        if not edits:
+            continue
+        result = bytearray(source)
+        for start, end, replacement in sorted(edits, reverse=True):
+            result[start:end] = replacement
+        rewritten = bytes(result)
+        if tuple(token.value for token in _lex_jass(rewritten)) != tuple(expected):
+            raise ValueError("Встраивание JASS-констант изменило последовательность токенов.")
+        path.write_bytes(rewritten)
+        changed.add(path.relative_to(root).as_posix().replace("/", "\\"))
+        inlined_references += len(replacements)
+
+    return changed, {"constants": inlined_constants,
+                     "references": inlined_references}, None
+
+
 def clean_blp_jpeg_padding(root: Path) -> tuple[set[str], int, int]:
     """Remove only trailing zero padding from BLP1 shared JPEG headers.
 
@@ -1061,6 +1207,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             compress_names: bool = False,
                             clean_blp: bool = False,
                             remove_editor_suffixes: bool = False,
+                            inline_constants: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
     """Apply release transformations to an extracted staging directory."""
@@ -1076,6 +1223,12 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     if remove_editor_suffixes:
         suffix_changed, _ = remove_object_editor_suffixes(root)
         changed.update(suffix_changed)
+    if inline_constants:
+        constants_changed, constant_counts, skipped_reason = inline_simple_jass_constants(root)
+        changed.update(constants_changed)
+        logger.info("JASS constant inlining: constants=%d references=%d skipped=%s",
+                    constant_counts.get("constants", 0),
+                    constant_counts.get("references", 0), skipped_reason)
     if compress_names:
         renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
         changed.update(renamed_scripts)

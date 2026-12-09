@@ -87,6 +87,8 @@ ENGLISH = {
     'Удаляет только завершающие нули общего JPEG-заголовка BLP1. Каждый mip-уровень сверяется декодированием; неподтверждённые файлы пропускаются.': 'Removes only trailing zeros from BLP1 shared JPEG headers. Every mip level is decoded and compared; files that cannot be verified are skipped.',
     'Удалить суффиксы редактора из объектов': 'Remove editor suffixes from objects',
     'Удаляет поля EditorSuffix из файлов модификаций объектов. Остальные поля проверяются на точное сохранение.': 'Removes EditorSuffix fields from object modification files. All other fields are checked for exact preservation.',
+    'Встраивать простые JASS-константы': 'Inline simple JASS constants',
+    'Встраивает числовые, логические и строковые global constant значения. Удаляет объявление только при статических ссылках и проверяет последовательность токенов.': 'Inlines numeric, boolean, and string global constant values. Removes declarations only when references are static and verifies token order.',
     'Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, используемые в скриптах. Имена функций не меняются.': 'Minifies JASS formatting, removes comments, and inlines WTS strings used in scripts. Function names are unchanged.',
     'Удалить данные редактора (триггеры и внутреннюю БД)': 'Remove editor data (triggers and internal database)',
     'Удаляет данные GUI-триггеров и внутреннюю БД из копии релиза. Регионы, камеры, SLK и игровые данные карты сохраняются.': 'Removes GUI trigger data and the internal database from the release copy. Regions, cameras, SLK, and gameplay data are preserved.',

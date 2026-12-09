@@ -209,7 +209,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
     should_transform = any(options.get(key) for key in
                            ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp",
-                            "remove_editor_suffixes", "protect_editor_data",
+                            "remove_editor_suffixes", "inline_constants", "protect_editor_data",
                             "protect_scripts_and_names"))
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
@@ -220,13 +220,14 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 source_map, map_out, mix_out)
     logger.info("Release options: optimize_map=%s optimize_scripts=%s "
                 "optimize_other_scripts=%s compress_names=%s clean_blp=%s add_attributes=%s "
-                "remove_editor_suffixes=%s protect_editor_data=%s protect_scripts_and_names=%s "
+                "remove_editor_suffixes=%s inline_constants=%s protect_editor_data=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
                 options.get("optimize_map"), options.get("optimize_scripts"),
                 options.get("optimize_other_scripts"), options.get("compress_names"),
                 options.get("clean_blp"),
                 options.get("add_attributes", True),
                 options.get("remove_editor_suffixes"),
+                options.get("inline_constants"),
                 options.get("protect_editor_data"),
                 options.get("protect_scripts_and_names"), options.get("pack_mix"),
                 bool(options.get("loading_screen_image")))
@@ -365,6 +366,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 compress_names=bool(options.get("compress_names")),
                 clean_blp=bool(options.get("clean_blp")),
                 remove_editor_suffixes=bool(options.get("remove_editor_suffixes")),
+                inline_constants=bool(options.get("inline_constants")),
                 protect_editor_data=bool(options.get("protect_editor_data")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         after_paths = {
