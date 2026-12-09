@@ -27,10 +27,10 @@ uv создаёт локальное окружение `.venv` и фиксир�
 
 ```powershell
 uv sync --extra build
-uv run python build.py --clean --no-mpq
+uv run python build.py --clean
 ```
 
-Готовая папка появится в `dist/WC3ObjectEditor`. При необходимости положите `MPQEditor.exe` рядом с приложением.
+Готовая папка появится в `dist/WC3ObjectEditor`. `MPQEditor.exe` входит в Windows-пакет и обязателен для работы с картами. Для этого он хранится рядом с `map_editor.py`.
 
 ## Выпуск обновления
 

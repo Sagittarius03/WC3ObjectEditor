@@ -207,6 +207,12 @@ def main() -> int:
             if r.strip().lower() not in ("y", "yes", "д", "да"):
                 return 2
 
+    if not a.no_mpq and find_mpq_editor() is None:
+        print("\n[!] MPQEditor.exe обязателен для рабочего пакета. "
+              "Положите его рядом с map_editor.py или используйте --no-mpq "
+              "только для сборки без поддержки MPQ.")
+        return 2
+
     if a.clean:
         for p in (HERE / "build", OUT_DIR.parent):
             if p.exists():
@@ -231,6 +237,7 @@ def main() -> int:
                 print(f"\n  → скопирован {mpq.name} → {dst}")
             except OSError as e:
                 print(f"\n  [!] не удалось скопировать MPQEditor: {e}")
+                return 2
         else:
             print("\n  [!] MPQEditor.exe не найден — Save/Open не будет работать.")
 
