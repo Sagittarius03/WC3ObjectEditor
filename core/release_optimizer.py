@@ -1051,6 +1051,73 @@ def remove_object_editor_suffixes(root: Path) -> tuple[set[str], int]:
     return changed, removed_count
 
 
+def _split_sylk_fields(line: bytes) -> list[bytes] | None:
+    """Split one SYLK record without treating semicolons inside quotes as separators."""
+    fields: list[bytes] = []
+    field = bytearray()
+    quoted = False
+    cursor = 0
+    while cursor < len(line):
+        value = line[cursor]
+        if value == 0x22:
+            if quoted and cursor + 1 < len(line) and line[cursor + 1] == 0x22:
+                field.extend(b'""')
+                cursor += 2
+                continue
+            quoted = not quoted
+            field.append(value)
+        elif value == 0x3B and not quoted:
+            fields.append(bytes(field))
+            field.clear()
+        else:
+            field.append(value)
+        cursor += 1
+    if quoted:
+        return None
+    fields.append(bytes(field))
+    return fields
+
+
+def clean_explicit_empty_slk_cells(root: Path) -> tuple[set[str], int]:
+    """Remove only SYLK cell records explicitly storing an empty K value.
+
+    Zeros, hyphens, formulas, and all unknown record types are retained: they may
+    carry runtime gameplay data. A blank cell is equivalent to an absent cell.
+    """
+    changed: set[str] = set()
+    removed = 0
+    removed_bytes = 0
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.casefold() != ".slk":
+            continue
+        source = path.read_bytes()
+        records = source.splitlines(keepends=True)
+        kept: list[bytes] = []
+        file_removed = 0
+        file_removed_bytes = 0
+        for record in records:
+            line = record.rstrip(b"\r\n")
+            fields = _split_sylk_fields(line) if line.startswith(b"C;") else None
+            cell_values = [field[1:] for field in fields or ()
+                           if field.startswith(b"K")]
+            has_formula = any(field.startswith(b"E") for field in fields or ())
+            if (fields is not None and len(cell_values) == 1
+                    and cell_values[0] == b'""' and not has_formula):
+                file_removed += 1
+                file_removed_bytes += len(record)
+                continue
+            kept.append(record)
+        if file_removed:
+            result = b"".join(kept)
+            path.write_bytes(result)
+            changed.add(path.relative_to(root).as_posix().replace("/", "\\"))
+            removed += file_removed
+            removed_bytes += file_removed_bytes
+    logger.info("SLK explicit empty-cell cleanup: cells=%d bytes_saved=%d files=%d",
+                removed, removed_bytes, len(changed))
+    return changed, removed
+
+
 def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
     payload = path.read_bytes()
     if len(payload) < 8:
@@ -1258,6 +1325,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             compress_names: bool = False,
                             clean_blp: bool = False,
                             remove_editor_suffixes: bool = False,
+                            clean_slk: bool = False,
                             inline_constants: bool = False,
                             rawcodes_to_numbers: bool = False,
                             protect_editor_data: bool,
@@ -1275,6 +1343,10 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     if remove_editor_suffixes:
         suffix_changed, _ = remove_object_editor_suffixes(root)
         changed.update(suffix_changed)
+
+    if clean_slk:
+        slk_changed, _ = clean_explicit_empty_slk_cells(root)
+        changed.update(slk_changed)
     if inline_constants:
         constants_changed, constant_counts, skipped_reason = inline_simple_jass_constants(
             root, remove_declarations=protect_editor_data)

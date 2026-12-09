@@ -86,6 +86,7 @@ ENGLISH = {
     'Очистить лишние нули в JPEG BLP': 'Clean redundant zeros in JPEG BLP files',
     'Удаляет только завершающие нули общего JPEG-заголовка BLP1. Каждый mip-уровень сверяется декодированием; неподтверждённые файлы пропускаются.': 'Removes only trailing zeros from BLP1 shared JPEG headers. Every mip level is decoded and compared; files that cannot be verified are skipped.',
     'Удалить суффиксы редактора из объектов': 'Remove editor suffixes from objects',
+    'Удалить пустые ячейки из SLK': 'Remove empty cells from SLK files',
     'Удаляет поля EditorSuffix из файлов модификаций объектов. Остальные поля проверяются на точное сохранение.': 'Removes EditorSuffix fields from object modification files. All other fields are checked for exact preservation.',
     'Встраивать простые JASS-константы': 'Inline simple JASS constants',
     'Встраивает числовые, логические и строковые global constant значения. Удаляет объявление только при защите данных редактора; иначе сохраняет его для триггеров и проверяет токены.': 'Inlines numeric, boolean, and string global constant values. Removes declarations only when editor data is protected; otherwise preserves them for triggers and verifies token order.',

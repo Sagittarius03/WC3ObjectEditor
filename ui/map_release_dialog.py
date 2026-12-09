@@ -52,6 +52,10 @@ class MapReleaseDialog(QDialog):
         self.remove_editor_suffixes.setToolTip(tr(
             "Удаляет поля EditorSuffix из файлов модификаций объектов. "
             "Остальные поля проверяются на точное сохранение."))
+        self.clean_slk = QCheckBox(tr("Удалить пустые ячейки из SLK"))
+        self.clean_slk.setToolTip(tr(
+            "Удаляет только SYLK-записи ячеек с явным пустым значением. "
+            "Числовые нули, дефисы, формулы и неизвестные записи сохраняются."))
         self.inline_constants = QCheckBox(tr("Встраивать простые JASS-константы"))
         self.inline_constants.setToolTip(tr(
             "Встраивает числовые, логические и строковые global constant значения. "
@@ -87,6 +91,7 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(self.compress_names)
         optimize_layout.addWidget(self.clean_blp)
         optimize_layout.addWidget(self.remove_editor_suffixes)
+        optimize_layout.addWidget(self.clean_slk)
         optimize_layout.addWidget(self.inline_constants)
         optimize_layout.addWidget(self.rawcodes_to_numbers)
         optimize_layout.addWidget(self.protect_editor_data)
@@ -232,6 +237,7 @@ class MapReleaseDialog(QDialog):
             "compress_names": self.compress_names.isChecked(),
             "clean_blp": self.clean_blp.isChecked(),
             "remove_editor_suffixes": self.remove_editor_suffixes.isChecked(),
+            "clean_slk": self.clean_slk.isChecked(),
             "inline_constants": self.inline_constants.isChecked(),
             "rawcodes_to_numbers": self.rawcodes_to_numbers.isChecked(),
             "protect_editor_data": self.protect_editor_data.isChecked(),
