@@ -56,6 +56,10 @@ class MapReleaseDialog(QDialog):
         self.inline_constants.setToolTip(tr(
             "Встраивает числовые, логические и строковые global constant значения. "
             "Удаляет объявление только при защите данных редактора; иначе сохраняет его для триггеров и проверяет токены."))
+        self.rawcodes_to_numbers = QCheckBox(tr("Преобразовывать равкоды в числа"))
+        self.rawcodes_to_numbers.setToolTip(tr(
+            "Преобразует только четырёхсимвольные ASCII rawcode в допустимом положительном "
+            "диапазоне integer. Остальные и директивы //! не меняются."))
         self.protect_editor_data = QCheckBox(
             tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
         self.protect_editor_data.setToolTip(tr(
@@ -84,6 +88,7 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(self.clean_blp)
         optimize_layout.addWidget(self.remove_editor_suffixes)
         optimize_layout.addWidget(self.inline_constants)
+        optimize_layout.addWidget(self.rawcodes_to_numbers)
         optimize_layout.addWidget(self.protect_editor_data)
         optimize_layout.addWidget(self.protect_scripts_and_names)
         optimize_layout.addWidget(QLabel(tr(
@@ -228,6 +233,7 @@ class MapReleaseDialog(QDialog):
             "clean_blp": self.clean_blp.isChecked(),
             "remove_editor_suffixes": self.remove_editor_suffixes.isChecked(),
             "inline_constants": self.inline_constants.isChecked(),
+            "rawcodes_to_numbers": self.rawcodes_to_numbers.isChecked(),
             "protect_editor_data": self.protect_editor_data.isChecked(),
             "protect_scripts_and_names": self.protect_scripts_and_names.isChecked(),
             "pack_mix": self.pack_mix.isChecked(),

@@ -779,6 +779,50 @@ def inline_simple_jass_constants(
                      "references": inlined_references}, None
 
 
+def convert_jass_rawcodes_to_numbers(root: Path) -> tuple[set[str], int]:
+    """Convert simple four-byte JASS rawcodes to equivalent positive integers."""
+    changed: set[str] = set()
+    converted = 0
+    for path in sorted((item for item in root.rglob("*")
+                        if item.is_file()
+                        and item.suffix.casefold() in {".j", ".ai", ".pld"}),
+                       key=lambda item: item.as_posix().casefold()):
+        source = path.read_bytes()
+        tokens = _lex_jass(source)
+        replacements: dict[int, bytes] = {}
+        for index, token in enumerate(tokens):
+            if token.kind != "rawcode" or len(token.value) != 6:
+                continue
+            rawcode = token.value[1:-1]
+            if (len(rawcode) != 4
+                    or any(byte < 0x20 or byte > 0x7E or byte in (0x27, 0x5C)
+                           for byte in rawcode)):
+                continue
+            value = int.from_bytes(rawcode, "big")
+            if value > 0x7FFFFFFF:
+                continue
+            replacements[index] = str(value).encode("ascii")
+        if not replacements:
+            continue
+        expected = tuple(replacements.get(index, token.value)
+                         for index, token in enumerate(tokens))
+        result = bytearray(source)
+        for index, replacement in sorted(
+                replacements.items(), key=lambda pair: tokens[pair[0]].start,
+                reverse=True):
+            token = tokens[index]
+            result[token.start:token.end] = replacement
+        rewritten = bytes(result)
+        if tuple(token.value for token in _lex_jass(rewritten)) != expected:
+            raise ValueError("Преобразование равкодов изменило последовательность JASS-токенов.")
+        path.write_bytes(rewritten)
+        changed.add(path.relative_to(root).as_posix().replace("/", "\\"))
+        converted += len(replacements)
+    logger.info("JASS rawcode conversion: literals=%d files=%d",
+                converted, len(changed))
+    return changed, converted
+
+
 def clean_blp_jpeg_padding(root: Path) -> tuple[set[str], int, int]:
     """Remove only trailing zero padding from BLP1 shared JPEG headers.
 
@@ -1215,6 +1259,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             clean_blp: bool = False,
                             remove_editor_suffixes: bool = False,
                             inline_constants: bool = False,
+                            rawcodes_to_numbers: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
     """Apply release transformations to an extracted staging directory."""
@@ -1237,6 +1282,9 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         logger.info("JASS constant inlining: constants=%d references=%d skipped=%s",
                     constant_counts.get("constants", 0),
                     constant_counts.get("references", 0), skipped_reason)
+    if rawcodes_to_numbers:
+        rawcode_changed, _ = convert_jass_rawcodes_to_numbers(root)
+        changed.update(rawcode_changed)
     if compress_names:
         renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
         changed.update(renamed_scripts)

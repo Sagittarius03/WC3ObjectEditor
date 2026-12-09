@@ -89,6 +89,8 @@ ENGLISH = {
     'Удаляет поля EditorSuffix из файлов модификаций объектов. Остальные поля проверяются на точное сохранение.': 'Removes EditorSuffix fields from object modification files. All other fields are checked for exact preservation.',
     'Встраивать простые JASS-константы': 'Inline simple JASS constants',
     'Встраивает числовые, логические и строковые global constant значения. Удаляет объявление только при защите данных редактора; иначе сохраняет его для триггеров и проверяет токены.': 'Inlines numeric, boolean, and string global constant values. Removes declarations only when editor data is protected; otherwise preserves them for triggers and verifies token order.',
+    'Преобразовывать равкоды в числа': 'Convert rawcodes to numbers',
+    'Преобразует только четырёхсимвольные ASCII rawcode в допустимом положительном диапазоне integer. Остальные и директивы //! не меняются.': 'Converts only four-character ASCII rawcodes within the valid positive integer range. Other rawcodes and //! directives are unchanged.',
     'Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, используемые в скриптах. Имена функций не меняются.': 'Minifies JASS formatting, removes comments, and inlines WTS strings used in scripts. Function names are unchanged.',
     'Удалить данные редактора (триггеры и внутреннюю БД)': 'Remove editor data (triggers and internal database)',
     'Удаляет данные GUI-триггеров и внутреннюю БД из копии релиза. Регионы, камеры, SLK и игровые данные карты сохраняются.': 'Removes GUI trigger data and the internal database from the release copy. Regions, cameras, SLK, and gameplay data are preserved.',
