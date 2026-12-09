@@ -2,7 +2,7 @@ name: Build Windows release
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, "codex/**"]
     tags: ["v*.*.*"]
   pull_request:
     branches: [master, main]
