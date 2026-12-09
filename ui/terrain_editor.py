@@ -1,9 +1,11 @@
 """Landscape editor for Warcraft III Classic maps."""
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from time import monotonic
 import hashlib
 import json
 import math
@@ -12,12 +14,13 @@ import zlib
 
 import numpy as np
 
-from PySide6.QtCore import QByteArray, QPointF, QRect, QRectF, QSize, Qt, Signal, QSettings, QTimer
-from PySide6.QtGui import QAction, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
+from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QItemSelectionModel,
+                            QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTimer, Slot)
+from PySide6.QtGui import QAction, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
+from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
     QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QInputDialog,
-    QGridLayout, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QProgressBar,
-    QScrollArea, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget, QListWidget, QListWidgetItem,
+    QGridLayout, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QProgressBar, QPlainTextEdit,
+    QScrollArea, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget, QListView, QListWidget, QListWidgetItem,
     QToolBar, QSizePolicy)
 from PySide6.QtWidgets import QRubberBand
 from PySide6.QtWidgets import QDockWidget, QMainWindow
@@ -27,7 +30,8 @@ from PySide6.QtSvg import QSvgRenderer
 from core.mpq import MPQ
 from core.terrain import (FILES, PATH_BUILD, PATH_FLY, PATH_WALK, RUNTIME_CALL, RUNTIME_ID, RUNTIME_ORIGIN,
                           RUNTIME_MARK, TILE_SIZE,
-                          Pathing, Placement, Placements, Terrain, read_tile_catalog, update_placement_scripts)
+                          Pathing, Placement, Placements, Terrain, read_tile_catalog,
+                          update_placement_scripts, update_start_locations)
 from core.trigger_project import decode, read_wct
 from importers.assemble_slk import parse_slk
 from ui.model_preview import _Assets
@@ -36,6 +40,9 @@ from utils.blp import decode_blp
 
 
 TILE_RULES = "evialTerrainRules.json"
+PLAYER_COLORS = ("#ff1616", "#3264ff", "#20dbce", "#a642d1", "#ffed19",
+                 "#ff8b21", "#36dc30", "#ed79b5", "#a5a5a5", "#9bcbff",
+                 "#208941", "#95542e")
 
 
 _ICON_PATHS = {
@@ -106,6 +113,8 @@ class TerrainCanvas(QGraphicsView):
         self.previous = None
         self.previous_move_cell = None
         self.selection_start = None
+        self.object_gesture = None
+        self.last_gesture_update = 0.
         self.selection_modifiers = Qt.KeyboardModifier.NoModifier
         self.rubber_band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
 
@@ -114,8 +123,8 @@ class TerrainCanvas(QGraphicsView):
         if 0.12 < self.transform().m11() * factor < 120:
             self.scale(factor, factor)
         event.accept()
-        if self.editor._minimap_window is not None:
-            self.editor._minimap_window.update()
+        if self.editor.minimap is not None:
+            self.editor.minimap.update()
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.editor.mode.currentData() == "select":
@@ -127,7 +136,8 @@ class TerrainCanvas(QGraphicsView):
             position = self.mapToScene(event.position().toPoint())
             if self.sceneRect().contains(position):
                 self.editor.viewport3d.navigate(position.x(), self.editor.terrain.height-1-position.y())
-                self.editor.views.setCurrentIndex(0)
+                if self.editor.views.isTabEnabled(0):
+                    self.editor.views.setCurrentIndex(0)
                 return
         super().mouseDoubleClickEvent(event)
 
@@ -136,8 +146,15 @@ class TerrainCanvas(QGraphicsView):
             self.stroke = True
             self.selection_start = self.mapToScene(event.position().toPoint())
             self.selection_modifiers = event.modifiers()
-            self.rubber_band.setGeometry(QRectF(event.position(), event.position()).toRect())
-            self.rubber_band.show()
+            hit = self.editor.object_at(self.selection_start)
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.object_gesture = self.editor.begin_object_gesture(hit, rotate=True)
+            elif not event.modifiers() & Qt.KeyboardModifier.ShiftModifier and any(
+                    item is hit for item in self.editor.selection):
+                self.object_gesture = self.editor.begin_object_gesture(hit)
+            if self.object_gesture is None:
+                self.rubber_band.setGeometry(QRectF(event.position(), event.position()).toRect())
+                self.rubber_band.show()
             return
         if event.button() == Qt.MouseButton.LeftButton and self.editor.mode.currentData() != "pan":
             self.stroke = True
@@ -145,8 +162,8 @@ class TerrainCanvas(QGraphicsView):
             self.previous_move_cell = None
             mode = self.editor.mode.currentData()
             locked = (self.editor.lock_terrain_action.isChecked() and
-                      mode not in ("select", "place", "move", "pan"))
-            if mode != "select" and not locked:
+                      mode not in ("select", "place", "move", "pan", "mark"))
+            if mode not in ("select", "mark") and not locked:
                 self.editor.checkpoint()
             self.use_brush(event)
             return
@@ -157,14 +174,23 @@ class TerrainCanvas(QGraphicsView):
         self.editor.show_location(point)
         if self.stroke and self.selection_start is not None:
             start = self.mapFromScene(self.selection_start)
+            if self.object_gesture is not None:
+                dx = event.position().x() - start.x()
+                now = monotonic()
+                dragged = (event.position().toPoint() - start).manhattanLength() > 4
+                if now-self.last_gesture_update >= .028 and (dragged or self.object_gesture["changed"]):
+                    self.last_gesture_update = now
+                    self.editor.update_object_gesture(self.object_gesture,
+                                                      point - self.selection_start, dx*.75)
+                return
             self.rubber_band.setGeometry(QRect(start, event.position().toPoint()).normalized())
             return
-        if self.stroke and self.editor.mode.currentData() not in ("select", "place"):
+        if self.stroke and self.editor.mode.currentData() not in ("select", "place", "mark"):
             self.use_brush(event)
             return
         super().mouseMoveEvent(event)
-        if self.editor._minimap_window is not None:
-            self.editor._minimap_window.update()
+        if self.editor.minimap is not None:
+            self.editor.minimap.update()
 
     def mouseReleaseEvent(self, event):
         if self.stroke and event.button() == Qt.MouseButton.LeftButton:
@@ -172,17 +198,26 @@ class TerrainCanvas(QGraphicsView):
                 end = self.mapToScene(event.position().toPoint())
                 rect = QRectF(self.selection_start, end).normalized()
                 modifiers = self.selection_modifiers
-                if rect.width() < .04 and rect.height() < .04:
-                    self.editor.select_at(end, additive=bool(modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)))
+                if self.object_gesture is not None:
+                    dx = self.mapFromScene(end).x() - self.mapFromScene(self.selection_start).x()
+                    if self.object_gesture["changed"]:
+                        self.editor.update_object_gesture(self.object_gesture,
+                                                          end-self.selection_start, dx*.75)
+                    elif self.object_gesture["rotate"]:
+                        self.editor.face_object_gesture(self.object_gesture, end)
+                    self.editor.finish_object_gesture(self.object_gesture)
+                    self.object_gesture = None
+                elif (self.mapFromScene(end)-self.mapFromScene(self.selection_start)).manhattanLength() <= 5:
+                    self.editor.select_at(end, additive=bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
                 else:
-                    self.editor.select_rect(rect, additive=bool(modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)))
+                    self.editor.select_rect(rect, additive=bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
                 self.selection_start = None
                 self.rubber_band.hide()
             self.stroke = False
             return
         super().mouseReleaseEvent(event)
-        if self.editor._minimap_window is not None:
-            self.editor._minimap_window.update()
+        if self.editor.minimap is not None:
+            self.editor.minimap.update()
 
     def use_brush(self, event):
         point = self.mapToScene(event.position().toPoint())
@@ -290,13 +325,79 @@ class QuickObjectEditDialog(QDialog):
                 for key, control in self.fields.items()}
 
 
+class _OverviewSignals(QObject):
+    finished = Signal(QImage, str)
+
+
+class _OverviewJob(QRunnable):
+    def __init__(self, width, height, points, palette, water_offset, lighting,
+                 water, terrain_visible, path_data):
+        super().__init__()
+        self.args = (width, height, points, palette, water_offset, lighting,
+                     water, terrain_visible, path_data)
+        self.signals = _OverviewSignals()
+
+    def run(self):
+        try:
+            image = self.make_image(*self.args)
+        except Exception as error:
+            self.signals.finished.emit(QImage(), str(error))
+        else:
+            self.signals.finished.emit(image, "")
+
+    @staticmethod
+    def make_image(width, height, points_data, palette, water_offset, lighting,
+                   water, terrain_visible, path_data):
+        points = np.frombuffer(points_data,dtype=np.uint8).reshape(height,width,7)
+        ids = points[:-1,:-1,4] & 15
+        picture = palette[ids].astype(np.float32)
+        levels = (points[:,:,0].astype(np.int32) + points[:,:,1].astype(np.int32)*256
+                  + (points[:,:,6] & 15).astype(np.int32)*512)
+        relief = (levels[1:,:-1]-levels[:-1,:-1] + levels[:-1,:-1]-levels[:-1,1:]) / 900.
+        if lighting:
+            picture *= np.clip(1. + relief[:,:,None],.60,1.4)
+        water_raw = (points[..., 2].astype(np.int32) + 256 * points[..., 3].astype(np.int32)) & 0x3fff
+        water_height = (water_raw - 8192) / (4 * TILE_SIZE) + water_offset
+        wet = ((points[:-1,:-1,4] & 64) != 0) & (water_height[:-1,:-1] > tile_heights(points)[:-1,:-1])
+        if not water:
+            wet.fill(False)
+        if not terrain_visible:
+            picture[:] = (25, 33, 45)
+            wet.fill(False)
+        depth = np.maximum(0., water_height[:-1,:-1] - tile_heights(points)[:-1,:-1])
+        deep = np.clip(depth / .48, 0., 1.)
+        water_color = np.empty((*deep.shape, 3), dtype=np.float32)
+        water_color[..., 0] = 51. - 20.*deep
+        water_color[..., 1] = 99. - 42.*deep
+        water_color[..., 2] = 132. + 58.*deep
+        picture[wet] = picture[wet]*.12 + water_color[wet]*.88
+        if path_data is not None:
+            path = np.frombuffer(path_data,dtype=np.uint8).reshape(height-1,4,width-1,4)
+            bits = np.bitwise_or.reduce(np.bitwise_or.reduce(path,axis=3),axis=1)
+            for flag,color in ((PATH_WALK,[238,60,92]),(PATH_FLY,[65,175,240]),(PATH_BUILD,[248,183,60])):
+                mask = bits & flag != 0
+                picture[mask] = picture[mask]*.66 + np.array(color)*.34
+        pixel = np.ascontiguousarray(np.clip(picture[::-1],0,255).astype(np.uint8))
+        return QImage(pixel.data,width-1,height-1,pixel.strides[0], QImage.Format.Format_RGB888).copy()
+
+
 class MiniMap(QWidget):
-    """Clickable overview with a viewport frame, hosted in its own tool window."""
+    """Clickable overview of the map and the active camera footprint."""
     def __init__(self, editor):
         super().__init__()
         self.editor = editor
-        self.setMinimumSize(220, 160)
+        self.setMinimumSize(180, 170)
+        self.setMaximumHeight(260)
         self.setMouseTracking(True)
+        self._placement_points = None
+        self._placement_overlay_key = None
+        self._placement_overlay = None
+        self._start_locations = []
+
+    def invalidate_placements(self):
+        self._placement_points = None
+        self._placement_overlay_key = None
+        self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -311,46 +412,89 @@ class MiniMap(QWidget):
             target.setSize(source_size * scale)
             target.moveCenter(QPointF(bounds.center()))
             painter.drawPixmap(target, pixmap, source)
-            if (self.editor.views.currentIndex() == 0 and
-                    self.editor.viewport3d.focus is not None):
-                if self.editor.viewport3d.view_bounds is not None:
-                    left, map_top, right, map_bottom = self.editor.viewport3d.view_bounds
-                    scene_top = self.editor.terrain.height-1-map_bottom
-                    view = QRectF(left, scene_top,
-                                  max(1, right-left), max(1, map_bottom-map_top))
-                elif self.editor.viewport3d.area is not None:
-                    left, map_top, right, map_bottom = self.editor.viewport3d.area
-                    scene_top = self.editor.terrain.height-1-map_bottom
-                    view = QRectF(left, scene_top,
-                                  max(1, right-left), max(1, map_bottom-map_top))
-                else:
-                    fx, fy = self.editor.viewport3d.focus
-                    radius = 34
-                    view = QRectF(fx-radius, self.editor.terrain.height-1-fy-radius,
-                                  radius*2, radius*2)
-            else:
-                view = self.editor.canvas.mapToScene(self.editor.canvas.viewport().rect()).boundingRect()
             sx, sy = target.width()/source.width(), target.height()/source.height()
-            frame = QRectF(target.left()+view.left()*sx, target.top()+view.top()*sy,
-                           view.width()*sx, view.height()*sy).intersected(target)
+            editor = self.editor
+            if self._placement_points is None:
+                self._placement_points = {}
+                self._start_locations = [entry for entry in editor.units.entries if entry.rawcode == "sloc"]
+                for layer, placements in (("doodads", editor.decoration), ("units", editor.units)):
+                    self._placement_points[layer] = QPolygonF([
+                        QPointF(x, y)
+                        for x, y in (editor.scene_point(*entry.xy) for entry in placements.entries)
+                        if 0 <= x <= source.width() and 0 <= y <= source.height()])
+            if target.width() > 0 and target.height() > 0:
+                size = target.size().toSize()
+                layers = ("doodads", "units")
+                visible = tuple(editor.visibility[layer].isChecked() for layer in layers)
+                ratio = self.devicePixelRatioF()
+                key = size.width(), size.height(), ratio, visible
+                if self._placement_overlay_key != key:
+                    overlay = QPixmap(max(1, round(size.width()*ratio)),
+                                      max(1, round(size.height()*ratio)))
+                    overlay.setDevicePixelRatio(ratio)
+                    overlay.fill(Qt.GlobalColor.transparent)
+                    overlay_painter = QPainter(overlay)
+                    overlay_painter.scale(sx, sy)
+                    for layer, color, show in zip(layers, ("#b1bf9f", "#e1a366"), visible):
+                        if show:
+                            pen = QPen(QColor(color))
+                            pen.setCosmetic(True)
+                            overlay_painter.setPen(pen)
+                            overlay_painter.drawPoints(self._placement_points[layer])
+                    overlay_painter.end()
+                    self._placement_overlay_key = key
+                    self._placement_overlay = overlay
+                painter.drawPixmap(target.topLeft(), self._placement_overlay)
+            painter.setClipRect(target)
+            if editor.visibility["units"].isChecked():
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                for entry in self._start_locations:
+                    color = PLAYER_COLORS[entry.owner] if 0 <= entry.owner < len(PLAYER_COLORS) else "#e1a366"
+                    painter.setPen(QPen(QColor(color), 1.5))
+                    x, y = editor.scene_point(*entry.xy)
+                    painter.drawEllipse(QPointF(target.left()+x*sx, target.top()+y*sy), 3, 3)
+            painter.setPen(Qt.PenStyle.NoPen)
+            for mark in editor.marks.values():
+                x, y = editor.scene_point(mark["x"], mark["y"])
+                painter.setBrush(QColor(mark["color"]))
+                painter.drawEllipse(QPointF(target.left()+x*sx, target.top()+y*sy), 3, 3)
             painter.setPen(QPen(QColor("#ffe08a"), 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(frame)
-        painter.setPen(QColor("#aab7c5"))
-        painter.drawText(bounds.adjusted(4, 4, -4, -4), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignRight,
-                         "Миникарта")
+            if editor.views.currentIndex() == 0:
+                viewport = editor.viewport3d
+                if viewport.view_bounds:
+                    painter.drawPolygon(QPolygonF([
+                        QPointF(target.left()+x*sx,
+                                target.top()+(editor.terrain.height-1-y)*sy)
+                        for x, y in viewport.view_bounds]))
+                    return
+                if viewport.area is None:
+                    return
+                left, bottom, right, top = viewport.area
+                view = QRectF(left, editor.terrain.height-1-top, right-left, top-bottom)
+            else:
+                view = editor.canvas.mapToScene(editor.canvas.viewport().rect()).boundingRect()
+            painter.drawRect(QRectF(target.left()+view.left()*sx, target.top()+view.top()*sy,
+                                    view.width()*sx, view.height()*sy))
 
     def mousePressEvent(self, event):
-        self._navigate(event.position())
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._navigate(event.position())
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.MouseButton.LeftButton:
             self._navigate(event.position())
 
     def wheelEvent(self, event):
-        factor = 1.2 if event.angleDelta().y() > 0 else 1/1.2
-        if .12 < self.editor.canvas.transform().m11()*factor < 120:
-            self.editor.canvas.scale(factor, factor)
+        if event.angleDelta().y():
+            self.zoom(1/1.2 if event.angleDelta().y() > 0 else 1.2)
+        event.accept()
+
+    def zoom(self, factor):
+        if self.editor.views.currentIndex() == 0:
+            self.editor.viewport3d.bridge.zoom.emit(factor)
+        elif .12 < self.editor.canvas.transform().m11()/factor < 120:
+            self.editor.canvas.scale(1/factor, 1/factor)
         self.update()
 
     def _navigate(self, position):
@@ -365,30 +509,59 @@ class MiniMap(QWidget):
         x = max(0., min(source.width(), (position.x()-left)/scale))
         y = max(0., min(source.height(), (position.y()-top)/scale))
         if self.editor.views.currentIndex() == 0:
-            self.editor.viewport3d.navigate(x, self.editor.terrain.height-1-y)
+            self.editor.viewport3d.navigate(x, self.editor.terrain.height-1-y, reset_zoom=False)
         else:
             self.editor.canvas.centerOn(x, y)
         self.update()
 
 
-class MiniMapWindow(QDialog):
-    def __init__(self, editor):
-        super().__init__(editor, Qt.WindowType.Tool)
-        self.setWindowTitle("Миникарта")
-        self.setMinimumSize(240, 190)
-        layout = QVBoxLayout(self)
-        layout.addWidget(MiniMap(editor))
+class PlacedObjectListModel(QAbstractListModel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.rows = []
+        self.loading = False
+        self.row_by_entry = {}
+
+    def replace_rows(self, rows, *, loading=False):
+        self.beginResetModel()
+        self.rows = rows
+        self.loading = loading
+        self.row_by_entry = {id(entry): index for index, (_, _, entry) in enumerate(rows)}
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else (1 if self.loading else len(self.rows))
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        if self.loading:
+            return "Загрузка списка объектов…" if role == Qt.ItemDataRole.DisplayRole else None
+        kind, name, entry = self.rows[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return f"{name} ({entry.rawcode}) · {kind} · #{entry.id}"
+        if role == Qt.ItemDataRole.UserRole:
+            return entry
+        return None
 
 
 class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
-    CAMERA_HINT = "ЛКМ — кисть · ПКМ или стрелки — сдвиг · Ctrl+ПКМ — поворот · колесо — масштаб · Ctrl+колесо — дальность · СКМ — сброс угла"
+    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — дальность · Ctrl+PgUp/PgDown — высота декораций"
 
-    def __init__(self, session, db, game_archives, parent=None):
+    def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
         super().__init__(parent)
+        self.icon_cache = icon_cache
         self.session, self.db = session, db
         self.root = session.extracted_dir
+        try:
+            margins = json.loads(db.get_map_info().get("unplayable") or "null")
+        except (TypeError, ValueError, AttributeError):
+            margins = None
+        self.playable_margins = margins if (isinstance(margins, list) and len(margins) == 4
+                                             and all(isinstance(n, int) and n >= 0 for n in margins)) else [0]*4
         prepared = getattr(session, "_terrain_preloaded", None)
+        self.water_art = prepared.get("water_art") if isinstance(prepared, dict) else None
         if isinstance(prepared, dict) and "terrain" in prepared:
             (self.original, self.terrain, self.pathing,
              self.decoration, self.units) = prepared["terrain"]
@@ -454,31 +627,37 @@ class TerrainEditorDialog(QDialog):
         self.selected = None
         self.selection = []
         self._selection_baseline = None
-        self._minimap_window = None
         self._object_clipboard = []
         self.last_location = ((self.terrain.width-1)/2, (self.terrain.height-1)/2)
         self._stroke_height = None
         self.modified = False
-        self.ground_2d_dirty = True
+        self._overview_dirty = False
+        self._overview_running = False
+        self._overview_ready = False
+        self._scene_ready = False
+        self._overview_timer = QTimer(self)
+        self._overview_timer.setInterval(25)
+        self._overview_timer.setSingleShot(True)
+        self._overview_timer.timeout.connect(self._start_overview)
         self.placements_2d_dirty = True
         self.setWindowTitle("Ландшафт карты")
         self.resize(1210, 800)
         self._ui_settings = QSettings("wc3tools", "map_editor")
+        self._load_marks()
         self.make_ui()
         self.refresh_palette()
         self.refresh_scene()
         self._make_loading_overlay()
         self.viewport3d.initialProgress.connect(self._update_loading_progress)
-        self.viewport3d.initialReady.connect(self._finish_initial_loading)
+        self.viewport3d.initialReady.connect(self._scene_finished)
 
     def showEvent(self, event):
         super().showEvent(event)
         self._loading_overlay.setGeometry(self.rect())
         if self._loading_overlay.isVisible():
             self._loading_overlay.raise_()
+            self._loading_overlay.setFocus()
         self.viewport3d.activate(self.views.currentIndex() == 0)
-        if self.views.currentIndex() == 1 and self.ground_2d_dirty:
-            QTimer.singleShot(0, self.refresh_ground)
         if self.views.currentIndex() == 1:
             QTimer.singleShot(0, self.fit)
 
@@ -488,6 +667,7 @@ class TerrainEditorDialog(QDialog):
 
     def _make_loading_overlay(self):
         self._loading_overlay = QWidget(self)
+        self._loading_overlay.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._loading_overlay.setStyleSheet("background:#101216;")
         layout = QVBoxLayout(self._loading_overlay)
         layout.setContentsMargins(36, 36, 36, 36)
@@ -502,6 +682,7 @@ class TerrainEditorDialog(QDialog):
         self._loading_overlay.setGeometry(self.rect())
         self._loading_overlay.show()
         self._loading_overlay.raise_()
+        self._loading_overlay.setFocus()
 
     def _update_loading_progress(self, loaded, total):
         if total:
@@ -512,9 +693,18 @@ class TerrainEditorDialog(QDialog):
             self._loading_label.setText("Отрисовка ландшафта…")
             self._loading_bar.setRange(0, 0)
 
+    def _scene_finished(self):
+        self._scene_ready = True
+        self._finish_initial_loading()
+
     def _finish_initial_loading(self):
+        if not self._scene_ready or not self._overview_ready or self._loading_overlay.isHidden():
+            return
         self._loading_bar.setValue(self._loading_bar.maximum())
         self._loading_overlay.hide()
+        self.views.setFocus()
+        if self.views.currentIndex() == 0:
+            QTimer.singleShot(0, self.viewport3d, self.viewport3d.repaint_scene)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -581,6 +771,7 @@ class TerrainEditorDialog(QDialog):
                 icon_name, actions.palette().color(QPalette.ColorRole.ButtonText)), label, self)
             action.triggered.connect(lambda _checked=False, fn=callback: fn())
             actions.addAction(action)
+            return action
 
         self.mode = QComboBox()
         for label, key in (("Навигация", "pan"), ("Покрытие", "tile"),
@@ -589,16 +780,20 @@ class TerrainEditorDialog(QDialog):
                            ("Вода", "water"), ("Убрать воду", "dry"),
                            ("Блокировать проход", "block"), ("Снять блокировку", "unblock"),
                            ("Разместить объект", "place"), ("Выбрать объект", "select"),
-                           ("Переместить выбранный", "move")):
+                           ("Переместить выбранный", "move"), ("Поставить метку", "mark")):
             self.mode.addItem(label, key)
         self.mode.currentIndexChanged.connect(
             lambda: self.canvas.setDragMode(QGraphicsView.DragMode.ScrollHandDrag
                 if self.mode.currentData() == "pan" else QGraphicsView.DragMode.NoDrag))
         self.mode.hide()
         for tool, label in (("pan", "Навигация"), ("select", "Выбор")):
-            add_action(label, tool, lambda key=tool: self.set_tool(key))
-        add_action("2D-обзор", "overview", lambda: (self.views.setCurrentIndex(1), self.fit()))
-        add_action("3D-сцена", "scene", lambda: self.views.setCurrentIndex(0))
+            action = add_action(label, tool, lambda key=tool: self.set_tool(key))
+            action.setCheckable(True)
+            action.setChecked(self.mode.currentData() == tool)
+            self.mode.currentIndexChanged.connect(
+                lambda _, item=action, key=tool: item.setChecked(self.mode.currentData() == key))
+            action.triggered.connect(
+                lambda _, item=action, key=tool: item.setChecked(self.mode.currentData() == key))
         actions.addSeparator()
         add_action("Вся карта", "fit", self.fit)
         add_action("Отменить", "undo", self.undo)
@@ -613,10 +808,8 @@ class TerrainEditorDialog(QDialog):
         actions.addWidget(menu_button)
         actions.addSeparator()
         add_action("Миникарта", "map", self.open_minimap)
-        add_action("Метки карты", "pin", self.open_bookmarks)
-        add_action("Копировать объекты", "copy", self.copy_selection)
-        add_action("Дублировать", "duplicate", self.duplicate_selection)
-        add_action("Вставить объекты", "paste", self.paste_selection)
+        add_action("Поставить метку", "pin", lambda: self.set_tool("mark"))
+        add_action("Метки карты", "map", self.open_bookmarks)
         self.help_button = QToolButton()
         self.help_button.setText("Клавиши")
         _set_svg_icon(self.help_button, "keyboard")
@@ -640,35 +833,45 @@ class TerrainEditorDialog(QDialog):
         self.views.addTab(self.canvas, "Обзор карты")
         self.views.currentChanged.connect(self.change_view)
         self.viewport3d.failed.connect(self.status_3d_error)
-        self.panel_host.setCentralWidget(self.views)
-        sidebar = QWidget()
-        sidebar.setMaximumWidth(395)
-        sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(0, 0, 0, 0)
-        panel = QTabWidget()
-        panel.setObjectName("terrainTools")
-        sidebar_layout.addWidget(panel, 1)
-        common = QGroupBox("Параметры кисти")
+        workspace = QWidget()
+        workspace_layout = QHBoxLayout(workspace)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        self.minimap_panel = QGroupBox("Миникарта")
+        minimap_layout = QVBoxLayout(self.minimap_panel)
+        self.minimap = MiniMap(self)
+        minimap_layout.addWidget(self.minimap)
+        camera_buttons = QHBoxLayout()
+        for label, text, factor in (("−", "Отдалить", 1.2), ("+", "Приблизить", 1/1.2)):
+            button = QPushButton(label)
+            button.setToolTip(text)
+            button.setAccessibleName(text)
+            button.clicked.connect(lambda _checked=False, step=factor: self.minimap.zoom(step))
+            camera_buttons.addWidget(button)
+        minimap_layout.addLayout(camera_buttons)
+        minimap_layout.addStretch()
+        self.minimap_panel.setMaximumWidth(240)
+        workspace_layout.addWidget(self.minimap_panel)
+        workspace_layout.addWidget(self.views, 1)
+        self.panel_host.setCentralWidget(workspace)
+        common = QWidget()
         brush_form = QFormLayout(common)
-        sidebar_layout.addWidget(common)
         terrain_tools, object_tools, path_tools = QWidget(), QWidget(), QWidget()
+        pages = []
         for page, title in ((terrain_tools, "Рельеф"), (object_tools, "Объекты"),
                             (path_tools, "Проходимость")):
             scroll = QScrollArea()
             scroll.setFrameShape(QScrollArea.Shape.NoFrame)
             scroll.setWidgetResizable(True)
             scroll.setWidget(page)
-            panel.addTab(scroll, title)
+            pages.append((scroll, title))
         form = QFormLayout(terrain_tools)
         object_form = QFormLayout(object_tools)
         path_form = QFormLayout(path_tools)
-        self.kind_filters = {}
-        filter_widget = QWidget(); filter_row = QHBoxLayout(filter_widget); filter_row.setContentsMargins(0,0,0,0)
-        for label, key in (("Юниты", "unit"), ("Предметы", "item"),
-                           ("Декорации", "doodad"), ("Разрушаемые", "destructable")):
-            check = QCheckBox(label); check.setChecked(True)
-            self.kind_filters[key] = check; filter_row.addWidget(check)
-        object_form.addRow("Выбирать:", filter_widget)
+        for tools_form in (form, object_form, path_form, brush_form):
+            tools_form.setContentsMargins(6, 6, 6, 6)
+            tools_form.setSpacing(4)
+            tools_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            tools_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.palette = QComboBox(terrain_tools)
         self.palette.hide()
         palette_box = QGroupBox("Покрытия")
@@ -731,10 +934,10 @@ class TerrainEditorDialog(QDialog):
         self.build = QCheckBox("Строительство")
         self.walk.setChecked(True)
         layers = QWidget()
-        row = QHBoxLayout(layers)
+        row = QGridLayout(layers)
         row.setContentsMargins(0, 0, 0, 0)
-        for box in (self.walk,self.fly,self.build):
-            row.addWidget(box)
+        for index, box in enumerate((self.walk, self.fly, self.build)):
+            row.addWidget(box, index // 2, index % 2)
         path_form.addRow("Флаги прохода", layers)
         self.make_tool_group(path_form, "Кисть проходимости", (
             ("＋", "Заблокировать клетки", "block"), ("−", "Разблокировать клетки", "unblock")))
@@ -758,7 +961,10 @@ class TerrainEditorDialog(QDialog):
                             ("Разрушаемый объект","destructable")):
             self.kind.addItem(name,value)
         self.kind.currentIndexChanged.connect(self._update_owner_editability)
-        object_form.addRow("Тип", self.kind)
+        self.kind.currentIndexChanged.connect(self._change_object_kind)
+        actions.addSeparator()
+        actions.addWidget(QLabel("Тип объектов "))
+        actions.addWidget(self.kind)
         self.rawcode = QLineEdit()
         self.rawcode.setMaxLength(4)
         object_form.addRow("ID объекта", self.rawcode)
@@ -799,8 +1005,11 @@ class TerrainEditorDialog(QDialog):
         self.placed_filter.setPlaceholderText("Найти размещённый объект по имени или ID…")
         self.placed_filter.setClearButtonEnabled(True)
         object_form.addRow(self.placed_filter)
-        self.placed_list = QListWidget()
-        self.placed_list.setMinimumHeight(150)
+        self.placed_list = QListView()
+        self.placed_list_model = PlacedObjectListModel(self)
+        self.placed_list.setModel(self.placed_list_model)
+        self.placed_list.setUniformItemSizes(True)
+        self.placed_list.setMinimumHeight(92)
         self.placed_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         object_form.addRow("Объекты на карте", self.placed_list)
         self._placed_list_timer = QTimer(self)
@@ -809,16 +1018,14 @@ class TerrainEditorDialog(QDialog):
         self._placed_list_timer.timeout.connect(self._refresh_placed_list)
         self._placed_refresh_generation = 0
         self.placed_filter.textChanged.connect(self._schedule_placed_list_refresh)
-        self.placed_list.itemSelectionChanged.connect(self._placed_list_selection_changed)
-        self.placed_list.itemDoubleClicked.connect(self._edit_placed_item)
+        self.placed_list.selectionModel().selectionChanged.connect(self._placed_list_selection_changed)
+        self.placed_list.doubleClicked.connect(self._edit_placed_item)
         for key in ("Return", "Enter"):
             action = QAction(self.placed_list)
             action.setShortcut(QKeySequence(key))
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             action.triggered.connect(self.edit_selection)
             self.placed_list.addAction(action)
-        for check in self.kind_filters.values():
-            check.toggled.connect(self._schedule_placed_list_refresh)
         self.snap_grid = QCheckBox("Привязка перемещения к сетке")
         self.snap_grid.setChecked(self._ui_settings.value("terrain_snap_enabled", True, type=bool))
         self.snap_grid.toggled.connect(
@@ -864,18 +1071,14 @@ class TerrainEditorDialog(QDialog):
         self.selection_label = QLabel()
         self.selection_label.setWordWrap(True)
         object_form.addRow(self.selection_label)
-        dock_features = (QDockWidget.DockWidgetFeature.DockWidgetMovable |
-                         QDockWidget.DockWidgetFeature.DockWidgetFloatable |
-                         QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        dock_features = QDockWidget.DockWidgetFeature.DockWidgetClosable
         self.tool_docks = {}
-        pages = [(panel.widget(i), title) for i, title in enumerate(("Рельеф", "Объекты", "Проходимость"))]
-        for index in range(panel.count()):
-            panel.removeTab(0)
         for content, title in pages:
             dock = QDockWidget(title, self.panel_host)
             dock.setObjectName("terrainToolDock_" + str(len(self.tool_docks)))
             dock.setFeatures(dock_features)
-            dock.setMinimumWidth(310 if title == "Объекты" else 250)
+            dock.setMinimumWidth(275)
+            dock.setMaximumWidth(365)
             dock.setWidget(content)
             self.panel_host.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
             self.tool_docks[title] = dock
@@ -883,18 +1086,24 @@ class TerrainEditorDialog(QDialog):
         brush_dock = QDockWidget("Параметры кисти", self.panel_host)
         brush_dock.setObjectName("terrainBrushDock")
         brush_dock.setFeatures(dock_features)
-        brush_dock.setMinimumWidth(250)
+        brush_dock.setMinimumWidth(275)
+        brush_dock.setMaximumWidth(365)
+        brush_dock.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         brush_dock.setWidget(common)
         self.panel_host.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, brush_dock)
         self.tool_docks["Параметры кисти"] = brush_dock
-        saved_layout = self._ui_settings.value("terrain_panel_layout_v3")
-        restored = bool(saved_layout and self.panel_host.restoreState(saved_layout, 3))
+        saved_layout = self._ui_settings.value("terrain_panel_layout_v5")
+        restored = bool(saved_layout and self.panel_host.restoreState(saved_layout, 5))
         if not restored or all(dock.isHidden() for dock in self.tool_docks.values()):
-            for dock in self.tool_docks.values():
-                dock.show()
+            terrain_dock, object_dock, path_dock = (self.tool_docks[name] for name in
+                                                   ("Рельеф", "Объекты", "Проходимость"))
+            self.panel_host.tabifyDockWidget(terrain_dock, object_dock)
+            self.panel_host.tabifyDockWidget(terrain_dock, path_dock)
+            terrain_dock.raise_()
         # restoreState() can leave an embedded QMainWindow explicitly hidden
         # when its saved dock state was captured while the dialog was closing.
         self.panel_host.show()
+        self.panel_host.resizeDocks([brush_dock], [brush_dock.sizeHint().height()], Qt.Orientation.Vertical)
         self.view_menu.addSeparator()
         show_panels = self.view_menu.addAction("Показать все панели")
         show_panels.triggered.connect(self.show_all_panels)
@@ -960,6 +1169,7 @@ class TerrainEditorDialog(QDialog):
             action.triggered.connect(callback)
             self.addAction(action)
             self.help_menu.addAction(action)
+        self._install_classic_shortcuts()
         self.help_menu.addSeparator()
         configure = self.help_menu.addAction("Настроить горячие клавиши…")
         configure.triggered.connect(self.configure_shortcuts)
@@ -984,9 +1194,100 @@ class TerrainEditorDialog(QDialog):
         duplicate_action.triggered.connect(self.duplicate_selection)
         self.addAction(duplicate_action)
 
+    def _install_classic_shortcuts(self):
+        self.classic_shortcuts = {}
+
+        def add(keys, label, callback):
+            action = QAction(label, self.views)
+            action.setShortcut(QKeySequence.fromString(keys, QKeySequence.SequenceFormat.PortableText))
+            action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            action.triggered.connect(callback)
+            self.views.addAction(action)
+            self.help_menu.addAction(action)
+            self.classic_shortcuts[keys] = action
+
+        for number, x, y in ((1, -1, -1), (2, 0, -1), (3, 1, -1), (4, -1, 0),
+                             (6, 1, 0), (7, -1, 1), (8, 0, 1), (9, 1, 1)):
+            add(f"Num+{number}", "Сдвинуть выделение", lambda _=False, dx=x, dy=y:
+                self.nudge_object(dx*self.move_step.value(), dy*self.move_step.value(), 0))
+        for keys, direction in (("Num+/", 1), ("Num+*", -1)):
+            add(keys, "Повернуть выделение на шаг",
+                lambda _=False, sign=direction: self.rotate_object(sign*self.rotation_step.value()))
+        for keys, degrees in (("Ctrl+Num+/", 90), ("Ctrl+Num+*", -90)):
+            add(keys, "Повернуть выделение на 90°",
+                lambda _=False, step=degrees: self.rotate_object(step))
+        for keys, sign, label in (("Ctrl+PgUp", 1, "Поднять декорации"),
+                                  ("Ctrl+PgDown", -1, "Опустить декорации")):
+            add(keys, label, lambda _=False, step=sign: self.nudge_decoration_height(step))
+        for keys, sign, axes in (("Num++", 1, (0, 1, 2)), ("Num+-", -1, (0, 1, 2)),
+                                 ("Home", 1, (0, 1)), ("End", -1, (0, 1)),
+                                 ("PgUp", 1, (2,)), ("PgDown", -1, (2,))):
+            add(keys, "Изменить масштаб декораций",
+                lambda _=False, step=sign, dimensions=axes:
+                self.scale_object(step*self.scale_step.value(), dimensions, decorations_only=True))
+        add("Ctrl+A", "Выделить объекты активного типа",
+            lambda: self._update_selection(self._visible_selectable_entries()))
+        add("Ctrl+C", "Копировать выделение", self.copy_selection)
+        add("Ctrl+V", "Вставить объекты", self.paste_selection)
+        add("Ctrl+X", "Вырезать выделение", self.cut_selection)
+        add("D", "Панель декораций", lambda: self._activate_object_layer("doodad"))
+        add("U", "Панель войск", lambda: self._activate_object_layer("unit"))
+        add("T", "Панель рельефа", lambda: self._activate_terrain_layer())
+        add("Ctrl+P", "Показать панель объектов", lambda: self._activate_object_layer(self.kind.currentData()))
+        add("F1", "Показать выделение в списке объектов", self.focus_placed_selection)
+        add("Ctrl+F1", "Открыть выделенный тип в редакторе объектов", self.focus_object_definition)
+        for keys, axis in (("Ctrl+Num++", 0), ("Ctrl+Num+-", 1)):
+            add(keys, "Отразить выделение",
+                lambda _=False, coordinate=axis: self.reflect_selection(coordinate))
+
+    def _activate_terrain_layer(self):
+        panel = self.tool_docks["Рельеф"]
+        panel.show()
+        panel.raise_()
+        self.set_tool("tile")
+
+    def _activate_object_layer(self, kind):
+        self.kind.setCurrentIndex(self.kind.findData(kind))
+        panel = self.tool_docks["Объекты"]
+        panel.show()
+        panel.raise_()
+        self.set_tool("select")
+
+    def focus_placed_selection(self):
+        self._activate_object_layer(self.kind.currentData())
+        self._schedule_placed_list_refresh()
+        self.placed_list.setFocus()
+
+    def focus_object_definition(self):
+        parent = self.parentWidget()
+        if self.selected is not None and parent is not None and hasattr(parent, "_select_object"):
+            parent._select_object(self._placement_kind(self.selected), self.selected.rawcode)
+            parent.raise_()
+            parent.activateWindow()
+
+    def cut_selection(self):
+        if self.selection:
+            self.copy_selection()
+            self.remove_selection()
+
+    def reflect_selection(self, axis):
+        entries = self._editable_group()
+        if not entries:
+            return
+        self.checkpoint()
+        center = sum(entry.xy[axis] for entry in entries)/len(entries)
+        for entry in entries:
+            coords = list(entry.xy)
+            coords[axis] = 2*center-coords[axis]
+            z = entry.z + self.terrain.height_at(*coords) - self.terrain.height_at(*entry.xy)
+            angle = (180-entry.angle if axis == 0 else -entry.angle) % 360
+            entry.set_transform(*coords, z, angle)
+        self._sync_transform_properties()
+        self.refresh_placements(geometry=True)
+
     def _save_panel_layout(self, *_):
         if hasattr(self, "panel_host"):
-            self._ui_settings.setValue("terrain_panel_layout_v3", self.panel_host.saveState(3))
+            self._ui_settings.setValue("terrain_panel_layout_v5", self.panel_host.saveState(5))
             self._ui_settings.sync()
 
     def show_all_panels(self):
@@ -1018,7 +1319,7 @@ class TerrainEditorDialog(QDialog):
                 clone = Placement(clone_raw, unit_file)
                 files.entries.append(clone)
                 entries.append(clone)
-                if unit_file and kind:
+                if unit_file and kind and clone.rawcode != "sloc":
                     self.managed[next_id] = kind
                 next_id += 1
         if not entries:
@@ -1034,7 +1335,7 @@ class TerrainEditorDialog(QDialog):
             x, y = entry.xy
             nx, ny = x+dx, y+dy
             z = entry.z + self.terrain.height_at(nx, ny)-self.terrain.height_at(x, y)
-            entry.move(nx, ny, z, entry.angle, entry.scale, entry.owner)
+            entry.set_transform(nx, ny, z, entry.angle)
         self._update_selection(entries)
         self.status.setText(f"Вставлено объектов: {len(entries)}")
         self.refresh_placements()
@@ -1054,6 +1355,88 @@ class TerrainEditorDialog(QDialog):
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
         return "terrain_bookmarks/" + digest
 
+    def _load_marks(self):
+        try:
+            saved = json.loads(self._ui_settings.value(self._bookmark_setting_key(), "[]", type=str))
+        except (ValueError, TypeError):
+            saved = []
+        self.marks = {}
+        for mark in saved if isinstance(saved, list) else []:
+            if not isinstance(mark, dict) or not all(key in mark for key in ("name", "x", "y")):
+                continue
+            if not all(isinstance(mark[axis], (int, float)) and math.isfinite(mark[axis])
+                       for axis in ("x", "y")):
+                continue
+            color = QColor(str(mark.get("color", "#ffb644")))
+            self.marks[str(len(self.marks))] = dict(
+                mark, name=str(mark["name"]), comment=str(mark.get("comment", "")),
+                color=color.name() if color.isValid() else "#ffb644")
+        self._next_mark = len(self.marks)
+        self.selected_mark = None
+
+    @staticmethod
+    def mark_tooltip(mark):
+        return "\n".join(filter(None, (mark["name"], mark["comment"])))
+
+    def _save_marks(self):
+        self._ui_settings.setValue(self._bookmark_setting_key(),
+                                   json.dumps(list(self.marks.values()), ensure_ascii=False))
+        self._ui_settings.sync()
+        self.refresh_placements()
+
+    def select_mark(self, key):
+        self._update_selection([])
+        self.selected_mark = key
+        self.selection_label.setText(self.mark_tooltip(self.marks[key]))
+        self.refresh_placements()
+
+    def place_mark(self, point):
+        x, y = self.world_point(point)
+        key = str(self._next_mark)
+        if self.edit_mark(key, dict(x=x, y=y, name="", comment="", color="#ffb644")):
+            self._next_mark += 1
+            self.set_tool("select")
+            self.select_mark(key)
+
+    def edit_mark(self, key, new_mark=None):
+        mark = new_mark if new_mark is not None else self.marks[key]
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Метка карты")
+        layout = QFormLayout(dialog)
+        name = QLineEdit(mark["name"])
+        comment = QPlainTextEdit(mark["comment"])
+        color = QColor(mark["color"])
+        button = QPushButton(color.name())
+
+        def choose_color():
+            nonlocal color
+            chosen = QColorDialog.getColor(color, dialog, "Цвет метки")
+            if chosen.isValid():
+                color = chosen
+                button.setText(color.name())
+
+        button.clicked.connect(choose_color)
+        layout.addRow("Название", name)
+        layout.addRow("Комментарий", comment)
+        layout.addRow("Цвет", button)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
+                                   QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if not dialog.exec():
+            return False
+        self.marks[key] = dict(mark, name=name.text().strip() or "Метка",
+                               comment=comment.toPlainText().strip(), color=color.name())
+        self._save_marks()
+        return True
+
+    def remove_mark(self, key):
+        del self.marks[key]
+        if self.selected_mark == key:
+            self.selected_mark = None
+        self._save_marks()
+
     def open_bookmarks(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("Метки карты")
@@ -1061,55 +1444,38 @@ class TerrainEditorDialog(QDialog):
         layout = QVBoxLayout(dialog)
         listing = QListWidget(dialog)
         layout.addWidget(listing, 1)
-        key = self._bookmark_setting_key()
-        try:
-            bookmarks = json.loads(self._ui_settings.value(key, "[]", type=str))
-        except (ValueError, TypeError):
-            bookmarks = []
 
         def refresh():
             listing.clear()
-            for entry in bookmarks:
-                listing.addItem(f"{entry['name']}   ·   X {entry['x']:.0f}  Y {entry['y']:.0f}")
+            for key, mark in self.marks.items():
+                item = QListWidgetItem(mark["name"])
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setToolTip(self.mark_tooltip(mark))
+                listing.addItem(item)
 
-        def save():
-            self._ui_settings.setValue(key, json.dumps(bookmarks, ensure_ascii=False))
-            self._ui_settings.sync()
+        def use_mark(callback):
+            item = listing.currentItem()
+            if item:
+                callback(item.data(Qt.ItemDataRole.UserRole))
+                refresh()
 
-        def add_bookmark():
-            name, ok = QInputDialog.getText(dialog, "Новая метка", "Название точки:")
-            if not ok or not name.strip():
-                return
-            x, y = self.world_point(QPointF(*self.last_location))
-            bookmarks.append({"name": name.strip(), "x": x, "y": y})
-            save(); refresh()
+        def go_to(key):
+            mark = self.marks[key]
+            x, y = self.scene_point(mark["x"], mark["y"])
+            self.canvas.centerOn(x, y)
+            self.viewport3d.navigate(x, self.terrain.height - 1 - y)
+            self.set_tool("select")
+            self.select_mark(key)
+            dialog.accept()
 
-        def go_to_bookmark():
-            row = listing.currentRow()
-            if row < 0 or row >= len(bookmarks):
-                return
-            mark = bookmarks[row]
-            scene_x, scene_y = self.scene_point(mark["x"], mark["y"])
-            self.canvas.centerOn(scene_x, scene_y)
-            self.viewport3d.navigate(scene_x, self.terrain.height-1-scene_y)
-            if self._minimap_window is not None:
-                self._minimap_window.update()
-
-        def remove_bookmark():
-            row = listing.currentRow()
-            if 0 <= row < len(bookmarks):
-                del bookmarks[row]
-                save(); refresh()
-
-        buttons = QHBoxLayout()
-        for label, callback in (("Добавить текущую", add_bookmark),
-                                ("Перейти", go_to_bookmark),
-                                ("Удалить", remove_bookmark)):
-            button = QPushButton(label, dialog)
-            button.clicked.connect(callback)
-            buttons.addWidget(button)
-        layout.addLayout(buttons)
-        listing.itemDoubleClicked.connect(lambda *_: go_to_bookmark())
+        row = QHBoxLayout()
+        for label, callback in (("Перейти", go_to), ("Изменить", self.edit_mark),
+                                ("Удалить", self.remove_mark)):
+            button = QPushButton(label)
+            button.clicked.connect(lambda _checked=False, action=callback: use_mark(action))
+            row.addWidget(button)
+        layout.addLayout(row)
+        listing.itemDoubleClicked.connect(lambda *_: use_mark(go_to))
         refresh()
         dialog.exec()
 
@@ -1143,6 +1509,10 @@ class TerrainEditorDialog(QDialog):
             settings.setValue(action.data(), sequence.toString(QKeySequence.SequenceFormat.PortableText))
         settings.sync()
 
+    def nudge_decoration_height(self, direction):
+        if self.kind.currentData() in ("doodad", "destructable"):
+            self.nudge_object(0, 0, direction*self.move_step.value())
+
     def nudge_object(self, dx, dy, dz):
         entries = self._editable_group()
         if not entries:
@@ -1151,45 +1521,101 @@ class TerrainEditorDialog(QDialog):
         for entry in entries:
             x, y = entry.xy
             x += dx; y += dy
-            entry.move(x, y, entry.z + dz, entry.angle, entry.scale, entry.owner)
+            entry.set_transform(x, y, entry.z + dz, entry.angle)
         x, y = self.selected.xy
         self.object_x.setValue(x); self.object_y.setValue(y); self.object_z.setValue(self.selected.z)
         self._capture_property_baseline()
-        self.refresh_placements()
+        if dx or dy:
+            self.refresh_placements(geometry=True)
+        else:
+            self.viewport3d.invalidate(objects=True, geometry=True, moving=tuple(entries))
 
     def rotate_object(self, degrees):
-        entries = self._editable_group()
-        if not entries:
-            return
-        self.checkpoint()
-        positions = [entry.xy for entry in entries]
-        center_x = sum(point[0] for point in positions) / len(positions)
-        center_y = sum(point[1] for point in positions) / len(positions)
-        radians = math.radians(degrees)
-        cosine, sine = math.cos(radians), math.sin(radians)
-        for entry, (x, y) in zip(entries, positions):
-            angle = (entry.angle + degrees) % 360
-            ox, oy = x-center_x, y-center_y
-            nx = center_x + ox*cosine - oy*sine
-            ny = center_y + ox*sine + oy*cosine
-            z = entry.z + self.terrain.height_at(nx, ny) - self.terrain.height_at(x, y)
-            entry.move(nx, ny, z, angle, entry.scale, entry.owner)
-        self.angle.setValue(self.selected.angle % 360)
-        self._capture_property_baseline()
-        self.refresh_placements()
+        gesture = self.begin_object_gesture(None, rotate=True)
+        if gesture is not None:
+            self.update_object_gesture(gesture, QPointF(), degrees)
+            self.finish_object_gesture(gesture)
 
-    def scale_object(self, delta):
+    def scale_object(self, delta, axes=(0, 1, 2), *, decorations_only=False):
         entries = self._editable_group()
-        if not entries:
+        if not entries or (decorations_only and self.kind.currentData() not in ("doodad", "destructable")):
             return
         self.checkpoint()
         for entry in entries:
-            x, y = entry.xy
-            scale = max(.1, min(15., entry.scale + delta))
-            entry.move(x, y, entry.z, entry.angle, scale, entry.owner)
+            values = list(entry.scales)
+            for axis in axes:
+                values[axis] = max(.1, min(15., values[axis]+delta))
+            entry.scales = values
+        self._sync_transform_properties()
+        self.refresh_placements(geometry=True)
+
+    def begin_object_gesture(self, hit, *, rotate=False):
+        if hit is not None and not any(hit is entry for entry in self.selection) and (not rotate or not self.selection):
+            self.select_entry(hit)
+        members = tuple(self._editable_group())
+        if not members:
+            return None
+        entries = [(entry, *entry.xy, entry.z, entry.angle) for entry in members]
+        anchor = hit if hit is not None else self.selected
+        center = (sum(record[1] for record in entries)/len(entries),
+                  sum(record[2] for record in entries)/len(entries))
+        return {"entries": entries, "members": members, "anchor": anchor.xy,
+                "center": center, "rotate": rotate, "changed": False}
+
+    def update_object_gesture(self, gesture, delta, degrees):
+        rotate = gesture["rotate"]
+        dx, dy = delta.x()*TILE_SIZE, -delta.y()*TILE_SIZE
+        if not all(math.isfinite(value) for value in (dx, dy, degrees)):
+            return
+        if not rotate and self.snap_grid.isChecked():
+            step = self.grid_size.value()
+            ax, ay = gesture["anchor"]
+            if dx or dy:
+                dx, dy = round((ax+dx)/step)*step-ax, round((ay+dy)/step)*step-ay
+        if not gesture["changed"]:
+            if not (degrees if rotate else (dx or dy)):
+                return
+            self.checkpoint()
+            gesture["changed"] = True
+        if rotate:
+            cx, cy = gesture["center"]
+            radians = math.radians(degrees)
+            cosine, sine = math.cos(radians), math.sin(radians)
+        for entry, x, y, z, angle in gesture["entries"]:
+            if rotate:
+                ox, oy = x-cx, y-cy
+                nx, ny = cx+ox*cosine-oy*sine, cy+ox*sine+oy*cosine
+                height = self.terrain.height_at(nx, ny)-self.terrain.height_at(x, y)
+                entry.set_transform(nx, ny, z+height, (angle+degrees) % 360)
+            else:
+                nx, ny = x+dx, y+dy
+                height = self.terrain.height_at(nx, ny)-self.terrain.height_at(x, y)
+                entry.set_transform(nx, ny, z+height, angle)
+        self.refresh_placements(geometry=True, update_minimap=False, moving=gesture["members"])
+
+    def face_object_gesture(self, gesture, target):
+        x, y = self.world_point(target)
+        entries = gesture["entries"]
+        cx, cy = gesture["center"]
+        if math.hypot(x-cx, y-cy) > 1:
+            facing = math.degrees(math.atan2(y-cy, x-cx))
+            self.update_object_gesture(gesture, QPointF(), facing-entries[-1][4])
+
+    def _sync_transform_properties(self):
+        if self.selected is None:
+            return
+        x, y = self.selected.xy
+        self.object_x.setValue(x)
+        self.object_y.setValue(y)
+        self.object_z.setValue(self.selected.z)
+        self.angle.setValue(self.selected.angle % 360)
         self.scale_value.setValue(self.selected.scale)
         self._capture_property_baseline()
-        self.refresh_placements()
+
+    def finish_object_gesture(self, gesture):
+        if gesture["changed"]:
+            self._sync_transform_properties()
+            self.refresh_placements(geometry=True)
 
     def toggle_full_screen(self):
         if self.isFullScreen():
@@ -1226,6 +1652,7 @@ class TerrainEditorDialog(QDialog):
         grid.setContentsMargins(8, 10, 8, 8)
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(6)
+        columns = 1 if any(len(description) > 14 for _, description, _ in specs) else 2
         for index, (symbol, description, key) in enumerate(specs):
             button = QToolButton()
             button.setText(description)
@@ -1239,7 +1666,7 @@ class TerrainEditorDialog(QDialog):
             button.clicked.connect(lambda _=False, target=button, tool=key: self.set_tool(tool, target))
             self.mode.currentIndexChanged.connect(
                 lambda _=0, target=button, tool=key: target.setChecked(self.mode.currentData() == tool))
-            grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index // columns, index % columns)
         form.addRow(box)
 
     def install_view_options(self):
@@ -1248,8 +1675,9 @@ class TerrainEditorDialog(QDialog):
             ("terrain", "Рельеф", True, "Ctrl+T"),
             ("doodads", "Декорации", True, "Ctrl+D"),
             ("units", "Войска и предметы", True, "Ctrl+U"),
-            ("helpers", "Блокираторы и стартовые точки", False, ""),
+            ("helpers", "Блокираторы", False, ""),
             ("water", "Вода", True, "W"),
+            ("shadows", "Тени объектов", True, "S"),
             ("lighting", "Освещение рельефа", True, "L"),
             ("grid", "Сетка", False, "G"),
         ):
@@ -1298,32 +1726,29 @@ class TerrainEditorDialog(QDialog):
         self.palette_label.setText(self.palette.currentText())
 
     def fit(self):
+        self.minimap.update()
         self.views.setCurrentIndex(1)
         self.canvas.fitInView(self.canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
     def open_minimap(self):
-        if self.views.currentIndex() != 1:
-            old_index = self.views.currentIndex()
-            self.views.setCurrentIndex(1)
-            if self.ground_2d_dirty:
-                self.refresh_ground()
-            self.views.setCurrentIndex(old_index)
-        if self._minimap_window is None:
-            self._minimap_window = MiniMapWindow(self)
-            self._minimap_window.finished.connect(lambda _result: setattr(self, "_minimap_window", None))
-        self._minimap_window.show()
-        self._minimap_window.raise_()
-        self._minimap_window.activateWindow()
+        self.minimap_panel.setVisible(self.minimap_panel.isHidden())
+
+    def _change_object_kind(self, *_):
+        self.select_entry(None)
+        self._schedule_placed_list_refresh()
+        self.viewport3d.send_controls()
+        dock = self.tool_docks["Объекты"]
+        dock.show()
+        dock.raise_()
 
     def change_view(self, index):
+        self.minimap.update()
         self.viewport3d.activate(index == 0)
         self.hint.setText(
             self.CAMERA_HINT
             if index == 0 else
             "В режиме «Навигация» двойной щелчок переносит камеру 3D-сцены к выбранной точке.")
         if index == 1:
-            if self.ground_2d_dirty:
-                self.refresh_ground()
             if self.placements_2d_dirty:
                 self.refresh_placements()
             if self.canvas.transform().isIdentity():
@@ -1332,7 +1757,8 @@ class TerrainEditorDialog(QDialog):
     def status_3d_error(self, reason):
         self.status.setText(reason)
         self.views.setCurrentIndex(1)
-        self._finish_initial_loading()
+        self.views.setTabEnabled(0, False)
+        self._scene_finished()
 
     def checkpoint(self):
         self._stroke_height = None
@@ -1483,7 +1909,7 @@ class TerrainEditorDialog(QDialog):
         if spec:
             path = spec[1]
             texture = self._preloaded_tile_decodes.get(raw)
-            if texture is None:
+            if raw not in self._preloaded_tile_decodes:
                 data = self.pending_assets.get(path) or self.assets.texture(path, (None,None,None), Event())
                 try:
                     texture = decode_blp(data) if data else None
@@ -1529,54 +1955,47 @@ class TerrainEditorDialog(QDialog):
         self.refresh_ground()
         self.refresh_placements()
 
-    def refresh_ground(self):
-        self.viewport3d.invalidate()
-        self.ground_2d_dirty = self.views.currentIndex() != 1
-        if self.ground_2d_dirty:
-            return
-        width,height = self.terrain.width,self.terrain.height
-        points = np.frombuffer(self.terrain.points,dtype=np.uint8).reshape(height,width,7)
-        ids = points[:-1,:-1,4] & 15
+    def refresh_ground(self, *, patch=None):
+        self.viewport3d.invalidate(ground_patch=patch)
+        self._overview_dirty = True
+        if not self._overview_running and not self._overview_timer.isActive():
+            self._overview_timer.start(90 if patch else 25)
+
+    def _start_overview(self):
+        self._overview_dirty = False
+        self._overview_running = True
         palette = np.zeros((16,3),dtype=np.uint8)
         for i, raw in enumerate(self.terrain.tiles):
             color = self.get_tile_color(raw)
             palette[i] = color.red(), color.green(), color.blue()
-        picture = palette[ids].astype(np.float32)
-        levels = (points[:,:,0].astype(np.int32) + points[:,:,1].astype(np.int32)*256
-                  + (points[:,:,6] & 15).astype(np.int32)*512)
-        relief = (levels[1:,:-1]-levels[:-1,:-1] + levels[:-1,:-1]-levels[:-1,1:]) / 900.
-        if self.visibility["lighting"].isChecked():
-            picture *= np.clip(1. + relief[:,:,None],.60,1.4)
-        water_raw = (points[..., 2].astype(np.int32) + 256 * points[..., 3].astype(np.int32)) & 0x3fff
-        water_height = (water_raw - 8192) / (4 * TILE_SIZE) + self.water_offset
-        wet = ((points[:-1,:-1,4] & 64) != 0) & (water_height[:-1,:-1] > tile_heights(points)[:-1,:-1])
-        if not self.visibility["water"].isChecked():
-            wet.fill(False)
-        if not self.visibility["terrain"].isChecked():
-            picture[:] = (25, 33, 45)
-            wet.fill(False)
-        depth = np.maximum(0., water_height[:-1,:-1] - tile_heights(points)[:-1,:-1])
-        deep = np.clip(depth / .48, 0., 1.)
-        water_color = np.empty((*deep.shape, 3), dtype=np.float32)
-        water_color[..., 0] = 51. - 20.*deep
-        water_color[..., 1] = 99. - 42.*deep
-        water_color[..., 2] = 132. + 58.*deep
-        picture[wet] = picture[wet]*.12 + water_color[wet]*.88
-        if self.path_overlay.isChecked():
-            path = np.frombuffer(self.pathing.cells,dtype=np.uint8).reshape(height-1,4,width-1,4)
-            bits = np.bitwise_or.reduce(np.bitwise_or.reduce(path,axis=3),axis=1)
-            for flag,color in ((PATH_WALK,[238,60,92]),(PATH_FLY,[65,175,240]),(PATH_BUILD,[248,183,60])):
-                mask = bits & flag != 0
-                picture[mask] = picture[mask]*.66 + np.array(color)*.34
-        pixel = np.ascontiguousarray(np.clip(picture[::-1],0,255).astype(np.uint8))
-        image = QImage(pixel.data,width-1,height-1,pixel.strides[0], QImage.Format.Format_RGB888).copy()
-        self.ground.setPixmap(QPixmap.fromImage(image))
-        if self._minimap_window is not None:
-            self._minimap_window.update()
+        job = _OverviewJob(
+            self.terrain.width, self.terrain.height, bytes(self.terrain.points), palette,
+            self.water_offset, self.visibility["lighting"].isChecked(),
+            self.visibility["water"].isChecked(), self.visibility["terrain"].isChecked(),
+            bytes(self.pathing.cells) if self.path_overlay.isChecked() else None)
+        job.signals.finished.connect(self._overview_finished)
+        QThreadPool.globalInstance().start(job)
 
-    def refresh_placements(self):
-        self.viewport3d.invalidate(objects=True)
-        self._schedule_placed_list_refresh()
+    @Slot(QImage, str)
+    def _overview_finished(self, image, error):
+        self._overview_running = False
+        if self._overview_dirty:
+            self._overview_timer.start()
+            return
+        if error:
+            self.status.setText(f"Не удалось построить обзор карты. {error}")
+        else:
+            self.ground.setPixmap(QPixmap.fromImage(image))
+            self.minimap.update()
+        self._overview_ready = True
+        self._finish_initial_loading()
+
+    def refresh_placements(self, *, geometry=False, selection_only=False, update_minimap=True, moving=()):
+        if not selection_only and update_minimap:
+            self.minimap.invalidate_placements()
+        self.viewport3d.invalidate(objects=True, geometry=geometry, selection_only=selection_only, moving=moving)
+        if not geometry and not selection_only:
+            self._schedule_placed_list_refresh()
         self.placements_2d_dirty = self.views.currentIndex() != 1
         if self.placements_2d_dirty:
             return
@@ -1592,7 +2011,13 @@ class TerrainEditorDialog(QDialog):
             path = QPainterPath()
             for entry in files.entries:
                 x,y = self.scene_point(*entry.xy)
-                path.addEllipse(QPointF(x,y),radius,radius)
+                if entry.rawcode == "sloc":
+                    team_color = PLAYER_COLORS[entry.owner] if 0 <= entry.owner < len(PLAYER_COLORS) else color
+                    marker = scene.addEllipse(x-.67, y-.67, 1.34, 1.34, QPen(QColor(team_color), .19))
+                    marker.setToolTip(f"Исходная позиция · игрок {entry.owner+1}")
+                    marker.setZValue(1)
+                else:
+                    path.addEllipse(QPointF(x,y),radius,radius)
             scene.addPath(path, QPen(Qt.PenStyle.NoPen), QColor(color))
         for entry in self.selection:
             x,y = self.scene_point(*entry.xy)
@@ -1600,8 +2025,17 @@ class TerrainEditorDialog(QDialog):
             marker = scene.addEllipse(x-.8,y-.8,1.6,1.6,
                 QPen(QColor("#fff0a6" if active else "#65d5ff"),.25 if active else .18))
             marker.setZValue(2)
-        if self._minimap_window is not None:
-            self._minimap_window.update()
+        for key, mark in self.marks.items():
+            x, y = self.scene_point(mark["x"], mark["y"])
+            color = QColor(mark["color"])
+            pin = scene.addEllipse(-5, -5, 10, 10, QPen(
+                QColor("#fff0a6" if key == self.selected_mark else "#14191f"), 2), color)
+            pin.setPos(x, y)
+            pin.setFlag(pin.GraphicsItemFlag.ItemIgnoresTransformations)
+            pin.setZValue(3)
+            pin.setData(0, key)
+            pin.setToolTip(self.mark_tooltip(mark))
+        self.minimap.update()
 
     def _schedule_placed_list_refresh(self, *_):
         self._placed_refresh_generation += 1
@@ -1609,68 +2043,71 @@ class TerrainEditorDialog(QDialog):
             self._placed_list_timer.start()
 
     def _refresh_placed_list(self):
-        if not hasattr(self, "placed_list"):
-            return
         generation = self._placed_refresh_generation
         query = self.placed_filter.text().casefold().replace("ё", "е").strip()
-        selected_ids = {id(entry) for entry in self.selection}
-        source = [*self.units.entries, *self.decoration.entries]
+        kind = self.kind.currentData()
+        placements = self.units if kind in ("unit", "item") else self.decoration
         self._placed_refresh_state = {
-            "generation": generation, "query": query, "selected": selected_ids,
-            "source": source, "index": 0, "rows": [], "ordered": None, "fill": 0,
+            "generation": generation, "query": query, "kind": kind,
+            "source": list(placements.entries), "index": 0, "rows": [],
         }
-        self.placed_list.blockSignals(True)
-        self.placed_list.clear()
-        self.placed_list.addItem("Загрузка списка объектов…")
-        self.placed_list.blockSignals(False)
-        QTimer.singleShot(0, lambda: self._continue_placed_list_refresh(generation))
+        selection = self.placed_list.selectionModel()
+        blocked = selection.blockSignals(True)
+        self.placed_list_model.replace_rows([], loading=True)
+        selection.blockSignals(blocked)
+        QTimer.singleShot(1, self, lambda: self._continue_placed_list_refresh(generation))
 
     def _continue_placed_list_refresh(self, generation):
-        state = getattr(self, "_placed_refresh_state", None)
-        if state is None or state["generation"] != generation:
+        state = self._placed_refresh_state
+        if generation != self._placed_refresh_generation or state["generation"] != generation:
             return
-        if state["ordered"] is None:
-            source = state["source"]
-            end = min(len(source), state["index"] + 250)
-            query = state["query"]
-            for entry in source[state["index"]:end]:
-                kind = self._placement_kind(entry)
-                check = self.kind_filters.get(kind)
-                if check is not None and not check.isChecked():
-                    continue
-                name_key = kind, entry.rawcode
-                if name_key not in self._placed_name_cache:
-                    obj = self.db.get_object(kind, entry.rawcode)
-                    self._placed_name_cache[name_key] = obj.display_name if obj else entry.rawcode
-                name = self._placed_name_cache[name_key]
-                searchable = f"{name} {entry.rawcode} {kind} {entry.id}".casefold().replace("ё", "е")
-                if not query or query in searchable:
-                    state["rows"].append((kind, name, entry))
-            state["index"] = end
-            if end < len(source):
-                QTimer.singleShot(0, lambda: self._continue_placed_list_refresh(generation))
-                return
-            state["rows"].sort(key=lambda row: (row[0], row[1].casefold(), row[2].id))
-            state["ordered"] = state["rows"]
-            self.placed_list.clear()
-        rows = state["ordered"]
-        end = min(len(rows), state["fill"] + 250)
-        self.placed_list.blockSignals(True)
-        for kind, name, entry in rows[state["fill"]:end]:
-            item = QListWidgetItem(f"{name} ({entry.rawcode}) · {kind} · #{entry.id}")
-            item.setData(Qt.ItemDataRole.UserRole, entry)
-            self.placed_list.addItem(item)
-            if id(entry) in state["selected"]:
-                item.setSelected(True)
-        self.placed_list.blockSignals(False)
-        state["fill"] = end
-        if end < len(rows):
-            QTimer.singleShot(0, lambda: self._continue_placed_list_refresh(generation))
+        source = state["source"]
+        end = min(len(source), state["index"] + 350)
+        kind, query, rows = state["kind"], state["query"], state["rows"]
+        for entry in source[state["index"]:end]:
+            if self._placement_kind(entry) != kind:
+                continue
+            name_key = kind, entry.rawcode
+            if name_key not in self._placed_name_cache:
+                obj = self.db.get_object(kind, entry.rawcode)
+                self._placed_name_cache[name_key] = obj.display_name if obj else entry.rawcode
+            name = self._placed_name_cache[name_key]
+            if not query or query in f"{name} {entry.rawcode} {kind} {entry.id}".casefold().replace("ё", "е"):
+                rows.append((kind, name, entry))
+        state["index"] = end
+        if end < len(source):
+            QTimer.singleShot(1, self, lambda: self._continue_placed_list_refresh(generation))
+            return
+        rows.sort(key=lambda row: (row[1].casefold(), row[2].id))
+        selection = self.placed_list.selectionModel()
+        blocked = selection.blockSignals(True)
+        self.placed_list_model.replace_rows(rows)
+        self._sync_placed_list_selection()
+        selection.blockSignals(blocked)
+
+    def _sync_placed_list_selection(self):
+        model = self.placed_list_model
+        selection = self.placed_list.selectionModel()
+        blocked = selection.blockSignals(True)
+        indexes = QItemSelection()
+        rows = sorted(row for entry in self.selection
+                      if (row := model.row_by_entry.get(id(entry))) is not None)
+        if rows:
+            first = last = rows[0]
+            for row in rows[1:]:
+                if row != last+1:
+                    indexes.select(model.index(first, 0), model.index(last, 0))
+                    first = row
+                last = row
+            indexes.select(model.index(first, 0), model.index(last, 0))
+        selection.select(indexes, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        selection.blockSignals(blocked)
+        self.placed_list.viewport().update()
 
     def _placed_list_selection_changed(self):
-        entries = [item.data(Qt.ItemDataRole.UserRole)
-                   for item in self.placed_list.selectedItems()]
-        self._update_selection([entry for entry in entries if entry is not None])
+        entries = [index.data(Qt.ItemDataRole.UserRole)
+                   for index in self.placed_list.selectionModel().selectedIndexes()]
+        self._update_selection([entry for entry in entries if entry is not None], sync_list=False)
 
     def _navigate_to_placed_item(self, item):
         entry = item.data(Qt.ItemDataRole.UserRole)
@@ -1693,6 +2130,9 @@ class TerrainEditorDialog(QDialog):
         self.edit_selection()
 
     def edit_selection(self):
+        if self.selected_mark is not None:
+            self.edit_mark(self.selected_mark)
+            return
         entries = list(self._editable_group())
         if not entries:
             return
@@ -1726,14 +2166,16 @@ class TerrainEditorDialog(QDialog):
             nz = entry.z + dz
             if changed["x"] or changed["y"]:
                 nz += self.terrain.height_at(nx, ny)-self.terrain.height_at(ex, ey)
-            entry.move(nx, ny, nz,
-                       values["angle"] if changed["angle"] else entry.angle,
-                       values["scale"] if changed["scale"] else entry.scale,
-                       values["owner"] if changed["owner"] and entry.unit_file else entry.owner)
+            entry.set_transform(nx, ny, nz, values["angle"] if changed["angle"] else entry.angle)
+            if changed["scale"]:
+                entry.scales = (values["scale"],)*3
+            if changed["owner"] and entry.unit_file:
+                entry.owner = values["owner"]
             if changed["variation"]:
                 entry.variation = values["variation"]
         self._update_selection(entries)
         self.selection_label.setText(f"Быстро изменено объектов: {len(entries)}")
+        self.refresh_placements(geometry=True)
         self.refresh_placements()
 
     def scene_point(self,x,y):
@@ -1791,11 +2233,14 @@ class TerrainEditorDialog(QDialog):
         if not self.canvas.sceneRect().contains(point):
             return
         mode = self.mode.currentData()
-        if self.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan"):
+        if self.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan", "mark"):
             self.status.setText("Рельеф защищён от правок; отключите защиту в меню «Вид»")
             return
         if mode == "select":
             self.select_at(point)
+            return
+        if mode == "mark":
+            self.place_mark(point)
             return
         if mode == "place":
             self.place_at(point)
@@ -1815,7 +2260,7 @@ class TerrainEditorDialog(QDialog):
                     x, y = entry.xy
                     nx, ny = x+dx, y+dy
                     z = entry.z + t.height_at(nx, ny) - t.height_at(x, y)
-                    entry.move(nx, ny, z, entry.angle, entry.scale, entry.owner)
+                    entry.set_transform(nx, ny, z, entry.angle)
                 self.object_x.setValue(target_x); self.object_y.setValue(target_y)
                 self.object_z.setValue(anchor.z)
                 self._capture_property_baseline()
@@ -1870,7 +2315,8 @@ class TerrainEditorDialog(QDialog):
     def pick_object(self):
         from ui.object_list_picker import ObjectListPickerDialog
 
-        picker = ObjectListPickerDialog(self.db,self.kind.currentData(),work_dir=self.root,parent=self,multi=False)
+        picker = ObjectListPickerDialog(self.db,self.kind.currentData(),work_dir=self.root, parent=self, multi=False,
+                                        icon_cache=self.icon_cache)
         if picker.exec() == QDialog.DialogCode.Accepted:
             self.rawcode.setText(picker.selected())
             self.mode.setCurrentIndex(self.mode.findData("place"))
@@ -1889,19 +2335,25 @@ class TerrainEditorDialog(QDialog):
             QMessageBox.warning(self,"Размещение",str(exc))
             return
         entry.variation = self.variation_value.value()
-        if files.unit_file:
+        if files.unit_file and raw != "sloc":
             self.managed[entry.id] = kind
         self.select_entry(entry)
+        self.refresh_placements()
 
     def select_at(self,point, additive=False):
+        for item in self.canvas.items(self.canvas.mapFromScene(point)):
+            key = item.data(0)
+            if isinstance(key, str) and key in self.marks:
+                self.select_mark(key)
+                return
+        self.select_entry(self.object_at(point), additive=additive)
+
+    def object_at(self, point):
         def distance(entry):
-            x,y = self.scene_point(*entry.xy)
+            x, y = self.scene_point(*entry.xy)
             return (x-point.x())**2+(y-point.y())**2
-        nearby = []
-        for entry in self._visible_selectable_entries():
-            if distance(entry) < 1.5:
-                nearby.append(entry)
-        self.select_entry(min(nearby,key=distance) if nearby else None, additive=additive)
+        closest = min(self._visible_selectable_entries(), key=distance, default=None)
+        return closest if closest is not None and distance(closest) < 1.5 else None
 
     def _visible_selectable_entries(self):
         entries = []
@@ -1910,7 +2362,7 @@ class TerrainEditorDialog(QDialog):
                 continue
             for entry in files.entries:
                 kind = self._placement_kind(entry)
-                if self.kind_filters.get(kind) and not self.kind_filters[kind].isChecked():
+                if kind != self.kind.currentData():
                     continue
                 entries.append(entry)
         return entries
@@ -1936,21 +2388,13 @@ class TerrainEditorDialog(QDialog):
     def select_entry(self, entry, additive=False):
         self._update_selection([entry] if entry is not None else [], additive)
 
-    def _update_selection(self, entries, additive=False):
-        if additive:
-            selected = list(self.selection)
-            for entry in entries:
-                existing = next((item for item in selected if item is entry), None)
-                if existing is not None:
-                    selected.remove(existing)
-                else:
-                    selected.append(entry)
-            self.selection = selected
-        else:
-            self.selection = []
-            for entry in entries:
-                if not any(item is entry for item in self.selection):
-                    self.selection.append(entry)
+    def _update_selection(self, entries, additive=False, *, sync_list=True):
+        self.selected_mark = None
+        kind = self.kind.currentData()
+        entries = [entry for entry in entries if self._placement_kind(entry) == kind]
+        selected = {id(entry): entry for entry in self.selection} if additive else {}
+        selected.update((id(entry), entry) for entry in entries)
+        self.selection = list(selected.values())
         self.selected = self.selection[-1] if self.selection else None
         if self.selected:
             e = self.selected
@@ -1967,7 +2411,9 @@ class TerrainEditorDialog(QDialog):
             self.selection_label.clear()
         self._update_owner_editability()
         self._capture_property_baseline()
-        self.refresh_placements()
+        self.refresh_placements(selection_only=True)
+        if sync_list:
+            self._sync_placed_list_selection()
 
     def _property_values(self):
         return {
@@ -2012,10 +2458,11 @@ class TerrainEditorDialog(QDialog):
             nz = entry.z + dz
             if move_xy:
                 nz += self.terrain.height_at(nx, ny)-self.terrain.height_at(ex, ey)
-            entry.move(nx, ny, nz,
-                       current["angle"] if changed["angle"] else entry.angle,
-                       current["scale"] if changed["scale"] else entry.scale,
-                       current["owner"] if changed["owner"] else entry.owner)
+            entry.set_transform(nx, ny, nz, current["angle"] if changed["angle"] else entry.angle)
+            if changed["scale"]:
+                entry.scales = (current["scale"],)*3
+            if changed["owner"] and entry.unit_file:
+                entry.owner = current["owner"]
             if changed["variation"]:
                 entry.variation = current["variation"]
         anchor_x, anchor_y = anchor.xy
@@ -2027,6 +2474,9 @@ class TerrainEditorDialog(QDialog):
         self.refresh_placements()
 
     def remove_selection(self):
+        if self.selected_mark is not None:
+            self.remove_mark(self.selected_mark)
+            return
         entries = self._editable_group()
         if not entries:
             return
@@ -2062,16 +2512,18 @@ class TerrainEditorDialog(QDialog):
         self.apply_selection()
         payloads = dict(zip(FILES,(self.terrain.encode(),self.pathing.encode(),
                                    self.decoration.encode(),self.units.encode())))
-        baseline_by_id = {entry.id: entry for entry in self._unit_runtime_baseline.entries}
+        baseline_by_id = {entry.id: entry for entry in self._unit_runtime_baseline.entries
+                          if entry.rawcode != "sloc"}
         runtime_updates = []
         origins_to_save = {}
         for entry in self.units.entries:
             if entry.id in self.managed:
                 continue
             kind = self._placement_kind(entry)
-            if kind != "unit":
+            if kind != "unit" or entry.rawcode == "sloc":
                 continue
             origin = self._unit_runtime_origins.get(entry.id)
+            had_runtime_origin = origin is not None
             if origin is None:
                 baseline = baseline_by_id.get(entry.id)
                 if baseline is None:
@@ -2097,7 +2549,7 @@ class TerrainEditorDialog(QDialog):
                        or not math.isclose(entry.z, origin_z, abs_tol=.001)
                        or not math.isclose(old_x, new_x, abs_tol=.001)
                        or not math.isclose(old_y, new_y, abs_tol=.001))
-            if changed:
+            if changed or had_runtime_origin:
                 runtime_updates.append((before, entry))
                 origins_to_save[entry.id] = origin
         has_editor_placement_script = (
@@ -2113,13 +2565,32 @@ class TerrainEditorDialog(QDialog):
             try:
                 script,wct = update_placement_scripts(
                     self.script or b"", self.wct, self.units.entries, self.managed,
-                    runtime_updates=runtime_updates)
+                    runtime_updates=runtime_updates,
+                    previous_positions={entry.id: entry.xy for entry in Placements(self.original[FILES[3]], True).entries
+                                        if entry.rawcode != "sloc"})
             except ValueError as exc:
                 QMessageBox.critical(self,"Сохранение ландшафта",str(exc))
                 return False
             payloads["war3map.j"] = script
             if wct is not None:
                 payloads["war3map.wct"] = wct
+        if payloads[FILES[3]] != self.original[FILES[3]]:
+            original_starts = Counter((entry.owner, *entry.xy)
+                                      for entry in Placements(self.original[FILES[3]], True).entries
+                                      if entry.rawcode == "sloc")
+            changed_starts = {}
+            for entry in self.units.entries:
+                if entry.rawcode != "sloc":
+                    continue
+                placement = (entry.owner, *entry.xy)
+                if original_starts[placement]:
+                    original_starts[placement] -= 1
+                else:
+                    changed_starts.setdefault(entry.owner, entry.xy)
+            script = payloads.get("war3map.j", self.script)
+            updated = update_start_locations(script, changed_starts)
+            if updated != script:
+                payloads["war3map.j"] = updated
         payloads.update(self.pending_assets)
         changes = {name:data for name,data in payloads.items() if self.read_optional(name)!=data}
         try:

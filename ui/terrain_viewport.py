@@ -31,20 +31,26 @@ def tile_heights(points):
 
 class TerrainBridge(QObject):
     grid = Signal(str)
+    gridPatch = Signal(str)
     placements = Signal(str)
+    placementTransforms = Signal(str)
     tile = Signal(int, str, str, bool)
+    waterArt = Signal(int, int, str)
     model = Signal(int, str, int, str)
     retire = Signal(str)
     texture = Signal(int, str, str)
     controls = Signal(str, int, bool)
     layers = Signal(str)
-    camera = Signal(float, float, float)
+    camera = Signal(float, float, float, bool)
     visible = Signal(bool)
+    renderInitial = Signal()
+    zoom = Signal(float)
 
     def __init__(self, viewport):
         super().__init__(viewport)
         self.viewport = viewport
         self.previous_brush = None
+        self.object_gesture = None
 
     @Slot()
     def pageReady(self):
@@ -66,6 +72,21 @@ class TerrainBridge(QObject):
     def modelFailed(self, key, reason):
         self.viewport.model_failed(key, reason)
 
+    @Slot(str, str)
+    def textureUploadFailed(self, path, reason):
+        viewport = self.viewport
+        viewport.missing_assets.add(f"Текстура: {path}: {reason[:180]}")
+        if viewport.initial_announced:
+            viewport._update_asset_status()
+
+    @Slot(int, str)
+    def modelRenderIssue(self, key, reason):
+        self.viewport.report_render_issue(key, reason)
+
+    @Slot(int)
+    def modelRenderRecovered(self, key):
+        self.viewport.report_render_issue(key)
+
     @Slot(str)
     def engineError(self, reason):
         self.viewport.fail(reason)
@@ -80,9 +101,10 @@ class TerrainBridge(QObject):
             bounds = json.loads(encoded)
         except (TypeError, ValueError):
             return
-        self.viewport.view_bounds = bounds if isinstance(bounds, list) and len(bounds) == 4 else None
-        if self.viewport.editor._minimap_window is not None:
-            self.viewport.editor._minimap_window.update()
+        self.viewport.view_bounds = bounds if isinstance(bounds, list) and len(bounds) >= 3 and all(isinstance(point, list) and len(point) == 2
+                                                       for point in bounds) else None
+        if self.viewport.editor.minimap is not None:
+            self.viewport.editor.minimap.update()
 
     @Slot(float, float)
     def hoverTerrain(self, x, y):
@@ -96,7 +118,11 @@ class TerrainBridge(QObject):
         if not editor.canvas.sceneRect().contains(point):
             return
         mode = editor.mode.currentData()
-        if editor.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan"):
+        if editor.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan", "mark"):
+            return
+        if mode == "mark":
+            if begin:
+                QTimer.singleShot(0, editor, lambda: editor.click_map(point))
             return
         if mode in ("select", "move", "place"):
             if begin and mode != "select":
@@ -118,25 +144,56 @@ class TerrainBridge(QObject):
                 editor.click_map(position, refresh=False)
                 previous_cell = cell
         self.previous_brush = point
-        editor.refresh_ground()
+        pad = editor.radius.value()+2
+        edge = editor.terrain.height-1
+        editor.refresh_ground(patch=(
+            math.floor(min(previous.x(), point.x()))-pad,
+            math.floor(edge-max(previous.y(), point.y()))-pad,
+            math.ceil(max(previous.x(), point.x()))+pad,
+            math.ceil(edge-min(previous.y(), point.y()))+pad,
+        ))
+
+    @Slot(str)
+    def objectShortcut(self, keys):
+        editor = self.viewport.editor
+        action = editor.classic_shortcuts.get(keys)
+        if action is not None and editor._loading_overlay.isHidden():
+            action.trigger()
 
     @Slot(str, bool)
-    def selectObject(self, key, additive=False):
-        entry = self.viewport.entries.get(key)
-        if entry is not None and self.viewport.editor.mode.currentData() == "select":
+    def beginObjectGesture(self, key, rotate):
+        editor = self.viewport.editor
+        if editor.mode.currentData() == "select":
+            self.object_gesture = editor.begin_object_gesture(self.viewport.entries.get(key), rotate=rotate)
+
+    @Slot(float, float, float)
+    def updateObjectGesture(self, dx, dy, degrees):
+        if self.object_gesture is not None:
+            self.viewport.editor.update_object_gesture(self.object_gesture, QPointF(dx, -dy), degrees)
+
+    @Slot(float, float, bool)
+    def endObjectGesture(self, x, y, face):
+        gesture, self.object_gesture = self.object_gesture, None
+        if gesture is not None:
             editor = self.viewport.editor
-            kind = editor._placement_kind(entry)
-            check = editor.kind_filters.get(kind)
-            if check is None or check.isChecked():
-                editor.select_entry(entry, additive=additive)
+            if face and math.isfinite(x) and math.isfinite(y):
+                editor.face_object_gesture(gesture, QPointF(x, editor.terrain.height-1-y))
+            editor.finish_object_gesture(gesture)
 
     @Slot(str)
     def editObject(self, key):
+        editor = self.viewport.editor
+        if editor.mode.currentData() != "select":
+            return
+        if key.startswith("m") and key[1:] in editor.marks:
+            editor.select_mark(key[1:])
+            QTimer.singleShot(0, editor, editor.edit_selection)
+            return
         entry = self.viewport.entries.get(key)
-        if entry is not None:
-            if entry not in self.viewport.editor.selection:
-                self.viewport.editor.select_entry(entry)
-            self.viewport.editor.edit_selection()
+        if entry is not None and editor._placement_kind(entry) == editor.kind.currentData():
+            if entry not in editor.selection:
+                editor.select_entry(entry)
+            QTimer.singleShot(0, editor, editor.edit_selection)
 
     @Slot(str, bool)
     def selectObjects(self, encoded_keys, additive=False):
@@ -147,16 +204,12 @@ class TerrainBridge(QObject):
             keys = json.loads(encoded_keys)
         except (TypeError, ValueError):
             return
-        entries = []
-        for key in keys:
-            entry = self.viewport.entries.get(key)
-            if entry is None:
-                continue
-            kind = editor._placement_kind(entry)
-            check = editor.kind_filters.get(kind)
-            if check is None or check.isChecked():
-                entries.append(entry)
-        editor._update_selection(entries, additive=additive)
+        if len(keys) == 1 and keys[0].startswith("m") and keys[0][1:] in editor.marks:
+            editor.select_mark(keys[0][1:])
+            return
+        editor._update_selection(
+            [self.viewport.entries[key] for key in keys if key in self.viewport.entries],
+            additive=additive)
 
     @Slot(int, "QVariantList")
     def texturesNeeded(self, key, paths):
@@ -180,16 +233,13 @@ class TerrainViewport(QWidget):
         self.description_variants = {}
         self.models = {}
         self.missing_assets = set()
+        self.render_issues = {}
         self.model_ready_keys = set()
         self.initial_pending_models = None
         self.initial_model_total = 0
         self.initial_batch_sealed = False
-        self.initial_first_frame = False
+        self.initial_render_requested = False
         self.initial_announced = False
-        self._initial_ready_timer = QTimer(self)
-        self._initial_ready_timer.setSingleShot(True)
-        self._initial_ready_timer.setInterval(120)
-        self._initial_ready_timer.timeout.connect(self._announce_initial_ready)
         self.model_entries = {}
         self.model_paths = {}
         self.model_stops = {}
@@ -198,12 +248,18 @@ class TerrainViewport(QWidget):
         self.entries = {}
         self.tile_art = {}
         self.buckets = None
+        self.asset_identities = None
+        self.moving = ()
+        self.keys_by_entry = {}
         self.area = None
         self.view_bounds = None
         self.ready = False
         self.grid_loaded = False
         self._failed = False
         self.need_ground = self.need_objects = True
+        self.ground_patch = None
+        self.need_transforms = False
+        self.visible_placement_keys = set()
         self.focus = None
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(0, 0, 0, 0)
@@ -218,8 +274,8 @@ class TerrainViewport(QWidget):
         self.view = None
 
     def activate(self, active):
-        if active and self.isVisible() and self.grid_loaded:
-            self.status.hide()
+        if active and self.isVisible() and self.initial_announced:
+            self._update_asset_status()
         elif active and not self._failed:
             self.status.show()
         if active and self.view is None and not self._failed:
@@ -231,22 +287,33 @@ class TerrainViewport(QWidget):
                 return
             self.layout.insertWidget(0, self.view, 1)
             self.view.loadFinished.connect(self.page_loaded)
+            self.view.renderProcessTerminated.connect(self.draw_process_terminated)
             self.view.load(url)
         if self.ready:
             self.bridge.visible.emit(active)
             if active:
                 self.flush()
 
+    def repaint_scene(self):
+        if self.ready and self.isVisible():
+            self.bridge.visible.emit(True)
+
     @Slot(bool)
     def page_loaded(self, ok):
         if not ok:
             self.fail("Не удалось открыть сцену Qt WebEngine.")
 
+    def draw_process_terminated(self, *_):
+        self.fail("Процесс отрисовки 3D-сцены завершился.")
+
     def fail(self, reason):
+        if self._failed or self.stop.is_set():
+            return
         self._failed = True
         self.ready = False
         self.status.show()
         self.status.setText(f"3D-сцена недоступна. {reason}")
+        self.close_work()
         self.failed.emit(reason)
 
     def start(self):
@@ -256,15 +323,19 @@ class TerrainViewport(QWidget):
         self.status.setText("Ожидание данных ландшафта…")
         self.status.show()
         self.send_controls()
+        water = self.editor.water_art
+        if water is not None:
+            self.bridge.waterArt.emit(water.width, water.height, packed(water.rgba))
         self.navigate(*(self.focus or self.default_focus()))
         self.bridge.visible.emit(self.isVisible())
 
     def scene_ready(self):
         self.grid_loaded = True
+        self._check_initial_ready()
 
     def first_frame(self):
-        self.initial_first_frame = True
-        self._check_initial_ready()
+        if self.initial_render_requested and not self.initial_announced and not self._failed:
+            self._announce_initial_ready()
 
     def model_ready(self, key):
         self.model_ready_keys.add(key)
@@ -279,26 +350,38 @@ class TerrainViewport(QWidget):
         label = self.model_paths.get(key, f"модель {key}")
         self.missing_assets.add(f"{label}: {reason[:180]}")
         self.model_ready(key)
+        if self.initial_announced:
+            self._update_asset_status()
+
+    def report_render_issue(self, key, reason=None):
+        if reason is None:
+            self.render_issues.pop(key, None)
+        else:
+            label = self.model_paths.get(key, f"модель {key}")
+            self.render_issues[key] = f"{label}: {reason[:180]}"
+        if self.initial_announced:
+            self._update_asset_status()
 
     def _check_initial_ready(self):
-        if (self.initial_announced or not self.initial_batch_sealed
-                or not self.initial_first_frame or self.initial_pending_models):
+        if (self.initial_render_requested or not self.initial_batch_sealed
+                or self.initial_pending_models or not self.grid_loaded or self._failed):
             return
-        if not self._initial_ready_timer.isActive():
-            self._initial_ready_timer.start()
+        self.initial_render_requested = True
+        self.bridge.renderInitial.emit()
 
     def _announce_initial_ready(self):
-        if (self.initial_announced or not self.initial_batch_sealed
-                or not self.initial_first_frame or self.initial_pending_models):
-            return
         self.initial_announced = True
-        if self.missing_assets:
-            self.status.setText(f"Сцена загружена; ресурсов не найдено: {len(self.missing_assets)}")
-            self.status.setToolTip("\n".join(sorted(self.missing_assets)))
+        self._update_asset_status()
+        self.initialReady.emit()
+
+    def _update_asset_status(self):
+        issues = self.missing_assets.union(self.render_issues.values())
+        if issues:
+            self.status.setText(f"Сцена загружена. Проблемы с ресурсами: {len(issues)}")
+            self.status.setToolTip("\n".join(sorted(issues)))
             self.status.show()
         else:
             self.status.hide()
-        self.initialReady.emit()
 
     def default_focus(self):
         terrain = self.editor.terrain
@@ -309,17 +392,19 @@ class TerrainViewport(QWidget):
                 return (x - terrain.x) / TILE_SIZE, (y - terrain.y) / TILE_SIZE
         return (terrain.width - 1) / 2, (terrain.height - 1) / 2
 
-    def navigate(self, x, y):
+    def navigate(self, x, y, *, reset_zoom=True):
         terrain = self.editor.terrain
         x = max(0.01, min(terrain.width - 1.01, x))
         y = max(0.01, min(terrain.height - 1.01, y))
         self.focus = (x, y)
-        if self.editor._minimap_window is not None:
-            self.editor._minimap_window.update()
+        self.view_bounds = None
+        if self.editor.minimap is not None:
+            self.editor.minimap.update()
         if self.ready:
             z = terrain.height_at(terrain.x + TILE_SIZE*x, terrain.y + TILE_SIZE*y)
-            self.bridge.camera.emit(x, y, z / TILE_SIZE)
-            self.region(x, y, 34)
+            self.bridge.camera.emit(x, y, z / TILE_SIZE, reset_zoom)
+            if reset_zoom:
+                self.region(x, y, 64)
 
     def region(self, x, y, radius):
         if self.stop.is_set() or not all(math.isfinite(value) for value in (x, y, radius)):
@@ -328,10 +413,10 @@ class TerrainViewport(QWidget):
         x = max(0., min(terrain.width - 1., x))
         y = max(0., min(terrain.height - 1., y))
         self.focus = x, y
-        if self.editor._minimap_window is not None:
-            self.editor._minimap_window.update()
+        if self.editor.minimap is not None:
+            self.editor.minimap.update()
         cx, cy = round(x), round(y)
-        radius = max(18, min(112, math.ceil(radius)))
+        radius = max(32, min(192, math.ceil(radius)))
         area = (max(0, cx-radius), max(0, cy-radius),
                 min(terrain.width-1, cx+radius), min(terrain.height-1, cy+radius))
         if self.area != area:
@@ -345,13 +430,29 @@ class TerrainViewport(QWidget):
             self.bridge.controls.emit(editor.mode.currentData(), editor.radius.value(),
                                       editor.brush_shape.currentData() == "square")
             self.bridge.layers.emit(json.dumps({
-                key: action.isChecked() for key, action in editor.visibility.items()
+                **{key: action.isChecked() for key, action in editor.visibility.items()},
+                "selectionKind": editor.kind.currentData(),
             }))
 
-    def invalidate(self, *, objects=False):
+    def invalidate(self, *, objects=False, geometry=False, selection_only=False, moving=(), ground_patch=None):
         if objects:
-            self.buckets = None
-            self.need_objects = True
+            if not selection_only:
+                self.moving = moving
+                if not moving:
+                    self.buckets = None
+            if not geometry and not selection_only:
+                self.asset_identities = None
+            if moving and self.visible_placement_keys:
+                self.need_transforms = True
+            else:
+                self.need_objects = True
+        elif ground_patch is not None and not self.need_ground:
+            if self.ground_patch is None:
+                self.ground_patch = ground_patch
+            else:
+                l, b, r, t = self.ground_patch
+                x, y, right, top = ground_patch
+                self.ground_patch = min(l,x), min(b,y), max(r,right), max(t,top)
         else:
             self.need_ground = True
         if self.ready and self.isVisible() and not self.timer.isActive():
@@ -360,17 +461,49 @@ class TerrainViewport(QWidget):
     def flush(self):
         if not self.ready or not self.area or self.stop.is_set():
             return
+        patch, self.ground_patch = self.ground_patch, None
         if self.need_ground:
             self.need_ground = False
             self.send_ground()
+        elif patch is not None:
+            x, y, right, top = patch
+            l, b, r, t = self.area
+            area = max(l,x), max(b,y), min(r,right), min(t,top)
+            if area[0] <= area[2] and area[1] <= area[3]:
+                self.bridge.gridPatch.emit(json.dumps(self.ground_payload(area), separators=(",", ":")))
         if self.need_objects:
-            self.need_objects = False
+            self.need_objects = self.need_transforms = False
             self.send_placements()
+        elif self.need_transforms:
+            self.need_transforms = False
+            self.send_placement_transforms()
 
-    def send_ground(self):
+    def send_placement_transforms(self):
+        updates = []
+        terrain = self.editor.terrain
+        for entry in self.moving:
+            key = self.keys_by_entry.get(id(entry))
+            x, scene_y = self.editor.scene_point(*entry.xy)
+            y = terrain.height-1-scene_y
+            if key in self.visible_placement_keys:
+                updates.append([key, x, y, self.placement_height(entry),
+                                entry.angle if math.isfinite(entry.angle) else 0.])
+            elif key is not None and self.area[0] <= x <= self.area[2] and self.area[1] <= y <= self.area[3]:
+                self.send_placements()
+                return
+        if updates:
+            self.bridge.placementTransforms.emit(json.dumps(updates, separators=(",", ":")))
+
+    def placement_height(self, entry):
+        z = entry.z
+        if not math.isfinite(z) or (entry.unit_file and z == 0):
+            z = self.editor.terrain.height_at(*entry.xy)
+        return z / TILE_SIZE
+
+    def ground_payload(self, area):
         editor = self.editor
         terrain = editor.terrain
-        x, y, right, top = self.area
+        x, y, right, top = area
         w, h = right-x+1, top-y+1
         all_points = np.frombuffer(terrain.points, dtype=np.uint8).reshape(terrain.height, terrain.width, 7)
         points = all_points[y:top+1, x:right+1]
@@ -384,9 +517,19 @@ class TerrainViewport(QWidget):
         cells[..., 2] = points[..., 4] & 64
         if editor.path_overlay.isChecked():
             path = np.frombuffer(editor.pathing.cells, dtype=np.uint8).reshape(
-                terrain.height-1, 4, terrain.width-1, 4)[y:top, :, x:right, :]
-            cells[:-1, :-1, 3] = np.bitwise_or.reduce(np.bitwise_or.reduce(path, axis=3), axis=1)
+                terrain.height-1, 4, terrain.width-1, 4)[y:top+1, :, x:right+1, :]
+            if path.shape[0] and path.shape[2]:
+                flags = np.bitwise_or.reduce(np.bitwise_or.reduce(path, axis=3), axis=1)
+                cells[:flags.shape[0], :flags.shape[1], 3] = flags
+        return {
+            "x": x, "y": y, "w": w, "h": h,
+            "elevation": packed(elevation.tobytes()), "water": packed(water.tobytes()),
+            "cells": packed(cells.tobytes()),
+        }
 
+    def send_ground(self):
+        editor = self.editor
+        terrain = editor.terrain
         for index, raw in enumerate(terrain.tiles):
             color = editor.get_tile_color(raw)
             atlas, wide = editor.tile_atlases.get(raw, (None, False))
@@ -398,16 +541,20 @@ class TerrainViewport(QWidget):
             self.bridge.tile.emit(index, color.name(), art, wide)
 
         self.bridge.grid.emit(json.dumps({
-            "x": x, "y": y, "w": w, "h": h,
+            **self.ground_payload(self.area),
             "bounds": [terrain.width - 1, terrain.height - 1],
-            "elevation": packed(elevation.tobytes()), "water": packed(water.tobytes()),
-            "cells": packed(cells.tobytes()),
+            "playable": [
+                editor.playable_margins[0], editor.playable_margins[2],
+                terrain.width-1-editor.playable_margins[1],
+                terrain.height-1-editor.playable_margins[3],
+            ],
         }, separators=(",", ":")))
 
     def location_buckets(self):
         if self.buckets is None:
             self.buckets = defaultdict(list)
             self.entries.clear()
+            self.keys_by_entry.clear()
             editor = self.editor
             for prefix, placements in (("d", editor.decoration), ("u", editor.units)):
                 for number, entry in enumerate(placements.entries):
@@ -417,6 +564,7 @@ class TerrainViewport(QWidget):
                         continue
                     key = f"{prefix}{number}"
                     self.entries[key] = entry
+                    self.keys_by_entry[id(entry)] = key
                     self.buckets[math.floor(x/12), math.floor(y/12)].append((x, y, key, entry))
         return self.buckets
 
@@ -463,47 +611,53 @@ class TerrainViewport(QWidget):
         self.description_variants[variant_key] = result
         return result
 
+    @staticmethod
+    def is_helper(entry, path):
+        return any(
+            token in path for token in ("losblocker", "pathblocker", "camerablocker"))
+
     def send_placements(self):
         x, y, right, top = self.area
         buckets = self.location_buckets()
         fx, fy = self.focus
+        moving_ids = {id(entry) for entry in self.moving}
         nearby = [
             (px, py, key, entry)
             for i in range(x//12, right//12+1)
             for j in range(y//12, top//12+1)
-            for px, py, key, entry in buckets[i, j]
-            if x <= px <= right and y <= py <= top
+            for px, py, key, entry in buckets.get((i, j), ())
+            if x <= px <= right and y <= py <= top and id(entry) not in moving_ids
         ]
+        for entry in self.moving:
+            px, sy = self.editor.scene_point(*entry.xy)
+            py = self.editor.terrain.height-1-sy
+            key = self.keys_by_entry.get(id(entry))
+            if key is not None and x <= px <= right and y <= py <= top:
+                nearby.append((px, py, key, entry))
         nearby.sort(key=lambda value: ((value[0]-fx)**2+(value[1]-fy)**2))
         visible = []
         show_helpers = self.editor.visibility["helpers"].isChecked()
         for px, py, key, entry in nearby:
             description = self.describe(entry)
             path = description[0].casefold()
-            if not show_helpers and (entry.rawcode == "sloc" or "losblocker" in path
-                                     or "pathblocker" in path or "camerablocker" in path):
+            if not show_helpers and self.is_helper(entry, path):
                 continue
             visible.append((px, py, key, entry, description))
-        # Eagerly load every distinct model referenced anywhere on the map.
-        # Previously only the nearest 200 assets were requested; as the camera
-        # moved, models outside that set appeared later as gray placeholders.
-        all_entries = [item for bucket in buckets.values() for item in bucket]
-        all_identities = []
-        for _, _, _, entry in all_entries:
-            path, _, _, replacement = self.describe(entry)
-            path = path.casefold()
-            if not self.editor.visibility["helpers"].isChecked() and (
-                    entry.rawcode == "sloc" or any(
-                        token in path for token in ("losblocker", "pathblocker", "camerablocker"))):
-                continue
-            if not path:
-                self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
-                continue
-            identity = (path, replacement)
-            if identity not in all_identities:
-                all_identities.append(identity)
-        requested = all_identities
-        keep = set(requested)
+        if self.asset_identities is None:
+            self.asset_identities = {}
+            for bucket in buckets.values():
+                for _, _, _, entry in bucket:
+                    if entry.rawcode == "sloc":
+                        continue
+                    path, _, _, replacement = self.describe(entry)
+                    path = path.casefold()
+                    if not show_helpers and self.is_helper(entry, path):
+                        continue
+                    if path:
+                        self.asset_identities[(path, replacement)] = None
+                    else:
+                        self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
+        keep = self.asset_identities
         retired = []
         for identity in list(self.models):
             if identity not in keep:
@@ -513,28 +667,40 @@ class TerrainViewport(QWidget):
                 self.model_stops.pop(old_key).set()
                 self.sources.pop(old_key, None)
                 self.model_fallbacks.pop(old_key, None)
+                self.render_issues.pop(old_key, None)
                 retired.append(old_key)
         if retired:
             self.bridge.retire.emit(json.dumps(retired))
+            if self.initial_announced:
+                self._update_asset_status()
         manifest = []
         selected_entries = {id(entry) for entry in self.editor.selection}
         initial_model_keys = []
         if not self.initial_batch_sealed:
-            initial_model_keys = [self.queue_model(identity) for identity in requested]
+            initial_model_keys = [self.queue_model(identity) for identity in keep]
         for px, py, key, entry, (path, name, scale, replacement) in visible:
-            world = self.editor.terrain
-            z = struct.unpack_from("<f", entry.raw, 16)[0]
-            if not math.isfinite(z) or (entry.unit_file and z == 0):
-                z = world.height_at(*entry.xy)
-            identity = path, replacement
+            if entry.rawcode == "sloc":
+                name = f"Исходная позиция · игрок {entry.owner+1}"
+            identity = path.casefold(), replacement
             selected = id(entry) in selected_entries
             model = self.queue_model(identity, selected=selected) if identity in keep else -1
             manifest.append([
-                px, py, z / TILE_SIZE, model, key, name, entry.owner,
+                px, py, self.placement_height(entry), model, key, name, entry.owner,
                 entry.angle if math.isfinite(entry.angle) else 0.,
-                min(25, max(.01, abs(entry.scale * scale))) if math.isfinite(entry.scale) else 1.,
-                selected,
+                [min(25, max(.01, abs(value * scale))) if math.isfinite(value) else 1.
+                 for value in entry.scales],
+                selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
             ])
+        editor = self.editor
+        for key, mark in editor.marks.items():
+            px, scene_y = editor.scene_point(mark["x"], mark["y"])
+            py = editor.terrain.height-1-scene_y
+            z = editor.terrain.height_at(mark["x"], mark["y"])/TILE_SIZE
+            rgb = [int(mark["color"][i:i+2], 16)/255 for i in (1, 3, 5)]
+            manifest.append([px, py, z+.35, -1, "m"+key, editor.mark_tooltip(mark),
+                             -1, 0, 1, key == editor.selected_mark, "mark", rgb])
+        self.visible_placement_keys = {entry[4] for entry in manifest}
+        self.bridge.placements.emit(json.dumps(manifest, ensure_ascii=True, separators=(",", ":")))
         if not self.initial_batch_sealed:
             # Keep the editor covered until every model and texture on the
             # map has either loaded or failed cleanly.
@@ -546,7 +712,6 @@ class TerrainViewport(QWidget):
                 self.initial_model_total-len(self.initial_pending_models),
                 self.initial_model_total)
             self._check_initial_ready()
-        self.bridge.placements.emit(json.dumps(manifest, ensure_ascii=True, separators=(",", ":")))
 
     def queue_model(self, identity, *, selected=False):
         key = self.models.get(identity)
@@ -598,13 +763,15 @@ class TerrainViewport(QWidget):
             self.bridge.texture.emit(key, path, encoded)
 
     def close_work(self):
+        if self.stop.is_set():
+            return
         self.stop.set()
         for stop in self.model_stops.values():
             stop.set()
         self.ready = False
         self.timer.stop()
-        self._initial_ready_timer.stop()
         self.pool.clear()
         if self.view is not None:
-            self.view.stop()
-            self.view.deleteLater()
+            view, self.view = self.view, None
+            view.stop()
+            view.deleteLater()

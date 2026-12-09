@@ -188,8 +188,24 @@ class Placement:
         return struct.unpack_from("<f", self.raw, 24)[0]
 
     @property
+    def scales(self):
+        return struct.unpack_from("<3f", self.raw, 24)
+
+    @scales.setter
+    def scales(self, value):
+        struct.pack_into("<3f", self.raw, 24, *value)
+
+    def set_transform(self, x, y, z, angle):
+        struct.pack_into("<4f", self.raw, 8, x, y, z, math.radians(angle))
+
+    @property
     def owner(self):
         return struct.unpack_from("<i", self.raw, 37)[0] if self.unit_file else 15
+
+    @owner.setter
+    def owner(self, value):
+        if self.unit_file:
+            struct.pack_into("<i", self.raw, 37, value)
 
     @property
     def id(self):
@@ -283,7 +299,102 @@ def read_tile_catalog(raw):
     return result
 
 
-def update_placement_scripts(script, wct, entries, managed, runtime_updates=()):
+def update_start_locations(script, positions):
+    """Synchronize numeric start locations in the map's generated JASS config."""
+    if not script or not positions:
+        return script
+    text = decode(script)
+    config = next((function for function in FUNCTION.finditer(text) if function[1] == "config"), None)
+    if config is None:
+        return script
+    mappings = re.findall(r"\bSetPlayerStartLocation\s*\(\s*Player\s*\(\s*(\d+)\s*\)\s*,\s*(\d+)\s*\)",
+                          text)
+    by_slot = {int(slot): positions[int(player)] for player, slot in mappings if int(player) in positions}
+    numbers = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+
+    def replace(match):
+        position = by_slot.get(int(match[2]))
+        if position is None:
+            return match[0]
+        x, y = position
+        return f"{match[1]}{match[2]}, {x:.4f}, {y:.4f})"
+
+    updated = re.sub(rf"(\bcall[ \t]+DefineStartLocation[ \t]*\([ \t]*)(\d+)[ \t]*,"
+                     rf"[ \t]*{numbers}[ \t]*,[ \t]*{numbers}[ \t]*\)", replace, config[0])
+    if updated == config[0]:
+        return script
+    return (text[:config.start()] + updated + text[config.end():]).encode("utf-8")
+
+
+_JASS_REAL = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+_UNIT_CREATION = re.compile(
+    rf"(?m)^(?P<prefix>[ \t]*(?:set[ \t]+(?P<handle>\w+)[ \t]*=|call[ \t]+)"
+    rf"[ \t]*CreateUnit[ \t]*\([ \t]*[^,\r\n]+,[ \t]*"
+    rf"(?P<raw>'[^'\r\n]{{4}}'|0[xX][0-9A-Fa-f]{{8}})[ \t]*,[ \t]*)"
+    rf"(?P<x>{_JASS_REAL})[ \t]*,[ \t]*(?P<y>{_JASS_REAL})[ \t]*,[ \t]*"
+    rf"(?P<angle>{_JASS_REAL})(?P<end>[ \t]*\)(?:[ \t]*//[^\r\n]*)?)[ \t]*$")
+_UNIT_CREATION_ID = re.compile(r" // EvialUnitCreation (\d+)$")
+_UNIT_CREATION_TRANSFORM = re.compile(
+    r"(?m)^[ \t]*call SetUnit(?:X|Y|Facing)\([^\r\n]*\) // EvialUnitTransform (\d+)\n")
+
+
+def synchronize_unit_creation(text, updates, previous_positions):
+    """Patch literal editor-generated CreateUnit calls while retaining trigger logic."""
+    edited_ids = {after.id for _, after in updates}
+    text = _UNIT_CREATION_TRANSFORM.sub(
+        lambda match: "" if int(match[1]) in edited_ids else match[0], text)
+    calls = {}
+    tagged = {}
+    for match in _UNIT_CREATION.finditer(text):
+        marker = _UNIT_CREATION_ID.search(match["end"])
+        if marker:
+            tagged.setdefault(int(marker[1]), []).append(match)
+        raw = match["raw"]
+        raw = raw[1:-1] if raw.startswith("'") else bytes.fromhex(raw[2:]).decode("latin1")
+        calls.setdefault(raw, []).append(match)
+
+    edits = {}
+    patched = {}
+    for before, after in updates:
+        matches = tagged.get(before.id, [])
+        if not matches:
+            for x, y in dict.fromkeys((before.xy, previous_positions.get(before.id, before.xy))):
+                matches = [match for match in calls.get(before.rawcode, [])
+                           if not _UNIT_CREATION_ID.search(match["end"])
+                           and math.hypot(float(match["x"])-x, float(match["y"])-y) <= .12]
+                if matches:
+                    break
+        if len(matches) != 1:
+            continue
+        match = matches[0]
+        if match.start() in edits:
+            continue
+        x, y = after.xy
+        angle = after.angle % 360
+        tail = _UNIT_CREATION_ID.sub("", match["end"])
+        replacement = (f'{match["prefix"]}{x:.6f}, {y:.6f}, {angle:.6f}{tail}'
+                       f" // EvialUnitCreation {after.id}")
+        handle = match["handle"]
+        if handle:
+            marker = f" // EvialUnitTransform {after.id}"
+            if before.xy != after.xy:
+                replacement += (f"\ncall SetUnitX({handle}, {x:.6f}){marker}"
+                                f"\ncall SetUnitY({handle}, {y:.6f}){marker}")
+            if not math.isclose(before.angle, after.angle, abs_tol=.001):
+                replacement += f"\ncall SetUnitFacing({handle}, {angle:.6f}){marker}"
+        edits[match.start()] = (match.end(), replacement)
+        patched[after.id] = after.xy
+
+    pieces = []
+    cursor = 0
+    for start, (end, replacement) in sorted(edits.items()):
+        pieces.extend((text[cursor:start], replacement))
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces), patched
+
+
+def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), *, previous_positions=None):
     """Update editor placements and synchronize changed map-created units."""
     if not managed and not runtime_updates:
         original_text = decode(script)
@@ -300,6 +411,10 @@ def update_placement_scripts(script, wct, entries, managed, runtime_updates=()):
         (function for function in FUNCTION.finditer(text) if function[1] == RUNTIME_MARK), None)
     if manually_generated:
         text = TERRAIN_CALL.sub("", text)
+    text, patched = synchronize_unit_creation(text, runtime_updates, previous_positions or {})
+    if compiled_placement:
+        compiled_placement = next(
+            (function for function in FUNCTION.finditer(text) if function[1] == RUNTIME_MARK), None)
     lines = []
     runtime_lines = []
     if runtime_updates:
@@ -314,10 +429,11 @@ def update_placement_scripts(script, wct, entries, managed, runtime_updates=()):
             "call GroupEnumUnitsInRect(candidates, GetWorldBounds(), null)",
         ))
         for before, after in runtime_updates:
-            x, y = before.xy
+            origin_x, origin_y = before.xy
+            x, y = patched.get(after.id, before.xy)
             runtime_lines.append(
                 f"// EvialRuntimeOrigin {before.id} {before.rawcode} "
-                f"{x:.6f} {y:.6f} {before.z:.6f} {before.angle:.6f} "
+                f"{origin_x:.6f} {origin_y:.6f} {before.z:.6f} {before.angle:.6f} "
                 f"{before.scale:.6f} {before.owner}")
             runtime_lines.extend((
                 "call GroupClear(scan)",

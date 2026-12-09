@@ -14,7 +14,7 @@ from PIL import Image
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from core.mpq import HAS_MPYQ, MPQ, _mpyq_module
+from core.mpq import HAS_MPYQ, MPQ, MpyqArchive
 from utils.blp import decode_blp
 from utils.i18n import tr
 
@@ -153,7 +153,7 @@ class _Assets:
                     with self.archive_lock:
                         reader = self.archive_readers.get(archive)
                         if reader is None:
-                            reader = _mpyq_module.MPQArchive(str(archive), listfile=False)
+                            reader = MpyqArchive(str(archive), listfile=False)
                             self.archive_readers[archive] = reader
                         entry = reader.get_hash_table_entry(internal)
                         if entry is None:

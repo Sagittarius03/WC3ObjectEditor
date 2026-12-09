@@ -46,6 +46,7 @@ war3map.imp собирается из extracted/ и НЕ включает ста
 from __future__ import annotations
 
 import argparse
+import bz2
 from contextlib import contextmanager
 import fnmatch
 import os
@@ -55,15 +56,69 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 try:
     import mpyq as _mpyq_module
     HAS_MPYQ = True
+
+    class MpyqArchive(_mpyq_module.MPQArchive):
+        def read_file(self, filename, force_decompress=False):
+            entry = self.get_hash_table_entry(filename)
+            if entry is None:
+                return None
+            block = self.block_table[entry.block_table_index]
+            flags = block.flags
+            if (not flags & _mpyq_module.MPQ_FILE_EXISTS or not block.archived_size
+                    or flags & (_mpyq_module.MPQ_FILE_IMPLODE | _mpyq_module.MPQ_FILE_ENCRYPTED
+                                | _mpyq_module.MPQ_FILE_SINGLE_UNIT)):
+                return super().read_file(filename, force_decompress)
+
+            self.file.seek(self.header["offset"] + block.offset)
+            data = self.file.read(block.archived_size)
+            if len(data) != block.archived_size:
+                raise EOFError("Truncated MPQ block")
+            if not flags & _mpyq_module.MPQ_FILE_COMPRESS:
+                # Raw blocks have no sector offset table.
+                if len(data) != block.size:
+                    raise ValueError("Invalid size for an uncompressed MPQ block")
+                return data
+
+            sector_size = 512 << self.header["sector_size_shift"]
+            count = (block.size + sector_size - 1) // sector_size
+            table_size = 4 * (count + 1 + bool(flags & _mpyq_module.MPQ_FILE_SECTOR_CRC))
+            if table_size > len(data):
+                raise ValueError("Truncated MPQ sector table")
+            offsets = struct.unpack_from(f"<{count + 1}I", data)
+            if offsets[0] < table_size or offsets[-1] > len(data):
+                raise ValueError("Invalid MPQ sector offsets")
+            result = bytearray()
+            for index, (start, end) in enumerate(zip(offsets, offsets[1:])):
+                expected = min(sector_size, block.size - index * sector_size)
+                if end <= start or end - start > expected:
+                    raise ValueError("Invalid MPQ sector size")
+                sector = data[start:end]
+                # A compressed block can contain raw sectors. Measure each
+                # sector against its own expected size, including the last one.
+                if force_decompress or len(sector) < expected:
+                    method, payload = sector[0], sector[1:]
+                    if method == 2:
+                        sector = zlib.decompress(payload)
+                    elif method == 16:
+                        sector = bz2.decompress(payload)
+                    else:
+                        raise RuntimeError(f"Unsupported MPQ compression type: {method}")
+                if len(sector) != expected:
+                    raise ValueError("Invalid decoded MPQ sector size")
+                result.extend(sector)
+            return bytes(result)
+
 except ImportError:
     _mpyq_module = None
     HAS_MPYQ = False
+    MpyqArchive = None
 
 VERBOSE = os.environ.get("MPQ_VERBOSE") == "1"
 DEFAULT_TIMEOUT = 120
@@ -216,7 +271,7 @@ def open_mpyq_archive(path: Path | str, *, listfile: bool = False):
             if offset is None:
                 raise ValueError("MPQ archive header was not found in container")
             view = _MPQOffsetView(stream, offset)
-        yield _mpyq_module.MPQArchive(view, listfile=listfile)
+        yield MpyqArchive(view, listfile=listfile)
     finally:
         stream.close()
 

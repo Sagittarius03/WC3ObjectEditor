@@ -836,6 +836,7 @@ class _TerrainPreloadTask(QRunnable):
                 water_key = terrain.main.decode("ascii", errors="replace") + "Sha"
                 self.signals.progress.emit(self.session, "Подготовка параметров воды…", 58)
                 water_override = root / "TerrainArt" / "Water.slk"
+                water_art = ""
                 for game in [None, *self.game_archives]:
                     try:
                         if game is None:
@@ -850,6 +851,7 @@ class _TerrainPreloadTask(QRunnable):
                                     value = float(row["height"])
                                     if math.isfinite(value):
                                         prepared["water_offset"] = value
+                                        water_art = row.get("texFile", "")
                                         found = True
                                         break
                             if found:
@@ -857,8 +859,17 @@ class _TerrainPreloadTask(QRunnable):
                     except (OSError, RuntimeError, KeyError, ValueError):
                         continue
                 assets = _Assets(root, self.game_archives)
+                if water_art:
+                    try:
+                        water_path = water_art if water_art.lower().endswith(".blp") else water_art+"00.blp"
+                        data = assets.texture(water_path, (None, None, None), threading.Event())
+                        if data:
+                            prepared["water_art"] = decode_blp(data)
+                    except (OSError, ValueError, RuntimeError):
+                        pass
                 self.signals.progress.emit(self.session, "Декодирование текстур ландшафта…", 72)
                 for rawcode in terrain.tiles:
+                    prepared["tile_decodes"][rawcode] = None
                     spec = prepared["catalog"].get(rawcode)
                     if not spec or not spec[1]:
                         continue
@@ -3787,7 +3798,11 @@ class MainWindow(QMainWindow):
         progress_layout.addWidget(self._terrain_progress_bar)
         self._terrain_progress_dialog.resize(430, 110)
         self._terrain_progress_dialog.show()
-        task = _TerrainPreloadTask(self.session, self.app_settings.discovered_game_mpqs())
+        if self._terrain_preload_session is self.session:
+            self._terrain_open_task = self._terrain_preload_task
+            self._terrain_preload_task.signals.progress.connect(self._on_terrain_open_progress)
+            return
+        task = _TerrainPreloadTask(self.session, self._terrain_archives())
         task.signals.progress.connect(self._on_terrain_open_progress)
         task.signals.finished.connect(self._on_terrain_open_prepared)
         self._terrain_open_task = task
@@ -3822,7 +3837,7 @@ class MainWindow(QMainWindow):
         try:
             from ui.terrain_editor import TerrainEditorDialog
             dialog = TerrainEditorDialog(
-                self.session, self.db, self.app_settings.discovered_game_mpqs(), self)
+                self.session, self.db, self._terrain_archives(), self, icon_cache=self.icons)
         except (ImportError, OSError, ValueError) as exc:
             QMessageBox.critical(self, tr("Ландшафт"), str(exc))
             return
@@ -3834,9 +3849,7 @@ class MainWindow(QMainWindow):
         dialog.changesApplied.connect(applied)
         self._show_tool("terrain", dialog)
 
-    def _start_terrain_preload(self, session):
-        self._terrain_preload_session = session
-        self.status.showMessage("Подготовка ландшафта в фоне…")
+    def _terrain_archives(self):
         archives = self.app_settings.discovered_game_mpqs()
         if not archives:
             fallback = Path(r"D:\Games\Warcraft III")
@@ -3844,7 +3857,13 @@ class MainWindow(QMainWindow):
                         ("war3xlocal.mpq", "war3local.mpq", "war3patch.mpq",
                          "war3x.mpq", "war3.mpq")
                         if (fallback / name).is_file()]
-        task = _TerrainPreloadTask(session, archives)
+        return archives
+
+    def _start_terrain_preload(self, session):
+        self._terrain_preload_session = session
+        self.status.showMessage("Подготовка ландшафта в фоне…")
+        task = _TerrainPreloadTask(session, self._terrain_archives())
+        self._terrain_preload_task = task
         task.signals.finished.connect(self._on_terrain_preloaded)
         self._terrain_preload_pool.start(task)
 
@@ -3852,6 +3871,9 @@ class MainWindow(QMainWindow):
         if session is not self.session:
             return
         self._terrain_preload_session = None
+        if self._terrain_open_task is self._terrain_preload_task:
+            self._on_terrain_open_prepared(session, result)
+            return
         if isinstance(result, Exception):
             self.status.showMessage(f"Не удалось предзагрузить ландшафт: {result}", 7000)
             return

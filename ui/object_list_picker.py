@@ -4,8 +4,7 @@ object_list_picker.py — обозреватель объектов карты.
 
 Исправления:
   • Поиск теперь включает editor_suffix (через ObjectRow.search_text).
-  • Иконки грузятся из кэша игры (~/.cache/wc3_game_icons/), если нет
-    локально — с дедупликацией (QPixmap кэшируется по icon_path).
+  • Иконки объектов загружаются через общий кэш редактора.
   • Показывает editor_suffix в скобках рядом с именем.
 """
 from __future__ import annotations
@@ -15,7 +14,7 @@ import hashlib
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
     QLineEdit, QPushButton, QLabel, QDialogButtonBox, QComboBox,
@@ -74,8 +73,7 @@ class ObjectListPickerDialog(QDialog):
         self.work_dir = Path(work_dir) if work_dir else None
         self._icon_cache = icon_cache
         self._result = current_value
-        self._game_cache = Path.home() / ".cache" / "wc3_game_icons"
-        self._pixmap_cache: dict[str, QPixmap | None] = {}
+        self._icon_items = {}
         if self._icon_cache is not None:
             self._icon_cache.signals.loaded.connect(self._on_icon_loaded)
 
@@ -148,41 +146,25 @@ class ObjectListPickerDialog(QDialog):
 
     # ── иконки ─────────────────────────────────────────────
 
-    def _get_icon(self, icon_path: str) -> QIcon | None:
-        if not icon_path:
-            return None
-        if icon_path in self._pixmap_cache:
-            pm = self._pixmap_cache[icon_path]
-            return QIcon(pm) if pm else None
-        pm = None
-        if self._icon_cache is not None:
-            icon = self._icon_cache.get(icon_path)
-            pixmap = icon.pixmap(24, 24)
-            if not pixmap.isNull():
-                pm = pixmap
-        self._pixmap_cache[icon_path] = pm
-        return QIcon(pm) if pm else None
-
-    def _on_icon_loaded(self, key: str, width: int, height: int,
-                        rgba: bytes):
-        if self._icon_cache is None or not hasattr(self, "tree"):
+    def _set_object_icon(self, item, path):
+        if not path or self._icon_cache is None:
             return
-        self._icon_cache.on_loaded(key, width, height, rgba)
-        normalized = key.replace("\\", "/").lower()
+        key = self._icon_cache._normalize_icon_path(path).lower()
+        self._icon_items.setdefault(key, []).append(item)
+        item.setIcon(0, self._icon_cache.get(path))
 
-        def walk(item: QTreeWidgetItem):
-            icon_path = (item.data(0, ROLE_ICON_PATH) or "")
-            if icon_path.replace("\\", "/").lower() == normalized:
-                item.setIcon(0, self._icon_cache.get(key))
-            for i in range(item.childCount()):
-                walk(item.child(i))
-
-        for i in range(self.tree.topLevelItemCount()):
-            walk(self.tree.topLevelItem(i))
+    def _on_icon_loaded(self, key: str, width: int, height: int, rgba: bytes):
+        items = self._icon_items.get(key)
+        if not items:
+            return
+        icon = self._icon_cache.get(key)
+        for item in items:
+            item.setIcon(0, icon)
 
     # ── сборка дерева ──────────────────────────────────────
 
     def _populate(self):
+        self._icon_items.clear()
         self.tree.blockSignals(True)
         self.tree.clear()
         kind_filter = (self.kind_combo.currentData()
@@ -255,9 +237,7 @@ class ObjectListPickerDialog(QDialog):
                 item.setData(0, ROLE_SEARCH, obj.search_text)
                 item.setData(0, ROLE_ICON_PATH, obj.icon_path)
 
-                icon = self._get_icon(obj.icon_path)
-                if icon:
-                    item.setIcon(0, icon)
+                self._set_object_icon(item, obj.icon_path)
 
             self._build_group_tree(group_node, child_path, groups, kind)
 

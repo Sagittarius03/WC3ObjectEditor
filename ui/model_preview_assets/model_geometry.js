@@ -16,7 +16,7 @@ function modelBounds(model, geosets = model.Geosets) {
     if (min.every(Number.isFinite)) {
         const center = min.map((value, axis) => (value + max[axis]) / 2);
         const radius = Math.max(0.01, Math.hypot(...max.map((value, axis) => value - min[axis])) / 2);
-        return { center, radius, floor: min[2] };
+        return { center, radius, floor: min[2], min, max };
     }
     // Emitter-only effects can have no geosets. Frame their declared extent.
     const low = Array.from(model.Info.MinimumExtent || [0, 0, 0]);
@@ -25,7 +25,8 @@ function modelBounds(model, geosets = model.Geosets) {
     if (!center.every(Number.isFinite)) center = [0, 0, 0];
     const extent = Math.hypot(...high.map((value, axis) => value - low[axis])) / 2;
     const radius = Math.max(extent || 0, model.Info.BoundsRadius || 0) || 32;
-    return { center, radius, floor: Number.isFinite(low[2]) ? low[2] : 0 };
+    return { center, radius, floor: Number.isFinite(low[2]) ? low[2] : 0,
+        min: center.map(value=>value-radius*.5), max: center.map(value=>value+radius*.5) };
 }
 
 function dot(a, b) {

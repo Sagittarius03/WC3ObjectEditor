@@ -1,6 +1,8 @@
 "use strict";
 
 const canvas = document.querySelector("canvas");
+const renderCanvas = document.createElement("canvas");
+const display = canvas.getContext("2d", {alpha:false});
 const selectionBox = document.getElementById("selection-box");
 const teamColors = [
     [1,.03,.03], [.1,.32,1], [.1,.88,.76], [.55,.15,.8], [1,.92,.12], [1,.52,.08],
@@ -8,21 +10,36 @@ const teamColors = [
 ];
 let gl, bridge, grid, camera, floor, points, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
-let clipDistance = 480;
+let clipDistance = 640;
+const maxRegionRadius=192, baseRegionRadius=64;
 let active = false, mode = "pan", brushSize = 1, square = false, hover;
-let firstFrameSent = false;
+let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
-let lastViewSignature = "";
+let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
+let interactiveUntil = 0, settleTimer;
 let places = [];
+let placesByKey = new Map();
 let layers = {terrain:true, water:true, doodads:true, units:true, lighting:true, grid:false};
 const models = new Map();
 
 function from64(value) {
-    return Uint8Array.from(atob(value), char => char.charCodeAt(0));
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value);
+    const bytes = atob(value);
+    const result = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) result[i] = bytes.charCodeAt(i);
+    return result;
 }
 
 function schedule() {
-    if (active && !frame) frame = requestAnimationFrame(draw);
+    if (!active || frame || (!initialRenderRequested && !initialFrameComplete)) return;
+    frame = requestAnimationFrame(()=>{
+        try {
+            draw();
+        } catch (error) {
+            active=false;
+            bridge.engineError(String(error));
+        }
+    });
 }
 
 function markModelReady(key, model) {
@@ -79,10 +96,13 @@ function initGround() {
         in vec3 world;
         in float wetness;
         uniform sampler2DArray art;
+        uniform sampler2D waterArt;
+        uniform bool hasWaterArt;
         uniform int wideAtlases, missingAtlases;
         uniform usampler2D tileData;
         uniform ivec2 origin, dimensions;
         uniform vec2 pointer;
+        uniform vec4 playable;
         uniform float radius;
         uniform bool square, waterLayer, lighting, gridLines;
         out vec4 outputColor;
@@ -129,16 +149,29 @@ function initGround() {
             ivec2 cell = ivec2(floor(p));
             vec3 color = waterLayer ? vec3(0.) : groundColor(cell,fract(p));
             vec3 normal = normalize(cross(dFdx(world), dFdy(world)));
-            if (lighting) color *= .58 + .42 * max(0.0, dot(normal, normalize(vec3(-.43,-.55,1))));
+            if (lighting) {
+                float diffuse = max(0.0, dot(normal, normalize(vec3(-.43,-.55,1))));
+                color *= .65 + .41 * diffuse;
+            }
             if (waterLayer) {
                 if (wetness <= .005) discard;
                 float depth = smoothstep(.025,.48,wetness);
-                float wave = .5 + .25*sin(world.x*6.3 + world.y*9.7)
-                                 + .25*sin(world.x*8.9 - world.y*4.1);
+                vec2 waves = world.xy * vec2(8.7, 13.1);
+                float wave = .55*sin(waves.x + waves.y + 1.8*sin(waves.y*.37))
+                           + .30*sin(waves.y*2.9 - waves.x*.51)
+                           + .15*sin(waves.x*3.1 + waves.y*.73);
                 vec3 shallows = vec3(.20,.39,.53);
-                vec3 deepWater = vec3(.12,.15,.72);
+                vec3 deepWater = vec3(.07,.12,.53);
                 color = mix(shallows,deepWater,depth);
-                color += vec3(.055,.075,.15) * (wave-.5);
+                if (hasWaterArt) {
+                    vec3 surface = texture(waterArt, world.xy*.5).rgb;
+                    float detail = dot(surface, vec3(.299,.587,.114));
+                    color *= .72+.74*detail;
+                } else {
+                    color += vec3(.043,.062,.115) * wave;
+                }
+                float shore = smoothstep(.009,.033,wetness) * (1.-smoothstep(.048,.105,wetness));
+                color = mix(color, vec3(.62,.72,.71), shore*(.23+.16*wave));
             }
             if (!waterLayer) {
                 uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
@@ -150,6 +183,8 @@ function initGround() {
                 vec2 line = abs(fract(world.xy-.5)-.5) / max(fwidth(world.xy), vec2(.0001));
                 color = mix(color, vec3(.76,.82,.83), (1.0-min(1.0,min(line.x,line.y)))*.43);
             }
+            vec2 playableEdge = min(world.xy-playable.xy, playable.zw-world.xy);
+            color *= mix(.27, 1., smoothstep(-.09,.12,min(playableEdge.x, playableEdge.y)));
             vec2 offset = abs(world.xy - pointer);
             float range = square ? max(offset.x,offset.y) : length(offset);
             float edge = max(.035, fwidth(range)*1.3);
@@ -157,19 +192,28 @@ function initGround() {
             if (radius > 0.0) color = mix(color, vec3(1.,.81,.37), ring*.92);
             float waterOpacity = mix(.48,.92,smoothstep(.015,.46,wetness));
             outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
-        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","wideAtlases","missingAtlases"]);
+        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.art);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 512, 256, 16);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 4, gl.RGBA8, 512, 256, 16);
     result.wideAtlases = 0;
     result.missingAtlases = 0;
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 3);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     result.tiles = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, result.tiles);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+    result.waterArt = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, result.waterArt);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,
+                  new Uint8Array([128,128,128,255]));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    result.hasWaterArt = false;
 
     result.ground = {}, result.water = {};
     for (const mesh of [result.ground, result.water]) {
@@ -179,6 +223,10 @@ function initGround() {
         bindFloats(mesh.vao, mesh.buffer, 0, 3, 16, 0);
         bindFloats(mesh.vao, mesh.buffer, 1, 1, 16, 12);
     }
+    result.ground.indices = gl.createBuffer();
+    gl.bindVertexArray(result.ground.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,result.ground.indices);
+    gl.bindVertexArray(null);
     return result;
 }
 
@@ -189,25 +237,48 @@ function initPoints() {
         layout(location=2) in float size;
         uniform mat4 view, projection;
         out vec3 tint;
+        flat out float ring;
         void main() {
             tint = color;
+            ring = size < 0. ? 1. : 0.;
             gl_Position = projection * view * vec4(point, 1.0);
-            gl_PointSize = size;
+            gl_PointSize = abs(size);
         }`, `#version 300 es
         precision mediump float;
         in vec3 tint;
+        flat in float ring;
+        uniform bool shadows;
         out vec4 outputColor;
         void main() {
-            float d = length(gl_PointCoord - vec2(.5));
+            vec2 uv=gl_PointCoord-vec2(.5);
+            if (shadows) {
+                float edge=length(vec2(uv.x,uv.y*1.65));
+                if (edge>.49) discard;
+                outputColor=vec4(.035,.027,.018,.29*(1.-smoothstep(.20,.49,edge)));
+                return;
+            }
+            float d = length(uv);
             if (d > .49) discard;
+            if (ring > .5) {
+                vec2 offset = gl_PointCoord - vec2(.5);
+                float rays = cos(atan(offset.y,offset.x)*8.);
+                if (d < .31 || d > .41 + .075*rays) discard;
+            }
             outputColor = vec4(tint * (d > .32 ? .68 : 1.0), 1.0);
-        }`, ["view","projection"]);
+        }`, ["view","projection","shadows"]);
     result.vao = gl.createVertexArray();
     result.buffer = gl.createBuffer();
     bindFloats(result.vao, result.buffer, 0, 3, 28, 0);
     bindFloats(result.vao, result.buffer, 1, 3, 28, 12);
     bindFloats(result.vao, result.buffer, 2, 1, 28, 24);
     return result;
+}
+
+function uploadWater(width,height,encoded) {
+    gl.bindTexture(gl.TEXTURE_2D,floor.waterArt);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,from64(encoded));
+    gl.generateMipmap(gl.TEXTURE_2D);
+    floor.hasWaterArt=true;
 }
 
 function uploadTile(index, color, encoded, extended) {
@@ -225,39 +296,92 @@ function uploadTile(index, color, encoded, extended) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, floor.art);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, 512, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    floor.refreshMipmaps = true;
     schedule();
 }
 
-function meshData(waterLayer) {
-    const {x, y, w, h, elevation: ground, water, cells} = grid;
-    const out = new Float32Array((w-1)*(h-1)*24);
-    let next = 0;
-    const corners = [[0,0],[1,0],[0,1],[1,0],[1,1],[0,1]];
-    for (let row=0; row<h-1; row++) {
-        for (let col=0; col<w-1; col++) {
-            const i = row*w+col;
-            let surface = 0;
-            if (waterLayer) {
-                const wet = [i,i+1,i+w,i+w+1].filter(v => cells[v*4+2]);
-                if (!wet.some(v => water[v] > ground[v])) continue;
-                surface = wet.reduce((sum,v) => sum+water[v],0) / wet.length;
-            }
-            for (const [dx,dy] of corners) {
-                const vertex = i + dy*w + dx;
-                const wet = cells[vertex*4+2] !== 0;
-                const z = waterLayer ? (wet ? water[vertex] : surface) : ground[vertex];
-                const depth = waterLayer && wet ? z-ground[vertex] : 0;
-                out[next++] = x+col+dx;
-                out[next++] = y+row+dy;
-                out[next++] = z;
-                out[next++] = Math.max(0, Math.min(.63, depth*1.28));
-            }
+function uploadGroundMesh() {
+    const {x,y,w,h,elevation}=grid;
+    const mesh=floor.ground;
+    const vertices=new Float32Array(w*h*4);
+    let offset=0;
+    for (let row=0;row<h;row++) {
+        for (let col=0;col<w;col++) {
+            vertices[offset++]=x+col;
+            vertices[offset++]=y+row;
+            vertices[offset++]=elevation[row*w+col];
+            offset++;
         }
     }
-    return out.subarray(0,next);
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW);
+    if (mesh.width===w && mesh.height===h) return;
+    const indices=new Uint32Array((w-1)*(h-1)*6);
+    offset=0;
+    for (let row=0;row<h-1;row++) {
+        for (let col=0;col<w-1;col++) {
+            const i=row*w+col;
+            indices[offset++]=i;
+            indices[offset++]=i+1;
+            indices[offset++]=i+w;
+            indices[offset++]=i+1;
+            indices[offset++]=i+w+1;
+            indices[offset++]=i+w;
+        }
+    }
+    gl.bindVertexArray(mesh.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.indices);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    mesh.count=indices.length;
+    mesh.width=w;
+    mesh.height=h;
+}
+
+function uploadWaterMesh() {
+    const {x,y,w,h,elevation,water,cells}=grid;
+    const mesh=floor.water;
+    const quads=[];
+    const corners=[0,1,w,w+1];
+    for (let row=0;row<h-1;row++) {
+        for (let col=0;col<w-1;col++) {
+            const i=row*w+col;
+            let total=0, count=0, submerged=false;
+            for (const corner of corners) {
+                const v=i+corner;
+                if (!cells[v*4+2]) continue;
+                total+=water[v];
+                count++;
+                submerged ||= water[v]>elevation[v];
+            }
+            if (submerged) quads.push(i,total/count);
+        }
+    }
+    const vertices=new Float32Array(quads.length*12);
+    const triangles=[0,1,w,1,w+1,w];
+    let offset=0;
+    for (let i=0;i<quads.length;i+=2) {
+        const cell=quads[i], surface=quads[i+1];
+        for (const corner of triangles) {
+            const v=cell+corner, wet=cells[v*4+2]!==0;
+            vertices[offset++]=x+v%w;
+            vertices[offset++]=y+Math.floor(v/w);
+            vertices[offset++]=wet ? water[v] : surface;
+            vertices[offset++]=wet ? Math.max(0,Math.min(.63,(water[v]-elevation[v])*1.28)) : 0;
+        }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW);
+    mesh.count=vertices.length/4;
 }
 
 function loadGrid(json) {
+    if (floor.refreshMipmaps) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, floor.art);
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+        floor.refreshMipmaps = false;
+    }
     const data = JSON.parse(json);
     grid = {
         ...data, elevation: new Float32Array(from64(data.elevation).buffer),
@@ -266,14 +390,41 @@ function loadGrid(json) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, floor.tiles);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8UI, grid.w, grid.h, 0, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, grid.cells);
-    for (const [mesh,isWater] of [[floor.ground,false],[floor.water,true]]) {
-        const vertices = meshData(isWater);
-        gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
-        gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.DYNAMIC_DRAW);
-        mesh.count = vertices.length/4;
-    }
+    uploadGroundMesh();
+    uploadWaterMesh();
     schedule();
     bridge.sceneReady();
+}
+
+function loadGridPatch(json) {
+    if (!grid) return;
+    const data=JSON.parse(json);
+    const left=data.x-grid.x, bottom=data.y-grid.y;
+    if (left<0 || bottom<0 || left+data.w>grid.w || bottom+data.h>grid.h) return;
+    const elevation=new Float32Array(from64(data.elevation).buffer);
+    const water=new Float32Array(from64(data.water).buffer);
+    const cells=from64(data.cells);
+    const vertices=new Float32Array(data.w*4);
+    let waterChanged=false;
+    gl.bindBuffer(gl.ARRAY_BUFFER,floor.ground.buffer);
+    for (let row=0;row<data.h;row++) {
+        const src=row*data.w, dst=(bottom+row)*grid.w+left;
+        grid.elevation.set(elevation.subarray(src,src+data.w),dst);
+        grid.water.set(water.subarray(src,src+data.w),dst);
+        for (let i=0;i<data.w;i++) {
+            waterChanged ||= !!(grid.cells[(dst+i)*4+2] || cells[(src+i)*4+2]);
+            vertices[i*4]=data.x+i;
+            vertices[i*4+1]=data.y+row;
+            vertices[i*4+2]=elevation[src+i];
+        }
+        grid.cells.set(cells.subarray(src*4,(src+data.w)*4),dst*4);
+        gl.bufferSubData(gl.ARRAY_BUFFER,dst*16,vertices);
+    }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,floor.tiles);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,left,bottom,data.w,data.h,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,cells);
+    if (waterChanged) uploadWaterMesh();
+    schedule();
 }
 
 function groundHeight(x,y) {
@@ -301,10 +452,11 @@ function cameraFor(aspect) {
 function viewMatrix(x=0,y=0,z=0,scale=1,angle=0) {
     const {right,up,back,eye}=camera;
     const rel=[x-eye[0],y-eye[1],z-eye[2]], c=Math.cos(angle), s=Math.sin(angle);
-    const u=[c*scale,s*scale,0], v=[-s*scale,c*scale,0];
+    const [sx,sy,sz]=Array.isArray(scale) ? scale : [scale,scale,scale];
+    const u=[c*sx,s*sx,0], v=[-s*sy,c*sy,0];
     return new Float32Array([
         dot(right,u),dot(up,u),dot(back,u),0, dot(right,v),dot(up,v),dot(back,v),0,
-        right[2]*scale,up[2]*scale,back[2]*scale,0,
+        right[2]*sz,up[2]*sz,back[2]*sz,0,
         dot(right,rel),dot(up,rel),dot(back,rel),1
     ]);
 }
@@ -320,10 +472,11 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.waterLayer,waterLayer);
     gl.uniform1i(u.lighting,layers.lighting);
     gl.uniform1i(u.gridLines,layers.grid);
+    gl.uniform4f(u.playable,...grid.playable);
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
     gl.uniform2f(u.pointer,...(hover || [-1000,-1000]));
-    const editable = hover && !["pan","select","move","place"].includes(mode);
+    const editable = hover && !["pan","select","move","place","mark"].includes(mode);
     gl.uniform1f(u.radius,editable ? brushSize-.5 : 0);
     gl.uniform1i(u.square,square);
     gl.activeTexture(gl.TEXTURE0);
@@ -332,9 +485,14 @@ function drawTerrain(waterLayer) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,floor.tiles);
     gl.uniform1i(u.tileData,1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D,floor.waterArt);
+    gl.uniform1i(u.waterArt,2);
+    gl.uniform1i(u.hasWaterArt,floor.hasWaterArt);
     const mesh=waterLayer ? floor.water : floor.ground;
     gl.bindVertexArray(mesh.vao);
-    gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    if (waterLayer) gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    else gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0);
     gl.bindVertexArray(null);
 }
 
@@ -382,23 +540,38 @@ function retireModels(keys) {
 function loadTexture(key,path,encoded) {
     const model=models.get(key);
     if (!model) return;
-    if (!encoded) {
-        const placeholder=new ImageData(new Uint8ClampedArray([150,158,168,255]),1,1);
-        model.renderer.setTextureImageData(path,[placeholder]);
+    function placeholder() {
+        const image=new ImageData(new Uint8ClampedArray([150,158,168,255]),1,1);
+        model.renderer.setTextureImageData(path,[image]);
+    }
+    function finish(upload) {
+        if (models.get(key)!==model) return;
+        try {
+            upload();
+        } catch (error) {
+            bridge.textureUploadFailed(path,String(error));
+            if (upload!==placeholder) {
+                try {
+                    placeholder();
+                } catch (fallbackError) {
+                    console.warn(String(fallbackError));
+                }
+            }
+        }
         model.loading.delete(path);
         markModelReady(key,model);
         schedule();
+    }
+    if (!encoded) {
+        finish(placeholder);
         return;
     }
     const image=new Image();
-    image.onload=()=>{
-        if (models.get(key)!==model) return;
-        model.renderer.setTextureImage(path,image);
-        model.loading.delete(path);
-        markModelReady(key,model);
-        schedule();
-    };
-    image.onerror=()=>loadTexture(key,path,"");
+    image.onload=()=>finish(()=>model.renderer.setTextureImage(path,image));
+    image.onerror=()=>finish(()=>{
+        bridge.textureUploadFailed(path,"PNG не декодируется");
+        placeholder();
+    });
     image.src="data:image/png;base64,"+encoded;
 }
 
@@ -410,45 +583,181 @@ function projectionPoint(x,y,z) {
         dot(relative,camera.up)*camera.f/depth,depth];
 }
 
-function drawObjects() {
+function placementShape(entry, model) {
+    const bounds=model?.bounds, angle=entry[7];
+    const cached=entry[13];
+    if (cached && cached.bounds===bounds && cached.angle===angle) return cached;
+    const scale=Array.isArray(entry[8]) ? entry[8].map(value=>value/128) : [1/128,1/128,1/128];
+    const radians=angle*Math.PI/180, cos=Math.cos(radians), sin=Math.sin(radians);
+    let x=0,y=0,z=.1,radius=.2;
+    if (bounds) {
+        const dx=bounds.center[0]*scale[0], dy=bounds.center[1]*scale[1];
+        x=dx*cos-dy*sin;
+        y=dx*sin+dy*cos;
+        z=bounds.center[2]*scale[2];
+        radius=bounds.radius*Math.max(...scale);
+    }
+    const shape={bounds,angle,radians,cos,sin,scale,x,y,z,radius};
+    entry[13]=shape;
+    return shape;
+}
+
+function drawObjects(interacting) {
     const markers=[];
     const visible = [];
+    const now=performance.now();
+    const halfX=camera.aspect/camera.f, halfY=1/camera.f;
+    const boundX=Math.hypot(1,halfX), boundY=Math.hypot(1,halfY);
     for (const entry of places) {
-        const [x,y,z,,id] = entry;
-        if (!layers[id.startsWith("d") ? "doodads" : "units"]) continue;
-        const p = projectionPoint(x,y,z+.1);
-        if (p && Math.abs(p[0])<=1.38 && Math.abs(p[1])<=1.38) visible.push([entry,p[2]]);
+        const [x,y,z,key,,,,,,selected,kind]=entry;
+        if (!visibleObject(entry)) continue;
+        const model=models.get(key), shape=placementShape(entry,model);
+        const {radius}=shape;
+        const dx=x+shape.x-camera.eye[0], dy=y+shape.y-camera.eye[1], dz=z+shape.z-camera.eye[2];
+        const depth=-(dx*camera.back[0]+dy*camera.back[1]+dz*camera.back[2]);
+        if (depth+radius<.06 || depth-radius>clipDistance) continue;
+        const horizontal=dx*camera.right[0]+dy*camera.right[1]+dz*camera.right[2];
+        const vertical=dx*camera.up[0]+dy*camera.up[1]+dz*camera.up[2];
+        if (Math.abs(horizontal)>depth*halfX+radius*boundX ||
+            Math.abs(vertical)>depth*halfY+radius*boundY) continue;
+        const diameter=radius*camera.f*renderCanvas.height/Math.max(.06,depth);
+        const preserve=selected || kind==="unit" || kind==="item";
+        visible.push([entry,depth,diameter,preserve,model,shape]);
     }
-    // Retain nearest models at the draw limit, then blend from far to near.
+    const movingDetail = interacting && visible.length>110
+        ? new Set(visible.filter(row=>!row[3]).sort((a,b)=>a[1]-b[1] || b[2]-a[2]).slice(0,48).map(([entry])=>entry))
+        : null;
+    const detailed = (entry,preserve)=>!movingDetail || preserve || movingDetail.has(entry);
+    if (layers.shadows && layers.terrain) {
+        const shadows=[];
+        for (const [entry,depth,,preserve,model,shape] of visible) {
+            const [x,y]=entry;
+            if (!model?.readySent || !detailed(entry,preserve) || depth<=0) continue;
+            const radius=Math.min(2.7,shape.radius);
+            const sx=x+radius*.28, sy=y+radius*.32;
+            const height=groundHeight(sx,sy);
+            if (height!==undefined) {
+                const diameter=Math.min(94,radius*camera.f*renderCanvas.height/depth);
+                shadows.push(sx,sy,height+.035,0,0,0,diameter);
+            }
+        }
+        drawPoints(shadows,true);
+    }
+    // Blend far models before near ones.
     visible.sort((a,b)=>a[1]-b[1]);
     for (let index=visible.length-1; index>=0; index--) {
-        const [[x,y,z,key,,,owner,degrees,size,selected],depth] = visible[index];
-        const color=teamColors[owner] || [.75,.77,.71];
-        const model=models.get(key);
-        if (!model || model.loading.size) {
+        const [entry,,diameter,preserve,model,shape] = visible[index];
+        const [x,y,z,key,,,owner,,,selected,kind,rgb,startLocation] = entry;
+        const color=rgb || teamColors[owner] || [.75,.77,.71];
+        if (startLocation) {
+            if (selected) markers.push(x,y,z+.12,1,.91,.48,-34);
+            markers.push(x,y,z+.15,...color,-28);
+            continue;
+        }
+        if (kind==="mark") {
+            if (selected) markers.push(x,y,z+.1,1,.94,.65,17);
+            markers.push(x,y,z+.12,...color,12);
+            continue;
+        }
+        if (!model || model.loading.size || (model.retryAfter || 0)>now) {
             markers.push(x,y,z+.12,...(selected?[1,.77,.24]:color),selected?10:5);
+            continue;
+        }
+        if (!detailed(entry,preserve)) {
+            // Keep a lightweight indication of small distant objects during interaction.
+            const pointSize=Math.min(8,Math.max(2,diameter/3));
+            const tint=kind==="doodad" || kind==="destructable" ? [.29,.35,.21] : color;
+            markers.push(x,y,z+.18,...tint,pointSize);
             continue;
         }
         const {renderer}=model;
         try {
-            const scale=size/128, angle=degrees*Math.PI/180;
-            const cos=Math.cos(angle),sin=Math.sin(angle);
+            const {scale,radians,cos,sin}=shape;
             const dx=camera.eye[0]-x,dy=camera.eye[1]-y;
             renderer.setTeamColor(color);
-            renderer.setCamera([(dx*cos+dy*sin)/scale,(-dx*sin+dy*cos)/scale,
-                (camera.eye[2]-z)/scale],camera.quaternion);
+            renderer.setCamera([(dx*cos+dy*sin)/scale[0],(-dx*sin+dy*cos)/scale[1],
+                (camera.eye[2]-z)/scale[2]],camera.quaternion);
             renderer.setLightColor(selected ? [1.17,1.08,.75] : [1,1,1]);
-            renderer.render(viewMatrix(x,y,z,scale,angle),camera.projection,{});
-            if (selected) markers.push(x,y,z+.1,1,.77,.24,11);
+            renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,{});
+            if (model.renderIssue) {
+                model.renderIssue=false;
+                bridge.modelRenderRecovered(key);
+            }
         } catch (error) {
-            console.warn(String(error));
-            retireModels([key]);
+            model.retryAfter=performance.now()+650;
+            if (!model.renderIssue) {
+                model.renderIssue=true;
+                bridge.modelRenderIssue(key,String(error));
+                setTimeout(schedule,675);
+            }
+            markers.push(x,y,z+.12,...color,5);
         }
     }
+    drawPoints(markers);
+    return visible.filter(([entry])=>entry[9] && entry[10]!=="mark");
+}
+
+const ringVertices=Array.from({length:33},(_,step)=>{
+    const phase=step*Math.PI/16;
+    return [Math.cos(phase),Math.sin(phase)];
+});
+
+function drawSelectionRings(selected) {
+    const width=canvas.width, height=canvas.height;
+    display.save();
+    display.lineJoin="round";
+    display.lineCap="round";
+    for (const [entry] of selected) {
+        const [x,y,z,key,,,,degrees,scales,,kind]=entry;
+        const bounds=models.get(key)?.bounds;
+        const unit=kind==="unit";
+        const modelRadius=bounds ? footprint(bounds,scales) : .45;
+        // Weapon and effect geometry can extend far beyond a unit's base.
+        const radius=unit ? Math.max(.38,Math.min(1.25,modelRadius*.45)) : modelRadius;
+        const angle=degrees*Math.PI/180;
+        const centerX=bounds && !unit ? bounds.center[0]*scales[0]/128 : 0;
+        const centerY=bounds && !unit ? bounds.center[1]*scales[1]/128 : 0;
+        const cx=x+centerX*Math.cos(angle)-centerY*Math.sin(angle);
+        const cy=y+centerX*Math.sin(angle)+centerY*Math.cos(angle);
+        display.beginPath();
+        let started=false, clipped=false;
+        for (const [dx,dy] of ringVertices) {
+            const px=cx+radius*dx, py=cy+radius*dy;
+            const point=projectionPoint(px,py,(groundHeight(px,py) ?? z)+.06);
+            if (!point) { started=false; clipped=true; continue; }
+            const sx=(1+point[0])*width/2, sy=(1-point[1])*height/2;
+            if (started) display.lineTo(sx,sy);
+            else display.moveTo(sx,sy);
+            started=true;
+        }
+        if (!clipped) display.closePath();
+        display.lineWidth=5*width/canvas.clientWidth;
+        display.strokeStyle="#262017";
+        display.stroke();
+        display.lineWidth=2.4*width/canvas.clientWidth;
+        display.strokeStyle="#ffd34e";
+        display.stroke();
+    }
+    display.restore();
+}
+
+function footprint(bounds, scales) {
+    return Math.max(.38, Math.hypot((bounds.max[0]-bounds.min[0])*scales[0],
+                                    (bounds.max[1]-bounds.min[1])*scales[1])/256+.17);
+}
+
+function drawPoints(markers, shadows=false) {
     if (!markers.length) return;
-    gl.disable(gl.BLEND);
-    gl.depthMask(true);
+    if (shadows) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+    } else {
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+    }
     gl.useProgram(points.program);
+    gl.uniform1i(points.uniforms.shadows,shadows);
     gl.uniformMatrix4fv(points.uniforms.view,false,viewMatrix());
     gl.uniformMatrix4fv(points.uniforms.projection,false,camera.projection);
     gl.bindBuffer(gl.ARRAY_BUFFER,points.buffer);
@@ -456,36 +765,50 @@ function drawObjects() {
     gl.bindVertexArray(points.vao);
     gl.drawArrays(gl.POINTS,0,markers.length/7);
     gl.bindVertexArray(null);
+    if (shadows) {
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+    }
 }
 
 function draw() {
     frame=0;
     if (!active) return;
-    const ratio=Math.min(1.6,window.devicePixelRatio || 1);
+    const interacting=!!pointer || performance.now()<interactiveUntil;
+    const ratio=Math.min(interacting ? 1 : 1.5,window.devicePixelRatio || 1) *
+        (interacting && places.length>1400 ? .72 : 1);
     const width=Math.max(1,Math.round(canvas.clientWidth*ratio));
     const height=Math.max(1,Math.round(canvas.clientHeight*ratio));
     if (canvas.width!==width) canvas.width=width;
     if (canvas.height!==height) canvas.height=height;
+    if (renderCanvas.width!==width) renderCanvas.width=width;
+    if (renderCanvas.height!==height) renderCanvas.height=height;
     camera=cameraFor(width/height);
+    requestRegion();
     sendViewBounds();
     gl.viewport(0,0,width,height);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    gl.clearColor(.09,.12,.16,1);
+    gl.clearColor(.027,.033,.038,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     if (!grid) return;
     if (layers.terrain) drawTerrain(false);
-    drawObjects();
+    const selected=drawObjects(interacting);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     if (layers.water) drawTerrain(true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    if (!firstFrameSent) {
-        firstFrameSent=true;
+    // Present through the regular page surface. Qt on Windows can retain a
+    // black or edit-window-sized WebGL layer after the loading cover is removed.
+    display.drawImage(renderCanvas,0,0);
+    if (selected.length) drawSelectionRings(selected);
+    if (initialRenderRequested) {
+        initialRenderRequested=false;
+        initialFrameComplete=true;
         bridge.firstFrame();
     }
 }
@@ -511,7 +834,7 @@ function pickGroundNdc(x,y) {
         return height===undefined ? undefined : pz-height;
     };
     let last=0;
-    const max=Math.min(350,distance*4+20);
+    const max=Math.min(clipDistance, distance+maxRegionRadius*1.5);
     for (let t=.08; t<max; t+=Math.max(.15,t*.026)) {
         const value=above(t);
         if (value===undefined) continue;
@@ -531,50 +854,129 @@ function pickGroundNdc(x,y) {
 function sendViewBounds() {
     if (!bridge || !grid || !camera) return;
     const signature=[cx,cy,cz,azimuth,elevation,distance,canvas.clientWidth,canvas.clientHeight].join("|");
-    if (signature===lastViewSignature) return;
+    const now=performance.now();
+    if (signature===lastViewSignature || (pointer && now-lastBoundsUpdate<90)) return;
+    lastBoundsUpdate=now;
     lastViewSignature=signature;
     const points=[[-1,-1],[1,-1],[1,1],[-1,1]]
         .map(([x,y])=>pickGroundNdc(x,y)).filter(Boolean);
-    if (points.length<2) {
+    if (points.length<3) {
         bridge.viewBounds("null");
         return;
     }
-    const xs=points.map(point=>point[0]), ys=points.map(point=>point[1]);
-    bridge.viewBounds(JSON.stringify([
-        Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)
-    ]));
+    bridge.viewBounds(JSON.stringify(points));
+}
+
+function visibleObject(entry) {
+    return entry[10]==="mark" || layers[entry[4].startsWith("d") ? "doodads" : "units"];
+}
+
+function selectableObject(entry) {
+    return visibleObject(entry) && (entry[10]==="mark" || entry[10]===layers.selectionKind);
+}
+
+function rayBoxDepth(origin, direction, min, max) {
+    let near=0, far=Infinity;
+    for (let axis=0;axis<3;axis++) {
+        if (Math.abs(direction[axis])<1e-8) {
+            if (origin[axis]<min[axis] || origin[axis]>max[axis]) return Infinity;
+            continue;
+        }
+        const a=(min[axis]-origin[axis])/direction[axis];
+        const b=(max[axis]-origin[axis])/direction[axis];
+        near=Math.max(near,Math.min(a,b));
+        far=Math.min(far,Math.max(a,b));
+        if (near>far) return Infinity;
+    }
+    return near;
 }
 
 function pickObject(event) {
     const [nx,ny]=ndc(event);
+    const ray=camera.back.map((value,i)=>
+        -value+camera.right[i]*nx*camera.aspect/camera.f+camera.up[i]*ny/camera.f);
     let best,bestDepth=Infinity;
     for (const entry of places) {
-        const [x,y,z,id,key,,, ,size]=entry;
-        if (!layers[key.startsWith("d") ? "doodads" : "units"]) continue;
-        const model=models.get(id);
-        const radius=model ? Math.min(3.1,model.bounds.radius*size/128) : .22;
-        const point=projectionPoint(x,y,z+(model ? model.bounds.center[2]*size/128 : .1));
-        if (!point || point[2]>=bestDepth) continue;
-        const r=Math.max(7/canvas.clientHeight,radius*camera.f/point[2]);
-        if (Math.hypot((nx-point[0])*camera.aspect,ny-point[1])>r) continue;
-        const under=groundHeight(x,y);
-        if (under!==undefined && z+radius<under) continue;
-        best=entry;
-        bestDepth=point[2];
+        const [x,y,z,id,,,,degrees,scales,selected,kind,,startLocation]=entry;
+        if (!selectableObject(entry)) continue;
+        const bounds=models.get(id)?.bounds;
+        const pivot=projectionPoint(x,y,z);
+        if (!pivot || pivot[2]>clipDistance) continue;
+        let depth=Infinity;
+        if (bounds) {
+            const theta=degrees*Math.PI/180, c=Math.cos(theta), s=Math.sin(theta);
+            const dx=camera.eye[0]-x, dy=camera.eye[1]-y;
+            const origin=[dx*c+dy*s,dy*c-dx*s,camera.eye[2]-z];
+            const direction=[ray[0]*c+ray[1]*s,ray[1]*c-ray[0]*s,ray[2]];
+            const pad=Math.max(.09,6*pivot[2]/(canvas.clientHeight*camera.f));
+            depth=rayBoxDepth(origin,direction,
+                bounds.min.map((value,i)=>value*scales[i]/128-pad),
+                bounds.max.map((value,i)=>value*scales[i]/128+pad));
+        }
+        if (!bounds || (selected && !Number.isFinite(depth))) {
+            // Selected footprints and editor markers are interaction targets too.
+            const cx=bounds ? bounds.center[0]*scales[0]/128 : 0;
+            const cy=bounds ? bounds.center[1]*scales[1]/128 : 0;
+            const theta=degrees*Math.PI/180, c=Math.cos(theta), s=Math.sin(theta);
+            const gx=x+cx*c-cy*s, gy=y+cx*s+cy*c;
+            const floor=(groundHeight(gx,gy) ?? z)+.06;
+            const t=(floor-camera.eye[2])/ray[2];
+            const radius=bounds ? footprint(bounds,scales) : (startLocation ? .65 : .35);
+            if (t>0 && Math.hypot(camera.eye[0]+ray[0]*t-gx,camera.eye[1]+ray[1]*t-gy)<=radius) {
+                depth=t;
+            } else if (!bounds && Math.hypot((nx-pivot[0])*camera.aspect,ny-pivot[1])
+                       <= (kind==="mark" ? 20 : 17)/canvas.clientHeight) {
+                depth=pivot[2];
+            }
+        }
+        const under=groundHeight(x,y), top=bounds ? bounds.max[2]*scales[2]/128 : .3;
+        if (depth<bestDepth && (under===undefined || z+top>=under)) {
+            best=entry;
+            bestDepth=depth;
+        }
     }
     return best;
 }
 
-function requestRegion(force=false) {
-    if (!grid) return;
-    const half=Math.max(18,Math.ceil(distance*.94));
-    if (!force && requested && Math.abs(requested[0]-cx)<9
-        && Math.abs(requested[1]-cy)<9 && Math.abs(requested[2]-half)<10) return;
-    clearTimeout(requestTimer);
+function cameraRegionRadius() {
+    // At low elevation the upper corners can see much farther than zoom alone suggests.
+    const maxDepth=Math.min(clipDistance,distance+maxRegionRadius);
+    const height=Math.max(0,camera.eye[2]-cz)+3;
+    let extent=0;
+    for (const nx of [-1,1]) {
+        for (const ny of [-1,1]) {
+            const ray=camera.back.map((value,i)=>
+                -value+camera.right[i]*nx*camera.aspect/camera.f+camera.up[i]*ny/camera.f);
+            const depth=ray[2]<0 ? Math.min(maxDepth,height/-ray[2]) : maxDepth;
+            extent=Math.max(extent,Math.abs(camera.eye[0]+ray[0]*depth-cx),
+                            Math.abs(camera.eye[1]+ray[1]*depth-cy));
+        }
+    }
+    return Math.min(maxRegionRadius,Math.max(baseRegionRadius,Math.ceil((extent+14)/32)*32));
+}
+
+function requestRegion() {
+    if (!grid || !camera || requestTimer) return;
+    const half=cameraRegionRadius();
+    if (requested) {
+        const surplus=requested[2]-half;
+        const margin=Math.min(24,10+Math.max(0,surplus));
+        const nearby=Math.abs(requested[0]-cx)<margin && Math.abs(requested[1]-cy)<margin;
+        if (nearby && surplus>=0 && (surplus<64 || pointer || performance.now()<interactiveUntil)) return;
+    }
     requestTimer=setTimeout(()=>{
-        requested=[cx,cy,half];
-        bridge.region(cx,cy,half);
-    },75);
+        requestTimer=null;
+        if (!active) return;
+        requested=[cx,cy,cameraRegionRadius()];
+        bridge.region(...requested);
+    },55);
+}
+
+function zoomCamera(factor) {
+    extendInteraction();
+    distance=Math.max(4,Math.min(112,distance*factor));
+    clipDistance=Math.max(clipDistance,distance+4);
+    schedule();
 }
 
 function applyBrush(event,begin) {
@@ -603,7 +1005,14 @@ function navigation(event) {
     }
 }
 
+function extendInteraction() {
+    interactiveUntil=performance.now()+160;
+    clearTimeout(settleTimer);
+    settleTimer=setTimeout(schedule,170);
+}
+
 function panCamera(right, forward) {
+    if (!pointer) extendInteraction();
     cx+=right*camera.right[0]+forward*Math.cos(azimuth);
     cy+=right*camera.right[1]+forward*Math.sin(azimuth);
     if (grid) {
@@ -611,13 +1020,29 @@ function panCamera(right, forward) {
         cy=Math.max(.01,Math.min(grid.bounds[1]-.01,cy));
         cz=groundHeight(cx,cy) ?? cz;
     }
-    requestRegion();
     schedule();
 }
 
 canvas.tabIndex=0;
 canvas.addEventListener("keydown",event=>{
     if (!active || !camera) return;
+    if (!event.altKey && !event.metaKey && !event.shiftKey) {
+        const keypad=event.code.startsWith("Numpad");
+        const suffix=event.code.slice(6);
+        const letter=/^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key;
+        const key=keypad
+            ? ({Add:"+", Subtract:"-", Multiply:"*", Divide:"/"}[suffix] || suffix)
+            : ({PageUp:"PgUp", PageDown:"PgDown"}[letter] || letter);
+        const forwarded=keypad
+            ? key.length===1 && (event.ctrlKey ? "+-*/" : "12346789+-*/").includes(key)
+            : (event.ctrlKey ? ["a","c","v","x","p","F1","PgUp","PgDown"] : ["Home","End","PgUp","PgDown","d","t","u","F1"]).includes(key);
+        if (forwarded) {
+            event.preventDefault();
+            bridge.objectShortcut((event.ctrlKey ? "Ctrl+" : "")+(keypad ? "Num+" : "")+
+                                  (key.length===1 ? key.toUpperCase() : key));
+            return;
+        }
+    }
     const step=distance*(event.shiftKey ? .12 : .045);
     const direction={
         ArrowLeft:[-step,0], ArrowRight:[step,0],
@@ -643,10 +1068,20 @@ canvas.addEventListener("pointerdown",event=>{
     pointer={id:event.pointerId,button:event.button,
         orbit:(event.button===2 && event.ctrlKey) || (event.button===0 && event.shiftKey && mode!=="select"),
         x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
-        additive:event.ctrlKey || event.shiftKey,selectRect:false,started:false};
+        additive:event.shiftKey,selectRect:false,started:false};
     lastCell="";
     if (event.button!==0 || (event.shiftKey && mode!=="select") || mode==="pan") return;
-    if (mode!=="select") applyBrush(event,true);
+    if (mode==="select") {
+        const hit=pickObject(event);
+        if (hit?.[10] !== "mark" && (event.ctrlKey || (!event.shiftKey && hit?.[9]))) {
+            pointer.gesture=event.ctrlKey ? "rotate" : "move";
+            pointer.ground=pickGround(event);
+            pointer.lastUpdate=-Infinity;
+            bridge.beginObjectGesture(hit?.[4] || "", event.ctrlKey);
+        }
+    } else {
+        applyBrush(event,true);
+    }
     schedule();
 });
 canvas.addEventListener("pointermove",event=>{
@@ -654,7 +1089,12 @@ canvas.addEventListener("pointermove",event=>{
     if (pointer && event.pointerId===pointer.id) {
         if (mode==="select" && pointer.button===0 && !pointer.orbit) {
             const dx=event.clientX-pointer.startX, dy=event.clientY-pointer.startY;
-            if (Math.hypot(dx,dy)>4) {
+            if (pointer.gesture) {
+                if (Math.hypot(dx,dy)>4 || pointer.dragged) {
+                    pointer.dragged=true;
+                    updateGesture(event, pointer);
+                }
+            } else if (Math.hypot(dx,dy)>4) {
                 pointer.selectRect=true;
                 const bounds=canvas.getBoundingClientRect();
                 const left=Math.min(pointer.startX,event.clientX)-bounds.left;
@@ -670,23 +1110,47 @@ canvas.addEventListener("pointermove",event=>{
             if (point) bridge.editTerrain(...point,false);
         } else if (pointer.button!==0 || pointer.orbit || mode==="pan") {
             navigation(event);
-        } else if (!["select","place","move"].includes(mode)) {
+        } else if (!["select","place","move","mark"].includes(mode)) {
             applyBrush(event,false);
         }
     } else if (!pointer) {
-        hover=pickGround(event);
-        if (hover && performance.now()-lastEdit>75) {
-            bridge.hoverTerrain(...hover);
-            lastEdit=performance.now();
+        const now=performance.now();
+        const brush=!["pan","select","place","move","mark"].includes(mode);
+        if (brush || now-lastHoverUpdate>70) {
+            hover=pickGround(event);
+            if (now-lastHoverUpdate>70) {
+                if (hover) bridge.hoverTerrain(...hover);
+                const entry=pickObject(event);
+                canvas.title=mode==="select" || entry?.[10]==="mark" || entry?.[12] ? (entry?.[5] || "") : "";
+                lastHoverUpdate=now;
+            }
         }
-        canvas.title=mode==="select" ? (pickObject(event)?.[5] || "") : "";
+        if (!brush) return;
     }
     schedule();
 });
+function updateGesture(event, state, force=false) {
+    const now=performance.now();
+    if (!force && now-state.lastUpdate<28) return;
+    state.lastUpdate=now;
+    if (state.gesture==="rotate") {
+        bridge.updateObjectGesture(0,0,(event.clientX-state.startX)*.75);
+    } else {
+        const ground=pickGround(event);
+        if (ground && state.ground) {
+            bridge.updateObjectGesture(ground[0]-state.ground[0],ground[1]-state.ground[1],0);
+        }
+    }
+}
+
 function release(event, canceled=false) {
     if (pointer?.id!==event.pointerId) return;
     const current=pointer;
-    if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
+    if (current.gesture) {
+        if (!canceled && current.dragged) updateGesture(event,current,true);
+        const facing=!canceled && !current.dragged && current.gesture==="rotate" && pickGround(event);
+        bridge.endObjectGesture(...(facing || [0,0]),!!facing);
+    } else if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
         const additive=current.additive;
         if (current.selectRect) {
             const a=ndc({clientX:current.startX,clientY:current.startY});
@@ -696,7 +1160,7 @@ function release(event, canceled=false) {
             const keys=[];
             for (const entry of places) {
                 const [x,y,z,,key]=entry;
-                if (!layers[key.startsWith("d") ? "doodads" : "units"]) continue;
+                if (!selectableObject(entry) || entry[10]==="mark") continue;
                 const p=projectionPoint(x,y,z+.1);
                 if (p && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1) keys.push(key);
             }
@@ -708,6 +1172,7 @@ function release(event, canceled=false) {
     }
     selectionBox.style.display="none";
     pointer=null;
+    schedule();
 }
 canvas.addEventListener("pointerup",event=>release(event));
 canvas.addEventListener("pointercancel",event=>release(event,true));
@@ -722,16 +1187,15 @@ canvas.addEventListener("wheel",event=>{
     if (!active || !camera) return;
     event.preventDefault();
     if (event.ctrlKey) {
-        clipDistance=Math.max(distance+4,Math.min(640,clipDistance*Math.exp(event.deltaY*.002)));
+        extendInteraction();
+        clipDistance=Math.max(distance+4,Math.min(900,clipDistance*Math.exp(event.deltaY*.002)));
     } else {
-        distance=Math.max(4,Math.min(112,distance*Math.exp(event.deltaY*.001)));
-        clipDistance=Math.max(clipDistance,distance+4);
-        requestRegion();
+        zoomCamera(Math.exp(event.deltaY*.001));
     }
     schedule();
 },{passive:false});
 new ResizeObserver(schedule).observe(canvas);
-canvas.addEventListener("webglcontextlost",event=>{
+renderCanvas.addEventListener("webglcontextlost",event=>{
     event.preventDefault();
     active=false;
     bridge?.engineError("Контекст WebGL потерян.");
@@ -739,24 +1203,47 @@ canvas.addEventListener("webglcontextlost",event=>{
 new QWebChannel(qt.webChannelTransport,channel=>{
     bridge=channel.objects.preview;
     try {
-        gl=canvas.getContext("webgl2",{alpha:false,antialias:true});
+        gl=renderCanvas.getContext("webgl2",{alpha:false,antialias:true});
         if (!gl) throw new Error("Требуется WebGL 2.");
         floor=initGround();
         points=initPoints();
-        bridge.camera.connect((x,y,z)=>{
-            cx=x; cy=y; cz=z; distance=35; requested=[x,y,34]; hover=undefined;
+        bridge.camera.connect((x,y,z,resetZoom)=>{
+            cx=x; cy=y; cz=z; hover=undefined;
+            if (resetZoom) {
+                clearTimeout(requestTimer);
+                requestTimer=null;
+                distance=35;
+                requested=[x,y,baseRegionRadius];
+            }
             schedule();
         });
         bridge.grid.connect(loadGrid);
+        bridge.gridPatch.connect(loadGridPatch);
+        bridge.renderInitial.connect(()=>{initialRenderRequested=true;schedule();});
+        bridge.zoom.connect(factor=>zoomCamera(factor));
         bridge.layers.connect(value=>{layers=JSON.parse(value);schedule();});
         bridge.tile.connect(uploadTile);
-        bridge.placements.connect(json=>{places=JSON.parse(json);schedule();});
+        bridge.waterArt.connect(uploadWater);
+        bridge.placements.connect(json=>{
+            places=JSON.parse(json);
+            placesByKey=new Map(places.map(entry=>[entry[4],entry]));
+            schedule();
+        });
+        bridge.placementTransforms.connect(json=>{
+            for (const [key,x,y,z,angle] of JSON.parse(json)) {
+                const entry=placesByKey.get(key);
+                if (!entry) continue;
+                entry[0]=x; entry[1]=y; entry[2]=z; entry[7]=angle;
+            }
+            schedule();
+        });
         bridge.controls.connect((tool,radius,isSquare)=>{
             mode=tool; brushSize=radius; square=isSquare;
             canvas.style.cursor=mode==="pan" ? "grab" : "crosshair";
             schedule();
         });
         bridge.visible.connect(value=>{active=value;schedule();});
+        window.addEventListener("resize",schedule);
         bridge.model.connect(loadModel);
         bridge.retire.connect(raw=>retireModels(JSON.parse(raw)));
         bridge.texture.connect(loadTexture);
