@@ -7,6 +7,7 @@ datas = [
     (str(root / "icon.ico"), "."),
     (str(root / "wc3_metadata.db"), "."),
     (str(root / "ui" / "model_preview_assets"), "ui/model_preview_assets"),
+    (str(root / "assets" / "about"), "assets/about"),
 ]
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]

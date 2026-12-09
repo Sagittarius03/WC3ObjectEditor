@@ -119,7 +119,13 @@ class TerrainCanvas(QGraphicsView):
         self.rubber_band = QRubberBand(QRubberBand.Shape.Rectangle, self.viewport())
 
     def wheelEvent(self, event):
-        factor = 1.2 if event.angleDelta().y() > 0 else 1 / 1.2
+        delta = event.angleDelta().y()
+        if (event.modifiers() & Qt.KeyboardModifier.ControlModifier and delta and
+                (self.editor.selected_marks or self.editor.selected_mark in self.editor.marks)):
+            self.editor.scale_object((1 if delta > 0 else -1) * .25 * max(1, abs(delta)//120))
+            event.accept()
+            return
+        factor = 1.2 if delta > 0 else 1 / 1.2
         if 0.12 < self.transform().m11() * factor < 120:
             self.scale(factor, factor)
         event.accept()
@@ -256,11 +262,14 @@ class TerrainSurface(QGraphicsPixmapItem):
             for x in range(max(0, math.floor(rect.left())), min(terrain.width - 1, math.ceil(rect.right()))):
                 offset = terrain.offset(x, terrain.height - 2 - row)
                 tile = terrain.points[offset + 4]
-                if tile & 64 or (tile & 15) >= len(terrain.tiles):
-                    continue
-                sample = editor.tile_samples.get(terrain.tiles[tile & 15])
-                if sample is not None:
-                    painter.drawImage(QRectF(x, row, 1, 1), sample)
+                if not tile & 64 and (tile & 15) < len(terrain.tiles):
+                    sample = editor.tile_samples.get(terrain.tiles[tile & 15])
+                    if sample is not None:
+                        painter.drawImage(QRectF(x, row, 1, 1), sample)
+                if editor.visibility["blight"].isChecked() and tile & 32:
+                    painter.fillRect(QRectF(x, row, 1, 1), QColor(145, 52, 190, 75))
+                if editor.visibility["boundary"].isChecked() and tile & 128:
+                    painter.fillRect(QRectF(x, row, 1, 1), QColor(255, 90, 35, 90))
         painter.setOpacity(1.)
         if editor.visibility["grid"].isChecked():
             painter.setPen(QPen(QColor(164, 186, 201, 100), 0))
@@ -454,10 +463,24 @@ class MiniMap(QWidget):
                     x, y = editor.scene_point(*entry.xy)
                     painter.drawEllipse(QPointF(target.left()+x*sx, target.top()+y*sy), 3, 3)
             painter.setPen(Qt.PenStyle.NoPen)
-            for mark in editor.marks.values():
-                x, y = editor.scene_point(mark["x"], mark["y"])
-                painter.setBrush(QColor(mark["color"]))
-                painter.drawEllipse(QPointF(target.left()+x*sx, target.top()+y*sy), 3, 3)
+            if editor.marks_visible:
+                for mark in editor.marks.values():
+                    x, y = editor.scene_point(mark["x"], mark["y"])
+                    color = QColor(mark["color"])
+                    radius = float(mark.get("radius", 0)) / TILE_SIZE
+                    if radius > 0:
+                        area_color = QColor(color)
+                        area_color.setAlpha(35)
+                        painter.setBrush(area_color)
+                        painter.setPen(QPen(color, 1))
+                        painter.drawEllipse(QPointF(target.left()+x*sx, target.top()+y*sy),
+                                            radius*sx, radius*sy)
+                    painter.setPen(QPen(QColor("#14191f"), 1))
+                    painter.setBrush(QColor(mark["color"]))
+                    center = QPointF(target.left()+x*sx, target.top()+y*sy)
+                    painter.drawPolygon(QPolygonF([center+QPointF(0, 5), center+QPointF(-4, -1),
+                                                   center+QPointF(-4, -4), center+QPointF(0, -8),
+                                                   center+QPointF(4, -4), center+QPointF(4, -1)]))
             painter.setPen(QPen(QColor("#ffe08a"), 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if editor.views.currentIndex() == 0:
@@ -547,7 +570,7 @@ class PlacedObjectListModel(QAbstractListModel):
 
 class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
-    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — дальность · Ctrl+PgUp/PgDown — высота декораций"
+    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Ctrl+PgUp/PgDown — высота декораций"
 
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
         super().__init__(parent)
@@ -644,6 +667,12 @@ class TerrainEditorDialog(QDialog):
         self.resize(1210, 800)
         self._ui_settings = QSettings("wc3tools", "map_editor")
         self._load_marks()
+        from core.regions import read_regions
+        regions_path = self.session.extracted_dir / "war3map.w3r"
+        self.region_version, self.regions = read_regions(regions_path.read_bytes() if regions_path.is_file() else b"")
+        self.selected_region = None
+        self.marks_visible = self._ui_settings.value(
+            self._bookmark_setting_key() + "/visible", True, type=bool)
         self.make_ui()
         self.refresh_palette()
         self.refresh_scene()
@@ -778,6 +807,8 @@ class TerrainEditorDialog(QDialog):
                            ("Поднять", "raise"), ("Опустить", "lower"),
                            ("Выровнять", "flatten"), ("Сгладить", "smooth"),
                            ("Вода", "water"), ("Убрать воду", "dry"),
+                           ("Добавить порчу", "blight"), ("Убрать порчу", "clear_blight"),
+                           ("Граница", "boundary"), ("Убрать границу", "clear_boundary"),
                            ("Блокировать проход", "block"), ("Снять блокировку", "unblock"),
                            ("Разместить объект", "place"), ("Выбрать объект", "select"),
                            ("Переместить выбранный", "move"), ("Поставить метку", "mark")):
@@ -810,6 +841,7 @@ class TerrainEditorDialog(QDialog):
         add_action("Миникарта", "map", self.open_minimap)
         add_action("Поставить метку", "pin", lambda: self.set_tool("mark"))
         add_action("Метки карты", "map", self.open_bookmarks)
+        add_action("Области карты", "select", self.open_regions)
         self.help_button = QToolButton()
         self.help_button.setText("Клавиши")
         _set_svg_icon(self.help_button, "keyboard")
@@ -848,7 +880,30 @@ class TerrainEditorDialog(QDialog):
             button.clicked.connect(lambda _checked=False, step=factor: self.minimap.zoom(step))
             camera_buttons.addWidget(button)
         minimap_layout.addLayout(camera_buttons)
-        minimap_layout.addStretch()
+        self.mark_panel = QGroupBox("Метки карты")
+        mark_layout = QVBoxLayout(self.mark_panel)
+        mark_layout.setContentsMargins(6, 8, 6, 6)
+        self.marks_visibility = QCheckBox("Показывать метки")
+        self.marks_visibility.setChecked(self.marks_visible)
+        self.marks_visibility.toggled.connect(self.set_marks_visible)
+        mark_layout.addWidget(self.marks_visibility)
+        self.mark_list = QListWidget()
+        self.mark_list.setMinimumHeight(100)
+        self.mark_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.mark_list.currentItemChanged.connect(self._mark_list_selected)
+        self.mark_list.itemSelectionChanged.connect(self._mark_list_selection_changed)
+        self.mark_list.itemDoubleClicked.connect(lambda item: self._edit_mark_item(item))
+        mark_layout.addWidget(self.mark_list, 1)
+        mark_buttons = QHBoxLayout()
+        edit_mark_button = QPushButton("Изменить")
+        edit_mark_button.clicked.connect(self._edit_current_mark)
+        delete_mark_button = QPushButton("Удалить")
+        delete_mark_button.clicked.connect(self._delete_current_mark)
+        mark_buttons.addWidget(edit_mark_button)
+        mark_buttons.addWidget(delete_mark_button)
+        mark_layout.addLayout(mark_buttons)
+        minimap_layout.addWidget(self.mark_panel, 1)
+        self._refresh_mark_list()
         self.minimap_panel.setMaximumWidth(240)
         workspace_layout.addWidget(self.minimap_panel)
         workspace_layout.addWidget(self.views, 1)
@@ -905,6 +960,9 @@ class TerrainEditorDialog(QDialog):
             ("═", "Выровнять", "flatten"), ("≈", "Сгладить", "smooth")))
         self.make_tool_group(form, "Вода", (
             ("＋", "Добавить воду", "water"), ("−", "Убрать воду", "dry")))
+        self.make_tool_group(form, "Границы и порча", (
+            ("＋", "Добавить порчу", "blight"), ("−", "Убрать порчу", "clear_blight"),
+            ("▧", "Граница", "boundary"), ("×", "Убрать границу", "clear_boundary")))
         self.radius = QSpinBox()
         self.radius.setRange(1, 32)
         brush = QWidget()
@@ -958,7 +1016,8 @@ class TerrainEditorDialog(QDialog):
             ("✥", "Переместить", "move")))
         self.kind = QComboBox()
         for name, value in (("Юнит / здание","unit"), ("Предмет","item"), ("Декорация","doodad"),
-                            ("Разрушаемый объект","destructable")):
+                            ("Разрушаемый объект","destructable"), ("Область карты","region"),
+                            ("Метка карты","mark")):
             self.kind.addItem(name,value)
         self.kind.currentIndexChanged.connect(self._update_owner_editability)
         self.kind.currentIndexChanged.connect(self._change_object_kind)
@@ -1060,6 +1119,10 @@ class TerrainEditorDialog(QDialog):
         apply.setMinimumHeight(38)
         apply.clicked.connect(self.apply_selection)
         object_form.addRow(apply)
+        terrain_height = QPushButton("Подогнать декорации к рельефу")
+        terrain_height.setToolTip("Установить выбранным декорациям и разрушаемым объектам высоту поверхности под ними")
+        terrain_height.clicked.connect(self.align_decorations_to_terrain)
+        object_form.addRow(terrain_height)
         quick_edit = QPushButton("Быстро редактировать…")
         _set_svg_icon(quick_edit, "view")
         quick_edit.clicked.connect(self.edit_selection)
@@ -1147,6 +1210,21 @@ class TerrainEditorDialog(QDialog):
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.triggered.connect(self.edit_selection)
             self.views.addAction(action)
+        edit_mark_action = QAction("Редактировать метку", self)
+        edit_mark_action.setData("terrain_shortcut_edit_mark")
+        edit_mark_action.setShortcut(QSettings("wc3tools", "map_editor").value(
+            "terrain_shortcut_edit_mark", "F2", type=str))
+        edit_mark_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        edit_mark_action.triggered.connect(self.edit_selection)
+        self.views.addAction(edit_mark_action)
+        self.mark_list.addAction(edit_mark_action)
+        self.help_menu.addAction(edit_mark_action)
+        delete_mark_action = QAction("Удалить выбранную метку или метки", self.mark_list)
+        delete_mark_action.setShortcut(QKeySequence("Delete"))
+        delete_mark_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        delete_mark_action.triggered.connect(self._delete_current_mark)
+        self.mark_list.addAction(delete_mark_action)
+        self.help_menu.addAction(delete_mark_action)
         shortcuts = (
             ("Ctrl+Alt+Left", "Сдвинуть объект влево на шаг", lambda: self.nudge_object(-self.move_step.value(), 0, 0)),
             ("Ctrl+Alt+Right", "Сдвинуть объект вправо на шаг", lambda: self.nudge_object(self.move_step.value(), 0, 0)),
@@ -1156,8 +1234,8 @@ class TerrainEditorDialog(QDialog):
             ("Ctrl+Alt+PageDown", "Опустить объект на шаг", lambda: self.nudge_object(0, 0, -self.move_step.value())),
             ("Ctrl+Alt+Home", "Повернуть против часовой", lambda: self.rotate_object(-self.rotation_step.value())),
             ("Ctrl+Alt+End", "Повернуть по часовой", lambda: self.rotate_object(self.rotation_step.value())),
-            ("Ctrl+Alt+Comma", "Уменьшить масштаб", lambda: self.scale_object(-self.scale_step.value())),
-            ("Ctrl+Alt+Period", "Увеличить масштаб", lambda: self.scale_object(self.scale_step.value())),
+            ("Ctrl+Alt+Comma", "Уменьшить масштаб объекта / радиус метки", lambda: self.scale_object(-self.scale_step.value())),
+            ("Ctrl+Alt+Period", "Увеличить масштаб объекта / радиус метки", lambda: self.scale_object(self.scale_step.value())),
         )
         for keys, label, callback in shortcuts:
             setting_key = "terrain_shortcut_" + keys.replace("+", "_").casefold()
@@ -1219,10 +1297,11 @@ class TerrainEditorDialog(QDialog):
         for keys, sign, label in (("Ctrl+PgUp", 1, "Поднять декорации"),
                                   ("Ctrl+PgDown", -1, "Опустить декорации")):
             add(keys, label, lambda _=False, step=sign: self.nudge_decoration_height(step))
+        add("Alt+G", "Подогнать высоту декораций к рельефу", self.align_decorations_to_terrain)
         for keys, sign, axes in (("Num++", 1, (0, 1, 2)), ("Num+-", -1, (0, 1, 2)),
                                  ("Home", 1, (0, 1)), ("End", -1, (0, 1)),
                                  ("PgUp", 1, (2,)), ("PgDown", -1, (2,))):
-            add(keys, "Изменить масштаб декораций",
+            add(keys, "Изменить масштаб декораций / радиус метки",
                 lambda _=False, step=sign, dimensions=axes:
                 self.scale_object(step*self.scale_step.value(), dimensions, decorations_only=True))
         add("Ctrl+A", "Выделить объекты активного типа",
@@ -1368,11 +1447,19 @@ class TerrainEditorDialog(QDialog):
                        for axis in ("x", "y")):
                 continue
             color = QColor(str(mark.get("color", "#ffb644")))
+            try:
+                radius = float(mark.get("radius", 256))
+            except (TypeError, ValueError):
+                radius = 256.0
+            if not math.isfinite(radius):
+                radius = 256.0
             self.marks[str(len(self.marks))] = dict(
                 mark, name=str(mark["name"]), comment=str(mark.get("comment", "")),
+                radius=max(0.0, radius),
                 color=color.name() if color.isValid() else "#ffb644")
         self._next_mark = len(self.marks)
         self.selected_mark = None
+        self.selected_marks = set()
 
     @staticmethod
     def mark_tooltip(mark):
@@ -1382,12 +1469,113 @@ class TerrainEditorDialog(QDialog):
         self._ui_settings.setValue(self._bookmark_setting_key(),
                                    json.dumps(list(self.marks.values()), ensure_ascii=False))
         self._ui_settings.sync()
+        self._refresh_mark_list()
         self.refresh_placements()
 
+    def _refresh_mark_list(self):
+        if not hasattr(self, "mark_list"):
+            return
+        current_keys = set(self.selected_marks)
+        self.mark_list.blockSignals(True)
+        self.mark_list.clear()
+        selected_item = None
+        for key, mark in self.marks.items():
+            item = QListWidgetItem(mark["name"])
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            item.setToolTip(self.mark_tooltip(mark))
+            self.mark_list.addItem(item)
+            if key in current_keys:
+                item.setSelected(True)
+                selected_item = item
+        self.mark_list.setCurrentItem(selected_item)
+        self.mark_list.blockSignals(False)
+
+    def _mark_list_selection_changed(self):
+        keys = {item.data(Qt.ItemDataRole.UserRole) for item in self.mark_list.selectedItems()}
+        if not keys:
+            return
+        self.selected_marks = keys
+        current = self.mark_list.currentItem()
+        self.selected_mark = (current.data(Qt.ItemDataRole.UserRole)
+                              if current is not None else next(iter(keys)))
+        self.selected_region = None
+        self.selection = []
+        self.selected = None
+        self._selection_baseline = None
+        self._update_owner_editability()
+        self.selected_marks = keys
+        self.selected_mark = current.data(Qt.ItemDataRole.UserRole) if current is not None else next(iter(keys))
+        self.selection_label.setText(f"Выбрано меток: {len(keys)}" if len(keys) > 1
+                                     else self.mark_tooltip(self.marks[self.selected_mark]))
+        self.refresh_placements()
+
+    def set_marks_visible(self, visible):
+        self.marks_visible = bool(visible)
+        action = getattr(self, "visibility", {}).get("marks")
+        if action is not None and action.isChecked() != self.marks_visible:
+            action.setChecked(self.marks_visible)
+        self._ui_settings.setValue(self._bookmark_setting_key() + "/visible", self.marks_visible)
+        self._ui_settings.sync()
+        if hasattr(self, "minimap"):
+            self.minimap.update()
+        if hasattr(self, "viewport3d"):
+            self.viewport3d.send_controls()
+            self.viewport3d.invalidate(objects=True)
+        if hasattr(self, "canvas"):
+            self.refresh_placements()
+
+    def _mark_list_selected(self, current, _previous=None):
+        if current is None:
+            return
+        key = current.data(Qt.ItemDataRole.UserRole)
+        if key not in self.marks:
+            return
+        keys = {item.data(Qt.ItemDataRole.UserRole) for item in self.mark_list.selectedItems()}
+        self.select_marks(keys or (key,))
+        mark = self.marks[key]
+        x, y = self.scene_point(mark["x"], mark["y"])
+        self.canvas.centerOn(x, y)
+        self.viewport3d.navigate(x, self.terrain.height - 1 - y)
+
+    def _edit_mark_item(self, item):
+        if item is not None:
+            key = item.data(Qt.ItemDataRole.UserRole)
+            if key in self.marks:
+                self.select_mark(key)
+                self.edit_mark(key)
+
+    def _edit_current_mark(self):
+        key = self.selected_mark
+        if key is None and self.mark_list.currentItem():
+            key = self.mark_list.currentItem().data(Qt.ItemDataRole.UserRole)
+        if key in self.marks:
+            self.edit_mark(key)
+
+    def _delete_current_mark(self):
+        keys = set(self.selected_marks)
+        key = self.selected_mark
+        if key is None and self.mark_list.currentItem():
+            key = self.mark_list.currentItem().data(Qt.ItemDataRole.UserRole)
+        if not keys and key in self.marks:
+            keys.add(key)
+        self.remove_marks(keys)
+
     def select_mark(self, key):
+        self.select_marks((key,))
+
+    def select_marks(self, keys, additive=False):
+        keys = {str(key) for key in keys if str(key) in self.marks}
+        if additive:
+            keys |= self.selected_marks
+        self.selected_marks = keys
+        self.selected_mark = next(iter(keys), None)
+        self.selected_region = None
         self._update_selection([])
-        self.selected_mark = key
-        self.selection_label.setText(self.mark_tooltip(self.marks[key]))
+        self.selected_marks = keys
+        self.selected_mark = next(iter(keys), None)
+        self.selection_label.setText(f"Выбрано меток: {len(keys)}" if len(keys) > 1
+                                     else self.mark_tooltip(self.marks[self.selected_mark]) if keys else "")
+        self._refresh_mark_list()
         self.refresh_placements()
 
     def place_mark(self, point):
@@ -1405,6 +1593,13 @@ class TerrainEditorDialog(QDialog):
         layout = QFormLayout(dialog)
         name = QLineEdit(mark["name"])
         comment = QPlainTextEdit(mark["comment"])
+        radius = QDoubleSpinBox()
+        radius.setRange(0, 100000)
+        radius.setSingleStep(64)
+        radius.setDecimals(0)
+        radius.setSuffix(" ед.")
+        radius.setSpecialValueText("Выключена")
+        radius.setValue(float(mark.get("radius", 256)))
         color = QColor(mark["color"])
         button = QPushButton(color.name())
 
@@ -1418,6 +1613,7 @@ class TerrainEditorDialog(QDialog):
         button.clicked.connect(choose_color)
         layout.addRow("Название", name)
         layout.addRow("Комментарий", comment)
+        layout.addRow("Радиус области", radius)
         layout.addRow("Цвет", button)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
@@ -1427,14 +1623,24 @@ class TerrainEditorDialog(QDialog):
         if not dialog.exec():
             return False
         self.marks[key] = dict(mark, name=name.text().strip() or "Метка",
-                               comment=comment.toPlainText().strip(), color=color.name())
+                               comment=comment.toPlainText().strip(),
+                               radius=radius.value(), color=color.name())
         self._save_marks()
         return True
 
     def remove_mark(self, key):
-        del self.marks[key]
-        if self.selected_mark == key:
-            self.selected_mark = None
+        self.remove_marks((key,))
+
+    def remove_marks(self, keys):
+        keys = {str(key) for key in keys if str(key) in self.marks}
+        if not keys:
+            return
+        for key in keys:
+            del self.marks[key]
+        self.selected_marks -= keys
+        if self.selected_mark in keys:
+            self.selected_mark = next(iter(self.selected_marks), None)
+        self._refresh_mark_list()
         self._save_marks()
 
     def open_bookmarks(self):
@@ -1479,6 +1685,25 @@ class TerrainEditorDialog(QDialog):
         refresh()
         dialog.exec()
 
+    def open_regions(self):
+        from ui.region_editor import RegionEditorDialog
+        try:
+            RegionEditorDialog(self, self).exec()
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Области карты", str(exc))
+
+    def persist_regions(self):
+        from core.regions import sync_region_globals, write_regions
+        script_path = self.session.extracted_dir / "war3map.j"
+        script_before = script_path.read_bytes() if script_path.is_file() else b""
+        script_after = sync_region_globals(script_before, self.regions)
+        changes = {"war3map.w3r": write_regions(self.regions, self.region_version)}
+        if script_after != script_before:
+            changes["war3map.j"] = script_after
+        self.session.write_terrain_files(changes)
+        self.script = script_after
+        self.changesApplied.emit()
+
     def configure_shortcuts(self):
         actions = [action for action in self.actions() if action.data() and
                    str(action.data()).startswith("terrain_shortcut_")]
@@ -1513,7 +1738,38 @@ class TerrainEditorDialog(QDialog):
         if self.kind.currentData() in ("doodad", "destructable"):
             self.nudge_object(0, 0, direction*self.move_step.value())
 
+    def align_decorations_to_terrain(self):
+        if self.kind.currentData() not in ("doodad", "destructable"):
+            return
+        entries = [entry for entry in self._editable_group() if not entry.unit_file]
+        if not entries:
+            return
+        self.checkpoint()
+        for entry in entries:
+            x, y = entry.xy
+            entry.set_transform(x, y, self.terrain.height_at(x, y), entry.angle)
+        self.selection_label.setText(f"Высота подогнана к рельефу: {len(entries)}")
+        self._capture_property_baseline()
+        self.refresh_placements(geometry=True)
+
     def nudge_object(self, dx, dy, dz):
+        selected_marks = self.selected_marks or ({self.selected_mark} if self.selected_mark in self.marks else set())
+        if selected_marks:
+            if dx or dy:
+                for key in selected_marks:
+                    mark = self.marks[key]
+                    self.marks[key] = dict(mark, x=mark["x"]+dx, y=mark["y"]+dy)
+                self._save_marks()
+            return
+        if self.selected_region is not None:
+            region = next((item for item in self.regions if item.region_id == self.selected_region), None)
+            if region is not None and (dx or dy):
+                sx, sy = dx*TILE_SIZE, -dy*TILE_SIZE
+                region.left += sx; region.right += sx
+                region.bottom += sy; region.top += sy
+                self.persist_regions()
+                self.refresh_placements()
+            return
         entries = self._editable_group()
         if not entries:
             return
@@ -1537,6 +1793,25 @@ class TerrainEditorDialog(QDialog):
             self.finish_object_gesture(gesture)
 
     def scale_object(self, delta, axes=(0, 1, 2), *, decorations_only=False):
+        selected_marks = self.selected_marks or ({self.selected_mark} if self.selected_mark in self.marks else set())
+        if selected_marks:
+            for key in selected_marks:
+                mark = self.marks[key]
+                radius = max(0., float(mark.get("radius", 256)) + delta*256)
+                self.marks[key] = dict(mark, radius=radius)
+            self._save_marks()
+            return
+        if self.selected_region is not None:
+            region = next((item for item in self.regions if item.region_id == self.selected_region), None)
+            if region is not None:
+                cx, cy = (region.left+region.right)/2, (region.bottom+region.top)/2
+                half_x = max(0., (region.right-region.left)/2 + delta*256)
+                half_y = max(0., (region.top-region.bottom)/2 + delta*256)
+                region.left, region.right = cx-half_x, cx+half_x
+                region.bottom, region.top = cy-half_y, cy+half_y
+                self.persist_regions()
+                self.refresh_placements()
+            return
         entries = self._editable_group()
         if not entries or (decorations_only and self.kind.currentData() not in ("doodad", "destructable")):
             return
@@ -1675,10 +1950,14 @@ class TerrainEditorDialog(QDialog):
             ("terrain", "Рельеф", True, "Ctrl+T"),
             ("doodads", "Декорации", True, "Ctrl+D"),
             ("units", "Войска и предметы", True, "Ctrl+U"),
+            ("regions", "Области карты", True, ""),
+            ("marks", "Метки карты", self.marks_visible, ""),
             ("helpers", "Блокираторы", False, ""),
             ("water", "Вода", True, "W"),
             ("shadows", "Тени объектов", True, "S"),
             ("lighting", "Освещение рельефа", True, "L"),
+            ("blight", "Порча", True, ""),
+            ("boundary", "Границы", True, ""),
             ("grid", "Сетка", False, "G"),
         ):
             action = self.view_menu.addAction(label)
@@ -1688,7 +1967,7 @@ class TerrainEditorDialog(QDialog):
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             self.views.addAction(action)
             self.visibility[key] = action
-            action.toggled.connect(self.update_view_options)
+            action.toggled.connect(self.set_marks_visible if key == "marks" else self.update_view_options)
         self.view_menu.addSeparator()
         path = self.view_menu.addAction("Проходимость")
         path.setCheckable(True)
@@ -1734,6 +2013,14 @@ class TerrainEditorDialog(QDialog):
         self.minimap_panel.setVisible(self.minimap_panel.isHidden())
 
     def _change_object_kind(self, *_):
+        if self.kind.currentData() in ("region", "mark"):
+            self._update_selection([])
+            self.selected_mark = None
+            self.selected_marks.clear()
+            self.selected_region = None
+            self.refresh_placements()
+            self.viewport3d.send_controls()
+            return
         self.select_entry(None)
         self._schedule_placed_list_refresh()
         self.viewport3d.send_controls()
@@ -2026,15 +2313,49 @@ class TerrainEditorDialog(QDialog):
                 QPen(QColor("#fff0a6" if active else "#65d5ff"),.25 if active else .18))
             marker.setZValue(2)
         for key, mark in self.marks.items():
+            if not self.marks_visible:
+                break
             x, y = self.scene_point(mark["x"], mark["y"])
             color = QColor(mark["color"])
-            pin = scene.addEllipse(-5, -5, 10, 10, QPen(
+            radius = float(mark.get("radius", 256)) / TILE_SIZE
+            if radius > 0:
+                area_color = QColor(color)
+                area_color.setAlpha(45)
+                outline_color = QColor(color)
+                outline_color.setAlpha(190)
+                area = scene.addEllipse(x-radius, y-radius, radius*2, radius*2,
+                                        QPen(outline_color, 1.5), area_color)
+                area.setZValue(2.5)
+            hit = scene.addEllipse(-12, -30, 24, 32, QPen(Qt.PenStyle.NoPen),
+                                   QColor(color.red(), color.green(), color.blue(), 1))
+            hit.setPos(x, y)
+            hit.setFlag(hit.GraphicsItemFlag.ItemIgnoresTransformations)
+            hit.setZValue(2.9)
+            hit.setData(0, key)
+            hit.setToolTip(self.mark_tooltip(mark) or "Метка")
+            hit.setAcceptHoverEvents(True)
+            # Keep the pin a consistent screen size at every map zoom level.
+            # Its tip sits on the saved map coordinate; the rounded head makes
+            # it read as a location marker instead of another terrain dot.
+            pin_shape = QPainterPath()
+            pin_shape.moveTo(0, 0)
+            pin_shape.cubicTo(-2, -4, -11, -11, -11, -17)
+            pin_shape.arcTo(-11, -28, 22, 22, 180, -180)
+            pin_shape.cubicTo(11, -11, 2, -4, 0, 0)
+            pin_shape.closeSubpath()
+            pin = scene.addPath(pin_shape, QPen(
                 QColor("#fff0a6" if key == self.selected_mark else "#14191f"), 2), color)
             pin.setPos(x, y)
             pin.setFlag(pin.GraphicsItemFlag.ItemIgnoresTransformations)
             pin.setZValue(3)
             pin.setData(0, key)
-            pin.setToolTip(self.mark_tooltip(mark))
+            pin.setToolTip(self.mark_tooltip(mark) or "Метка")
+            pin.setAcceptHoverEvents(True)
+            center_dot = scene.addEllipse(-3, -23, 6, 6, QPen(Qt.PenStyle.NoPen),
+                                          QColor("#fff0d2"))
+            center_dot.setPos(x, y)
+            center_dot.setFlag(center_dot.GraphicsItemFlag.ItemIgnoresTransformations)
+            center_dot.setZValue(3.1)
         self.minimap.update()
 
     def _schedule_placed_list_refresh(self, *_):
@@ -2307,6 +2628,10 @@ class TerrainEditorDialog(QDialog):
                     t.set_water(cx, cy, mode == "water", surface_offset=self.water_offset)
                     if mode == "water":
                         self.pathing.set_tile(cx,cy,PATH_WALK|PATH_BUILD,True)
+                elif mode in ("blight", "clear_blight"):
+                    t.set_flag(cx, cy, 32, mode == "blight")
+                elif mode in ("boundary", "clear_boundary"):
+                    t.set_flag(cx, cy, 128, mode == "boundary")
                 elif flags:
                     self.pathing.set_tile(cx,cy,flags,mode=="block")
         if refresh:
@@ -2349,13 +2674,21 @@ class TerrainEditorDialog(QDialog):
         self.select_entry(self.object_at(point), additive=additive)
 
     def object_at(self, point):
+        # Hit-test in viewport pixels so objects remain equally easy to click
+        # when the map is zoomed far in or out.
+        click = self.canvas.mapFromScene(point)
+
         def distance(entry):
             x, y = self.scene_point(*entry.xy)
-            return (x-point.x())**2+(y-point.y())**2
+            screen = self.canvas.mapFromScene(QPointF(x, y))
+            return (screen-click).manhattanLength()
+
         closest = min(self._visible_selectable_entries(), key=distance, default=None)
-        return closest if closest is not None and distance(closest) < 1.5 else None
+        return closest if closest is not None and distance(closest) <= 16 else None
 
     def _visible_selectable_entries(self):
+        if self.kind.currentData() in ("region", "mark"):
+            return []
         entries = []
         for layer, files in (("units", self.units), ("doodads", self.decoration)):
             if not self.visibility[layer].isChecked():
@@ -2389,7 +2722,11 @@ class TerrainEditorDialog(QDialog):
         self._update_selection([entry] if entry is not None else [], additive)
 
     def _update_selection(self, entries, additive=False, *, sync_list=True):
-        self.selected_mark = None
+        if self.kind.currentData() not in ("mark", "region"):
+            self.selected_mark = None
+            self.selected_marks.clear()
+            self.selected_region = None
+            self._refresh_mark_list()
         kind = self.kind.currentData()
         entries = [entry for entry in entries if self._placement_kind(entry) == kind]
         selected = {id(entry): entry for entry in self.selection} if additive else {}
@@ -2474,8 +2811,13 @@ class TerrainEditorDialog(QDialog):
         self.refresh_placements()
 
     def remove_selection(self):
+        if self.selected_marks:
+            self.remove_marks(self.selected_marks)
+            return
         if self.selected_mark is not None:
             self.remove_mark(self.selected_mark)
+            return
+        if self.selected_region is not None:
             return
         entries = self._editable_group()
         if not entries:
