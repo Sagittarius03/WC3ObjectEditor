@@ -3510,10 +3510,12 @@ class MainWindow(QMainWindow):
                    error=error, log=log_directory() / "application.log"))
             self.status.showMessage(tr("Не удалось подготовить релиз карты"))
             return
-        map_out, mix_out = result
+        map_out, mix_out, warnings = result
         message = tr("Релизная карта готова:\n{map}", map=map_out)
         if mix_out:
             message += tr("\nMIX с ресурсами карты:\n{mix}", mix=mix_out)
+        if warnings:
+            message += "\n\n" + "\n".join(warnings)
         QMessageBox.information(self, tr("Релиз карты готов"), message)
         self.status.showMessage(tr("Релиз карты готов: {map}", map=map_out), 10000)
 

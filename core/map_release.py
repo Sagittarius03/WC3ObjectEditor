@@ -7,6 +7,7 @@ import logging
 import shutil
 import sqlite3
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,16 @@ def _run_optimizer(executable: Path, source: Path, output: Path,
 
 def _add_preserved_w3i(archive_path: Path, w3i_path: Path) -> None:
     """Restore the release metadata after optimizers that strip map headers."""
+    with archive_path.open("rb") as stream:
+        prefix = stream.read(4 * 1024 * 1024)
+    mpq_offset = prefix.find(b"MPQ\x1a")
+    if mpq_offset >= 0 and len(prefix) >= mpq_offset + 12:
+        header_size, archive_size = struct.unpack_from("<II", prefix, mpq_offset + 4)
+        logger.info("Optimized MPQ header: offset=%d header_size=%d archive_size=%d",
+                    mpq_offset, header_size, archive_size)
+        if not 32 <= header_size <= 208:
+            logger.warning("Optimizer produced a nonstandard MPQ header (size=%d)",
+                           header_size)
     before_mode = stat.S_IMODE(archive_path.stat().st_mode)
     logger.info("Optimized MPQ permissions before restore: %s", oct(before_mode))
     try:
@@ -165,6 +176,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 bool(options.get("loading_screen_image")))
 
     map_out.parent.mkdir(parents=True, exist_ok=True)
+    release_warnings: list[str] = []
     with tempfile.TemporaryDirectory(prefix="map_release_", dir=map_out.parent) as name:
         work = Path(name)
         snapshot = work / source_map.name
@@ -241,7 +253,36 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         final_stage = edited if should_optimize else snapshot
         if should_optimize:
             _run_optimizer(optimizer_path.resolve(), snapshot, edited, options, wine)
-            _add_preserved_w3i(edited, w3i_snapshot)
+            try:
+                _add_preserved_w3i(edited, w3i_snapshot)
+            except RuntimeError as first_error:
+                # VXJWTSOPT's script-optimization group can emit a protected
+                # MPQ that MPQEditor can read but cannot edit. Retry without
+                # that group so the release still contains the exact W3I we
+                # prepared, and tell the user that script optimization was
+                # skipped rather than silently losing it.
+                if not options.get("optimize_scripts") or options.get("protect_map"):
+                    raise
+                logger.warning(
+                    "Could not restore W3I after script optimization; retrying "
+                    "without --checkscriptstuff: %s", first_error)
+                edited.unlink(missing_ok=True)
+                Path(str(edited) + ".j").unlink(missing_ok=True)
+                retry_options = dict(options)
+                retry_options["optimize_scripts"] = False
+                _run_optimizer(optimizer_path.resolve(), snapshot, edited,
+                               retry_options, wine)
+                try:
+                    _add_preserved_w3i(edited, w3i_snapshot)
+                except RuntimeError as retry_error:
+                    raise RuntimeError(
+                        "Оптимизатор сформировал недоступный для записи MPQ "
+                        "даже без оптимизации скриптов. Исходная карта не изменена. "
+                        f"Повторная ошибка: {retry_error}") from retry_error
+                release_warnings.append(
+                    "Оптимизация скриптов пропущена: VXJWTSOPT создал архив, "
+                    "который MPQEditor не смог изменить. Остальные выбранные "
+                    "параметры применены.")
 
         with MPQ(final_stage) as archive:
             for required in ("war3map.w3i", "war3map.w3e"):
@@ -264,4 +305,4 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 if not archive.listfile(verbose=False):
                     map_out.unlink(missing_ok=True)
                     raise RuntimeError("Не прошла проверка MPQ релизной карты.")
-    return map_out, mix_out
+    return map_out, mix_out, release_warnings
