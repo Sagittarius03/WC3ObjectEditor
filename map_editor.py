@@ -774,14 +774,13 @@ class _MapSplitTask(QRunnable):
 
 class _MapReleaseTask(QRunnable):
     def __init__(self, session, output_map, options, *, output_mix=None,
-                 mix_template=None, wine=""):
+                 mix_template=None):
         super().__init__()
         self.session = session
         self.output_map = Path(output_map)
         self.output_mix = Path(output_mix) if output_mix else None
         self.options = options
         self.mix_template = Path(mix_template) if mix_template else None
-        self.wine = wine
         self.signals = _MapSaveSignals()
 
     def run(self):
@@ -792,8 +791,7 @@ class _MapReleaseTask(QRunnable):
             from core.map_release import build_map_release
             result = build_map_release(
                 self.session, self.output_map, self.options,
-                mix_template=self.mix_template, output_mix=self.output_mix,
-                wine=self.wine)
+                mix_template=self.mix_template, output_mix=self.output_mix)
             self.signals.finished.emit(result, None)
         except Exception as exc:
             logging.getLogger("app.map_release").exception("Map release failed")
@@ -3413,34 +3411,16 @@ class MainWindow(QMainWindow):
         if terrain_editor is not None and not terrain_editor.save():
             return
 
-        optimizer_path = (self.app_settings.get("map_optimizer_path", "", type_=str)
-                          or "").strip()
-        bundled_roots = [Path(sys.executable).resolve().parent / "tools" / "Wc3MapOptimizer",
-                          Path(__file__).resolve().parent / "tools" / "Wc3MapOptimizer"]
-        bundled_optimizer = next((root / "VXJWTSOPT.exe" for root in bundled_roots
-                                  if (root / "VXJWTSOPT.exe").is_file()), None)
-        if not optimizer_path or not Path(optimizer_path).is_file():
-            optimizer_path = str(bundled_optimizer or "")
-        if not optimizer_path:
-            example_optimizer = Path(
-                "/home/lev/Warcraft3Tools/Wc3MapOptimizer/VXJWTSOPT.exe")
-            if example_optimizer.is_file():
-                optimizer_path = str(example_optimizer)
-        dialog = MapReleaseDialog(self.db.get_map_info(), optimizer_path, self)
+        dialog = MapReleaseDialog(self.db.get_map_info(), self)
         if dialog.exec() != QDialog.Accepted:
             return
         options = dialog.options()
-        should_optimize = any(options.get(key) for key in
-                              ("optimize_map", "optimize_scripts", "protect_map"))
-        if should_optimize and not Path(options["optimizer_path"]).is_file():
-            QMessageBox.warning(
-                self, tr("Релиз карты"),
-                tr("Выберите VXJWTSOPT.exe, чтобы включить оптимизацию."))
-            return
-        if options["protect_map"] and QMessageBox.warning(
+        should_protect = options["protect_editor_data"] or options["protect_scripts_and_names"]
+        if should_protect and QMessageBox.warning(
                 self, tr("Протект карты"),
-                tr("Протект удаляет данные редактора и может сделать карту "
-                   "непригодной для дальнейшего редактирования в World Editor. "
+                tr("Выбранные режимы протекта удаляют служебные данные и скрывают "
+                   "часть имён. Такая копия может стать непригодной для дальнейшего "
+                   "редактирования в World Editor; это не криптографическая защита. "
                    "Исходная карта останется без изменений. Продолжить?"),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
@@ -3484,13 +3464,11 @@ class MainWindow(QMainWindow):
                     return
                 mix_template = Path(selected)
 
-        if options["optimizer_path"]:
-            self.app_settings.set("map_optimizer_path", options["optimizer_path"])
         self._flush_notes()
         self.db.commit()
         task = _MapReleaseTask(
             self.session, map_out, options, output_mix=mix_out,
-            mix_template=mix_template, wine=self.app_settings.wine_executable())
+            mix_template=mix_template)
         task.signals.finished.connect(self._on_map_release_finished)
         self._save_task = task
         self._set_busy_ui(True)

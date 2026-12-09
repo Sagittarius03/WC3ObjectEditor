@@ -25,8 +25,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SPEC = HERE / "WC3ObjectEditor.spec"
 OUT_DIR = HERE / "dist" / "WC3ObjectEditor"
-OPTIMIZER_DIR = HERE / "tools" / "Wc3MapOptimizer"
-OPTIMIZER_FILES = ("VXJWTSOPT.exe", "SFmpq.dll", "Optimizer-README.html", "README.txt")
 
 
 def find_mpq_editor() -> Path | None:
@@ -121,11 +119,6 @@ def check_deps() -> list[str]:
             "MPQEditor.exe не найден. Положите его в папку проекта "
             "(рядом с map_editor.py). Без него Save/Open карты не работает."
         )
-
-    missing_optimizer = [name for name in OPTIMIZER_FILES
-                         if not (OPTIMIZER_DIR / name).is_file()]
-    if missing_optimizer:
-        tips.append("Не найден набор оптимизатора: " + ", ".join(missing_optimizer))
 
     optional = [
         ("mpyq", "чтение MPQ (быстрее, чем через MPQEditor.exe)"),
@@ -235,6 +228,15 @@ def main() -> int:
         print(f"\n[!] pyinstaller завершился с кодом {rc}")
         return rc
 
+    stale_optimizer = OUT_DIR / "tools" / "Wc3MapOptimizer"
+    if stale_optimizer.exists():
+        shutil.rmtree(stale_optimizer, ignore_errors=True)
+        print(f"\n  → удалён устаревший VXJWTSOPT: {stale_optimizer}")
+        try:
+            stale_optimizer.parent.rmdir()
+        except OSError:
+            pass
+
     if not a.no_mpq:
         mpq = find_mpq_editor()
         if mpq is not None:
@@ -247,17 +249,6 @@ def main() -> int:
                 return 2
         else:
             print("\n  [!] MPQEditor.exe не найден — Save/Open не будет работать.")
-
-    missing_optimizer = [name for name in OPTIMIZER_FILES
-                         if not (OPTIMIZER_DIR / name).is_file()]
-    if missing_optimizer:
-        print("\n[!] Набор VXJWTSOPT не найден: " + ", ".join(missing_optimizer))
-        return 2
-    optimizer_dst = OUT_DIR / "tools" / "Wc3MapOptimizer"
-    optimizer_dst.mkdir(parents=True, exist_ok=True)
-    for name in OPTIMIZER_FILES:
-        shutil.copy2(OPTIMIZER_DIR / name, optimizer_dst / name)
-    print(f"\n  → включён оптимизатор VXJWTSOPT в {optimizer_dst}")
 
     _post_check_bundle()
 

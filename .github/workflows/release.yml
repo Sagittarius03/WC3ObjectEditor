@@ -28,14 +28,6 @@ jobs:
           if (!(Test-Path -LiteralPath MPQEditor.exe)) {
             throw "MPQEditor.exe is required for a usable Windows build."
           }
-      - name: Verify map optimizer dependency
-        shell: pwsh
-        run: |
-          foreach ($file in @("VXJWTSOPT.exe", "SFmpq.dll", "Optimizer-README.html", "README.txt")) {
-            if (!(Test-Path -LiteralPath "tools/Wc3MapOptimizer/$file")) {
-              throw "Missing optimizer dependency: $file"
-            }
-          }
       - name: Set release version
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -47,14 +39,12 @@ jobs:
       - name: Package ZIP
         run: |
           Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
-          Compress-Archive -Path tools/Wc3MapOptimizer/* -DestinationPath VXJWTSOPT-windows-x64.zip
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: WC3ObjectEditor-windows-x64
           path: |
             WC3ObjectEditor-windows-x64.zip
-            VXJWTSOPT-windows-x64.zip
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -75,4 +65,3 @@ jobs:
           generate_release_notes: true
           files: |
             release-files/WC3ObjectEditor-windows-x64.zip
-            release-files/VXJWTSOPT-windows-x64.zip

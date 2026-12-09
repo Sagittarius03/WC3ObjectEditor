@@ -1,25 +1,151 @@
 """Build a separate, verified map release without changing the open source map."""
 from __future__ import annotations
 
-import os
-import math
 import logging
 import shutil
 import sqlite3
-import stat
-import struct
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 from .mpq import MPQ
+from .release_optimizer import (
+    EDITOR_ONLY_FILES, EDITOR_ONLY_SUFFIXES,
+    read_import_table, transform_release_files, verify_extraction,
+)
+from .mpq_writer import write_mpq
 
 logger = logging.getLogger(__name__)
 
+_MAP_STANDARD_FILES = {
+    "war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapunits.doo",
+    "war3map.w3r", "war3map.w3c", "war3map.w3s", "war3map.w3f",
+    "war3map.w3o", "war3map.shd", "war3mapmap.blp", "war3mapmapsh.blp",
+    "war3mapmapdisable.blp", "war3mappreview.tga", "war3mappath.tga",
+    "war3mapmisc.txt", "war3mapskin.txt", "war3mapextra.txt", "war3map.mmp",
+    "war3map.imp", "war3map.wtg", "war3map.wct", "war3map.j",
+    "war3map.ai", "war3map.pld", "war3map.db",
+}
+
+
+def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
+                               only: set[str]) -> Path:
+    """Rebuild a protected source map when it has no internal (listfile)."""
+    source = Path(session._source_snapshot)
+    source_mpq = MPQ(source)
+    extracted = Path(session.extracted_dir)
+    staging = work / "rebuilt_source"
+    shutil.copytree(extracted, staging, dirs_exist_ok=True)
+
+    # Use the live SQLite document as the source of editable object data.
+    from . import db_to_map, map_to_db
+    written = db_to_map.build_files(session.db_path, extracted, only=only)
+    session._store_hashes()
+    for path in written:
+        destination = staging / path.name
+        shutil.copy2(path, destination)
+    for relative in getattr(session, "_terrain_changes", set()):
+        candidate = extracted / relative
+        if candidate.is_file():
+            shutil.copy2(candidate, staging / relative)
+
+    existing_files = {
+        path.relative_to(staging).as_posix().replace("/", "\\").casefold(): path
+        for path in staging.rglob("*") if path.is_file()
+    }
+    known_names = _MAP_STANDARD_FILES | set(map_to_db.MAP_FILES)
+    for name in sorted(known_names, key=str.casefold):
+        if name.casefold() in existing_files:
+            continue
+        found = source_mpq._extract_file_robust(name, work / "known_map_files",
+                                                verbose=False)
+        if found:
+            target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(found, target)
+            existing_files[name.casefold()] = target
+
+    imp = existing_files.get("war3map.imp")
+    if imp is None:
+        found = source_mpq._extract_file_robust(
+            "war3map.imp", work / "known_map_files", verbose=False)
+        if found:
+            imp = staging / "war3map.imp"
+            shutil.copy2(found, imp)
+    if not (staging / "war3map.w3i").is_file() or not (staging / "war3map.w3e").is_file():
+        raise RuntimeError("Не удалось восстановить обязательные war3map.w3i/w3e из карты без listfile.")
+
+    if imp and imp.is_file():
+        _, imports = read_import_table(imp)
+        missing: list[tuple[int, str, Path]] = []
+        for flags, internal_name in imports:
+            normalized = internal_name.replace("/", "\\").lstrip("\\")
+            if any(part in ("", ".", "..") for part in normalized.split("\\")):
+                raise RuntimeError(f"Недопустимый путь импорта в war3map.imp: {internal_name}")
+            key = normalized.casefold()
+            target = staging.joinpath(*normalized.split("\\"))
+            current = existing_files.get(key)
+            if current is not None and current.is_file():
+                continue
+            missing.append((flags, normalized, target))
+
+        if missing:
+            from .mpq import open_mpyq_archive
+            fallback_root = work / "recovered_imports_fallback"
+            with open_mpyq_archive(source) as reader:
+                for _, name, target in missing:
+                    try:
+                        data = reader.read_file(name)
+                    except Exception:
+                        logger.debug("mpyq could not extract import %s; trying MPQEditor",
+                                     name, exc_info=True)
+                        data = None
+                    if data is not None:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                        continue
+                    fallback = source_mpq._extract_file_robust(
+                        name, fallback_root, verbose=False)
+                    if fallback is None:
+                        raise RuntimeError(
+                            f"Не удалось восстановить импортируемый файл {name}.")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(fallback, target)
+
+    pack_files: list[tuple[str, Path]] = []
+    for item in staging.rglob("*"):
+        if not item.is_file():
+            continue
+        internal = item.relative_to(staging).as_posix().replace("/", "\\")
+        if internal.casefold() in {"(listfile)", "(attributes)", "(signature)"}:
+            continue
+        pack_files.append((internal, item))
+    if not pack_files:
+        raise RuntimeError("Не удалось восстановить файлы карты без listfile.")
+    write_mpq(pack_files, output)
+
+    # Read back every packed member and compare uncompressed bytes before it
+    # can be used as the source for any release transformations.
+    from .mpq import open_mpyq_archive
+    with open_mpyq_archive(output, listfile=True) as archive:
+        expected = {name.replace("/", "\\").casefold(): (name, path)
+                    for name, path in pack_files}
+        available = {name.decode("utf-8", errors="replace").replace("/", "\\").casefold()
+                     for name in archive.files}
+        missing_names = set(expected) - available
+        if missing_names:
+            raise RuntimeError(
+                f"Новый MPQ не содержит {len(missing_names)} восстановленных файлов.")
+        for key, (name, path) in expected.items():
+            restored = archive.read_file(name)
+            if restored != path.read_bytes():
+                raise RuntimeError(f"Не совпали данные после перепаковки: {name}")
+    logger.info("Rebuilt protected map from %d verified files: %s",
+                len(pack_files), output)
+    return staging
+
 
 def _apply_release_info(archive_path: Path, db_path: Path,
-                       values: dict[str, str], work: Path) -> None:
+                       values: dict[str, str], work: Path) -> bytes:
     """Write the quick-edit strings into a private w3i for this output only."""
     release_db_path = work / "release-info.sqlite"
     source_db = sqlite3.connect(str(db_path))
@@ -49,100 +175,24 @@ def _apply_release_info(archive_path: Path, db_path: Path,
         raise RuntimeError("Не удалось сформировать war3map.w3i для релиза.")
     w3i_file = work / "war3map.w3i"
     w3i_file.write_bytes(w3i)
-    if not MPQ(archive_path).add(w3i_file, "war3map.w3i", verbose=False):
-        raise RuntimeError("Не удалось записать обновлённый w3i в релизную карту.")
-    verify_dir = work / "verify_w3i"
-    extracted = MPQ(archive_path).extract("war3map.w3i", verify_dir, verbose=False)
-    if not extracted or extracted.read_bytes() != w3i:
-        raise RuntimeError("Проверка w3i в релизной карте не прошла.")
+    return w3i
 
 
-def _run_optimizer(executable: Path, source: Path, output: Path,
-                   options: dict, wine: str) -> None:
-    command = [str(executable)]
-    if sys.platform.startswith("linux"):
-        if not wine:
-            raise RuntimeError("Для запуска VXJWTSOPT.exe в Linux укажите Wine в настройках.")
-        command = [wine, str(executable)]
-    command.append(str(source))
-    command.extend(["--do", str(output)])
-    if options.get("optimize_map"):
-        command.append("--checkmapstuff")
-    if options.get("optimize_scripts"):
-        command.append("--checkscriptstuff")
-    if options.get("protect_map"):
-        command.append("--checkcrash")
-    command.append("--exit")
-    logger.info("Optimizer start: %s (cwd=%s)", executable, executable.parent)
-    logger.debug("Optimizer command: %r", command)
-    try:
-        result = subprocess.run(command, capture_output=True, text=True,
-                                errors="replace", timeout=1800, check=False,
-                                cwd=str(executable.parent))
-    except subprocess.TimeoutExpired as exc:
-        logger.exception("Optimizer timed out after 30 minutes")
-        raise RuntimeError("Оптимизатор не завершился за 30 минут.") from exc
-    logger.info("Optimizer finished: exit_code=%d output_exists=%s",
-                result.returncode, output.is_file())
-    if result.stdout:
-        logger.debug("Optimizer stdout:\n%s", result.stdout[-24000:])
-    if result.stderr:
-        logger.debug("Optimizer stderr:\n%s", result.stderr[-24000:])
-    if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
-        details = (result.stderr or result.stdout or "").strip()
-        raise RuntimeError(details or f"VXJWTSOPT.exe завершился с кодом {result.returncode}.")
-
-
-def _add_preserved_w3i(archive_path: Path, w3i_path: Path) -> None:
-    """Restore the release metadata after optimizers that strip map headers."""
-    with archive_path.open("rb") as stream:
-        prefix = stream.read(4 * 1024 * 1024)
-    mpq_offset = prefix.find(b"MPQ\x1a")
-    if mpq_offset >= 0 and len(prefix) >= mpq_offset + 12:
-        header_size, archive_size = struct.unpack_from("<II", prefix, mpq_offset + 4)
-        logger.info("Optimized MPQ header: offset=%d header_size=%d archive_size=%d",
-                    mpq_offset, header_size, archive_size)
-        if not 32 <= header_size <= 208:
-            logger.warning("Optimizer produced a nonstandard MPQ header (size=%d)",
-                           header_size)
-    before_mode = stat.S_IMODE(archive_path.stat().st_mode)
-    logger.info("Optimized MPQ permissions before restore: %s", oct(before_mode))
-    try:
-        os.chmod(archive_path, before_mode | stat.S_IWUSR)
-    except OSError:
-        logger.exception("Could not clear read-only attribute on optimized MPQ")
-        raise
-    after_mode = stat.S_IMODE(archive_path.stat().st_mode)
-    logger.info("Optimized MPQ permissions after restore prep: %s", oct(after_mode))
-    archive = MPQ(archive_path)
-    current = archive.extract("war3map.w3i", w3i_path.parent / "optimized_w3i",
-                              verbose=False)
-    if current and current.is_file() and current.read_bytes() == w3i_path.read_bytes():
-        logger.info("Optimizer kept release war3map.w3i unchanged")
-        return
-    logger.warning("Restoring pre-optimizer war3map.w3i to %s", archive_path)
-    if archive.add(w3i_path, "war3map.w3i", verbose=False):
-        logger.info("Restored war3map.w3i successfully")
-        return
-    # Optimizers may rewrite the archive with a small hash table. Make room
-    # and retry while preserving the edited W3I from our pre-optimizer stage.
-    entries = archive.listfile(verbose=False)
-    start_size = max(1024, 1 << math.ceil(math.log2(max(2, len(entries) + 16))))
-    for size in (start_size, start_size * 2, start_size * 4, start_size * 8):
-        rc, stdout, stderr = archive._run(["htsize", str(archive_path), str(size)])
-        logger.debug("MPQ htsize retry size=%d rc=%d stdout=%r stderr=%r",
-                     size, rc, stdout[-4000:], stderr[-4000:])
-        if rc == 0:
-            if archive.add(w3i_path, "war3map.w3i", verbose=False):
-                logger.info("Restored war3map.w3i after resizing hash table to %d", size)
-                return
-    raise RuntimeError("Оптимизатор удалил war3map.w3i, а восстановить файл в MPQ не удалось.")
+def _write_import_table(path: Path, version: int,
+                        entries: list[tuple[int, str]]) -> None:
+    import struct
+    result = bytearray(struct.pack("<II", version, len(entries)))
+    for flags, name in entries:
+        result.append(flags)
+        result.extend(name.encode("utf-8"))
+        result.append(0)
+    path.write_bytes(result)
 
 
 def build_map_release(session, output_map: Path | str, options: dict, *,
                       mix_template: Path | str | None = None,
-                      output_mix: Path | str | None = None,
-                      wine: str = "") -> tuple[Path, Path | None]:
+                      output_mix: Path | str | None = None
+                      ) -> tuple[Path, Path | None, list[str]]:
     """Save, optionally optimize/protect, and optionally split imports to MIX.
 
     Both output files are new paths; the source map and open session remain intact.
@@ -157,11 +207,9 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     if mix_out and (mix_out == source_map or mix_out == map_out):
         raise ValueError("Пути карты и MIX должны быть разными и не совпадать с исходником.")
 
-    optimizer_path = Path(options.get("optimizer_path") or "").expanduser()
-    should_optimize = any(options.get(key) for key in
-                          ("optimize_map", "optimize_scripts", "protect_map"))
-    if should_optimize and not optimizer_path.is_file():
-        raise FileNotFoundError("Не найден VXJWTSOPT.exe. Выберите файл оптимизатора.")
+    should_transform = any(options.get(key) for key in
+                           ("optimize_scripts", "optimize_other_scripts", "protect_editor_data",
+                            "protect_scripts_and_names"))
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
     if options.get("pack_mix") and not mix_template:
@@ -169,20 +217,31 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
     logger.info("Map release started: source=%s output=%s mix=%s",
                 source_map, map_out, mix_out)
-    logger.info("Release options: optimize_map=%s optimize_scripts=%s protect=%s "
+    logger.info("Release options: optimize_map=%s optimize_scripts=%s "
+                "optimize_other_scripts=%s add_attributes=%s "
+                "protect_editor_data=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
                 options.get("optimize_map"), options.get("optimize_scripts"),
-                options.get("protect_map"), options.get("pack_mix"),
+                options.get("optimize_other_scripts"), options.get("add_attributes", True),
+                options.get("protect_editor_data"),
+                options.get("protect_scripts_and_names"), options.get("pack_mix"),
                 bool(options.get("loading_screen_image")))
 
     map_out.parent.mkdir(parents=True, exist_ok=True)
-    release_warnings: list[str] = []
     with tempfile.TemporaryDirectory(prefix="map_release_", dir=map_out.parent) as name:
         work = Path(name)
         snapshot = work / source_map.name
-        edited = work / f"edited{source_map.suffix}"
+        edited = work / f"internal{source_map.suffix}"
         only = {"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"}
-        session.save(in_place=False, out_path=snapshot, only=only)
+        source_archive = Path(getattr(session, "_source_snapshot", source_map))
+        source_names = MPQ(source_archive).listfile(refresh=True, verbose=False)
+        if source_names:
+            session.save(in_place=False, out_path=snapshot, only=only)
+        else:
+            # Protected maps may deliberately have no (listfile), which makes
+            # their original MPQ unwritable in common editors. Rebuild from
+            # war3map.imp plus the documented Warcraft map members instead.
+            _rebuild_unlisted_snapshot(session, snapshot, work, only)
         logger.info("Created release snapshot: %s (%d bytes)", snapshot, snapshot.stat().st_size)
 
         info = options.get("info", {})
@@ -197,98 +256,134 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 raise ValueError(
                     "Формат этой карты не поддерживает путь импортированной модели экрана загрузки. "
                     "Сначала сохраните карту в формате W3I 20 или новее.")
-        if any(value is not None for value in info.values()):
-            _apply_release_info(snapshot, Path(session.db_path), info, work)
+        # Work from extracted files and create the final MPQ internally. This
+        # keeps release creation independent from MPQEditor write dialogs and
+        # also works for maps that omit their internal (listfile).
+        staging = work / "internal_release_files"
+        source_mpq = MPQ(snapshot)
+        source_entries = source_mpq.listfile(refresh=True, verbose=False)
+        if source_entries:
+            staging.mkdir(parents=True, exist_ok=True)
+            from .mpq import open_mpyq_archive
+            with open_mpyq_archive(snapshot) as reader:
+                for internal_name in source_entries:
+                    normalized = internal_name.replace("/", "\\").lstrip("\\")
+                    if any(part in ("", ".", "..") for part in normalized.split("\\")):
+                        raise RuntimeError(f"Недопустимое имя файла в MPQ: {internal_name}")
+                    target = staging.joinpath(*normalized.split("\\"))
+                    if target.is_file():
+                        continue
+                    try:
+                        data = reader.read_file(internal_name)
+                    except Exception:
+                        data = None
+                    if data is not None:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                        continue
+                    extracted = source_mpq._extract_file_robust(
+                        internal_name, work / "extract_one", verbose=False)
+                    if not extracted:
+                        raise RuntimeError(f"Не удалось извлечь файл релиза: {internal_name}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(extracted, target)
+            verify_extraction(source_entries, staging)
+        else:
+            shutil.copytree(Path(session.extracted_dir), staging, dirs_exist_ok=True)
+            for required in ("war3map.w3i", "war3map.w3e"):
+                target = staging / required
+                if not target.is_file():
+                    extracted = source_mpq._extract_file_robust(
+                        required, work / "known_files", verbose=False)
+                    if not extracted:
+                        raise RuntimeError(f"Не удалось извлечь {required} из карты.")
+                    shutil.copy2(extracted, target)
+            imp = staging / "war3map.imp"
+            if not imp.is_file():
+                extracted = source_mpq._extract_file_robust(
+                    "war3map.imp", work / "known_files", verbose=False)
+                if extracted:
+                    shutil.copy2(extracted, imp)
+            if imp.is_file():
+                _, imports = read_import_table(imp)
+                from .mpq import open_mpyq_archive
+                with open_mpyq_archive(snapshot) as reader:
+                    for _, internal_name in imports:
+                        normalized = internal_name.replace("/", "\\").lstrip("\\")
+                        if any(part in ("", ".", "..") for part in normalized.split("\\")):
+                            raise RuntimeError(f"Недопустимый импорт: {internal_name}")
+                        target = staging.joinpath(*normalized.split("\\"))
+                        if target.is_file():
+                            continue
+                        data = reader.read_file(normalized)
+                        if data is None:
+                            raise RuntimeError(f"Не удалось извлечь импорт {normalized}.")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
 
-        w3i_snapshot = MPQ(snapshot).extract(
-            "war3map.w3i", work / "pre_optimizer_w3i", verbose=False)
-        if not w3i_snapshot or not w3i_snapshot.is_file() or not w3i_snapshot.stat().st_size:
-            raise RuntimeError(
-                "В подготовленном снимке карты отсутствует war3map.w3i до запуска оптимизатора.")
-        logger.info("Verified pre-optimizer war3map.w3i (%d bytes)",
-                    w3i_snapshot.stat().st_size)
+        before_paths = {
+            item.relative_to(staging).as_posix().replace("/", "\\").casefold():
+            item.relative_to(staging).as_posix().replace("/", "\\")
+            for item in staging.rglob("*") if item.is_file()
+        }
+        hidden_assets: dict[str, str] = {}
+        if any(value is not None for value in info.values()):
+            w3i = _apply_release_info(snapshot, Path(session.db_path), info, work)
+            (staging / "war3map.w3i").write_bytes(w3i)
 
         image_path = options.get("loading_screen_image")
         if image_path:
-            if info.get("loading_screen_background") != -1:
-                raise ValueError("Для изображения выберите режим «Файл импорта».")
             from .loading_screen import create_loading_screen_assets
             model_path = info.get("loading_screen_path", "").strip()
             assets = create_loading_screen_assets(
                 image_path, options.get("loading_screen_preset", "1024"), model_path)
-            release_mpq = MPQ(snapshot)
-            existing_entries = release_mpq.listfile(verbose=False)
-            table_size = max(1024, 1 << math.ceil(math.log2(
-                max(2, len(existing_entries) + len(assets) + 16))))
-            # Imported images add several files at once. Expand the MPQ hash
-            # table before inserting them; otherwise MPQEditor can reject a
-            # later slice while earlier slices appear to succeed.
-            resize_rc, resize_out, resize_err = release_mpq._run(
-                ["htsize", str(snapshot), str(table_size)])
-            logger.info("Pre-sized MPQ hash table to %d entries (rc=%d, files=%d)",
-                        table_size, resize_rc, len(existing_entries))
-            if resize_rc != 0:
-                logger.warning("MPQ pre-size failed: stdout=%r stderr=%r",
-                               resize_out[-4000:], resize_err[-4000:])
-            for index, (internal_path, payload) in enumerate(assets.items()):
-                staged_asset = work / f"loading_asset_{index}{Path(internal_path).suffix}"
-                staged_asset.parent.mkdir(parents=True, exist_ok=True)
-                staged_asset.write_bytes(payload)
-                added = release_mpq.add(staged_asset, internal_path, verbose=False)
-                if not added:
-                    # Some existing archives use a smaller or damaged hash
-                    # table. Grow it and retry before reporting a real failure.
-                    for retry_size in (table_size * 2, table_size * 4, table_size * 8):
-                        if release_mpq._run([
-                                "htsize", str(snapshot), str(retry_size)])[0] == 0:
-                            if release_mpq.add(staged_asset, internal_path,
-                                               verbose=False):
-                                added = True
-                                break
-                if not added:
-                    raise RuntimeError(
-                        f"Не удалось добавить ресурс экрана загрузки: {internal_path}. "
-                        "Возможно, MPQEditor не смог увеличить таблицу архива.")
+            for internal_path, payload in assets.items():
+                normalized = internal_path.replace("/", "\\").lstrip("\\")
+                if any(part in ("", ".", "..") for part in normalized.split("\\")):
+                    raise RuntimeError(f"Недопустимый путь ресурса: {internal_path}")
+                target = staging.joinpath(*normalized.split("\\"))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
+            imp = staging / "war3map.imp"
+            if imp.is_file():
+                version, imports = read_import_table(imp)
+            else:
+                version, imports = 1, []
+            seen = {name.replace("/", "\\").casefold() for _, name in imports}
+            imports.extend((0x0D, name) for name in assets if name.replace("/", "\\").casefold() not in seen)
+            _write_import_table(imp, version, imports)
 
-        final_stage = edited if should_optimize else snapshot
-        if should_optimize:
-            _run_optimizer(optimizer_path.resolve(), snapshot, edited, options, wine)
-            try:
-                _add_preserved_w3i(edited, w3i_snapshot)
-            except RuntimeError as first_error:
-                # VXJWTSOPT's script-optimization group can emit a protected
-                # MPQ that MPQEditor can read but cannot edit. Retry without
-                # that group so the release still contains the exact W3I we
-                # prepared, and tell the user that script optimization was
-                # skipped rather than silently losing it.
-                if not options.get("optimize_scripts") or options.get("protect_map"):
-                    raise
-                logger.warning(
-                    "Could not restore W3I after script optimization; retrying "
-                    "without --checkscriptstuff: %s", first_error)
-                edited.unlink(missing_ok=True)
-                Path(str(edited) + ".j").unlink(missing_ok=True)
-                retry_options = dict(options)
-                retry_options["optimize_scripts"] = False
-                _run_optimizer(optimizer_path.resolve(), snapshot, edited,
-                               retry_options, wine)
-                try:
-                    _add_preserved_w3i(edited, w3i_snapshot)
-                except RuntimeError as retry_error:
-                    raise RuntimeError(
-                        "Оптимизатор сформировал недоступный для записи MPQ "
-                        "даже без оптимизации скриптов. Исходная карта не изменена. "
-                        f"Повторная ошибка: {retry_error}") from retry_error
-                release_warnings.append(
-                    "Оптимизация скриптов пропущена: VXJWTSOPT создал архив, "
-                    "который MPQEditor не смог изменить. Остальные выбранные "
-                    "параметры применены.")
+        if should_transform:
+            changed, hidden_assets = transform_release_files(
+                staging,
+                optimize_scripts=bool(options.get("optimize_scripts")),
+                optimize_other_scripts=bool(options.get("optimize_other_scripts")),
+                protect_editor_data=bool(options.get("protect_editor_data")),
+                protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
+        after_paths = {
+            item.relative_to(staging).as_posix().replace("/", "\\").casefold()
+            for item in staging.rglob("*") if item.is_file()
+        }
+        removed_paths = [name for key, name in before_paths.items() if key not in after_paths]
+        pack_files = []
+        for item in staging.rglob("*"):
+            if item.is_file():
+                internal = item.relative_to(staging).as_posix().replace("/", "\\")
+                if internal.casefold() not in {"(listfile)", "(attributes)", "(signature)"}:
+                    pack_files.append((internal, item))
+        if not pack_files:
+            raise RuntimeError("Не удалось собрать содержимое карты для релиза.")
+        write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
+                  add_attributes=bool(options.get("add_attributes", True)))
+        final_stage = edited
+        if not final_stage.is_file() or final_stage.stat().st_size == 0:
+            raise RuntimeError("Внутренняя обработка не создала релизную карту.")
 
         with MPQ(final_stage) as archive:
             for required in ("war3map.w3i", "war3map.w3e"):
                 extracted = archive.extract(required, work / "verify_required", verbose=False)
                 if not extracted or not extracted.is_file():
-                    stage = "после оптимизатора" if should_optimize else "в снимке карты"
+                    stage = "после внутренней обработки" if should_transform else "в снимке карты"
                     raise RuntimeError(f"{stage.capitalize()} отсутствует обязательный файл {required}.")
                 logger.info("Verified %s in release stage %s", required, final_stage)
 
@@ -301,8 +396,85 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                                    mix_template)
         else:
             shutil.copy2(final_stage, map_out)
-            with MPQ(map_out) as archive:
-                if not archive.listfile(verbose=False):
+        final_mpq = MPQ(map_out)
+        for required in ("war3map.w3i", "war3map.w3e"):
+            extracted = final_mpq.extract(required, work / "verify_final", verbose=False)
+            if not extracted or not extracted.is_file():
+                map_out.unlink(missing_ok=True)
+                if mix_out:
+                    mix_out.unlink(missing_ok=True)
+                raise RuntimeError(f"В итоговом релизе отсутствует {required}.")
+        if not mix_out:
+            # Open the final archive once: opening it for each of thousands of
+            # renamed imports repeats hash-table initialization and dominates
+            # release time on large maps.
+            from .mpq import open_mpyq_archive
+            with open_mpyq_archive(map_out) as final_reader:
+                missing_hidden = next((internal_name
+                    for internal_name in hidden_assets.values()
+                    if final_reader.read_file(internal_name) is None), None)
+            if missing_hidden:
+                map_out.unlink(missing_ok=True)
+                if mix_out:
+                    mix_out.unlink(missing_ok=True)
+                raise RuntimeError(
+                    f"Не прошла проверка скрытого ресурса {missing_hidden}.")
+        final_names = final_mpq.listfile(refresh=True, verbose=False)
+        initial_archive_names = MPQ(snapshot).listfile(refresh=True, verbose=False)
+        if not final_names and initial_archive_names:
+            map_out.unlink(missing_ok=True)
+            if mix_out:
+                mix_out.unlink(missing_ok=True)
+            raise RuntimeError("Не прошла проверка состава MPQ релизной карты.")
+        if options.get("protect_editor_data"):
+            remaining_editor_data = {
+                name.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+                for name in final_names
+                if name.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+                in EDITOR_ONLY_FILES
+                or Path(name).suffix.casefold() in EDITOR_ONLY_SUFFIXES
+            }
+            if remaining_editor_data:
+                map_out.unlink(missing_ok=True)
+                if mix_out:
+                    mix_out.unlink(missing_ok=True)
+                raise RuntimeError(
+                    "В защищённой карте остались данные редактора: "
+                    + ", ".join(sorted(remaining_editor_data)))
+            if not final_names and should_transform:
+                output_mpq = MPQ(map_out)
+                known_editor_files = {
+                    name for name in removed_paths
+                    if "\\" not in name and name.casefold() in EDITOR_ONLY_FILES
+                    or Path(name).suffix.casefold() in EDITOR_ONLY_SUFFIXES
+                }
+                still_present = [name for name in known_editor_files
+                                 if output_mpq._extract_file_robust(
+                                     name, work / "verify_removed_editor",
+                                     verbose=False)]
+                if still_present:
                     map_out.unlink(missing_ok=True)
-                    raise RuntimeError("Не прошла проверка MPQ релизной карты.")
-    return map_out, mix_out, release_warnings
+                    if mix_out:
+                        mix_out.unlink(missing_ok=True)
+                    raise RuntimeError(
+                        "В карте без listfile остались данные редактора: "
+                        + ", ".join(sorted(still_present)))
+        if options.get("protect_scripts_and_names"):
+            final_names_lower = {name.replace("/", "\\").casefold()
+                                 for name in final_names}
+            original_hidden = {name.replace("/", "\\").casefold()
+                               for name in hidden_assets}
+            old_names_remain = bool(final_names_lower.intersection(original_hidden))
+            if not final_names and hidden_assets:
+                for old_name in hidden_assets:
+                    stale = final_mpq._extract_file_robust(
+                        old_name, work / "verify_old_imports", verbose=False)
+                    if stale:
+                        old_names_remain = True
+                        break
+            if old_names_remain:
+                map_out.unlink(missing_ok=True)
+                if mix_out:
+                    mix_out.unlink(missing_ok=True)
+                raise RuntimeError("Часть исходных имён ресурсов осталась в списке MPQ.")
+    return map_out, mix_out, []

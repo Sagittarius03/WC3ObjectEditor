@@ -894,10 +894,27 @@ def _safe_list(mpq: MPQ) -> list[str]:
         return []
 
 
+def _archive_has_required_map_files(dst: Path, editor=None) -> bool:
+    mpq = MPQ(dst, editor=editor)
+    with tempfile.TemporaryDirectory(prefix="mpq_required_") as temp_name:
+        temp = Path(temp_name)
+        for name in sorted(MAP_REQUIRED):
+            extracted = mpq.extract(name, temp, verbose=False)
+            if not extracted or not extracted.is_file() or extracted.stat().st_size == 0:
+                return False
+    return True
+
+
 def _ensure_archive_ok(dst: Path, editor=None,
-                       verbose: bool = VERBOSE) -> None:
+                       verbose: bool = VERBOSE,
+                       allow_no_listfile: bool = False) -> None:
     names = _safe_list(MPQ(dst, editor=editor))
     if names:
+        return
+    if allow_no_listfile and _archive_has_required_map_files(dst, editor=editor):
+        if verbose:
+            print(f"      → {dst.name}: внутренний listfile отсутствует; "
+                  "сохраняю неизвестные файлы MPQ без удаления")
         return
 
     bak = dst.with_name(dst.name + ".bak")
@@ -925,7 +942,9 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
            update_imp: bool = True, drop_missing: bool = True,
            also_add: Iterable[str] | None = None,
            editor: Path | str | None = None,
-           verbose: bool = VERBOSE) -> Path:
+           verbose: bool = VERBOSE,
+           warn_new_files: bool = True,
+           allow_no_listfile: bool = False) -> Path:
     """
     Пересобирает карту: extracted/ → dst_archive.
 
@@ -968,14 +987,21 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         if verbose:
             print(f"      → копия: {dst}")
 
-    _ensure_archive_ok(dst, editor=editor, verbose=verbose)
+    _ensure_archive_ok(dst, editor=editor, verbose=verbose,
+                       allow_no_listfile=allow_no_listfile)
 
     mpq = MPQ(dst, editor=editor)
     existing = _safe_list(mpq)
-    if not existing:
+    unlisted_archive = not existing
+    if unlisted_archive and not allow_no_listfile:
         raise RuntimeError(
             f"Архив {dst.name} всё ещё пуст после проверки. "
             f"Восстановите карту вручную.")
+    if unlisted_archive:
+        # Without (listfile), a missing local file cannot be distinguished
+        # from an unextracted archive member. Preserve all unknown members.
+        drop_missing = False
+        update_imp = False
     if verbose:
         print(f"      → архив: {len(existing)} файлов")
 
@@ -1040,16 +1066,17 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
 
     for rel in (also_add or ()):
         want(rel)
-    want("war3map.imp")
+    if update_imp:
+        want("war3map.imp")
 
     existing_lower = {_norm_rel(n) for n in existing}
-    new_files = [rel for rel in tmp_files
-                 if _norm_rel(rel) not in existing_lower]
+    new_files = ([] if unlisted_archive else [
+        rel for rel in tmp_files if _norm_rel(rel) not in existing_lower])
     if new_files:
         if verbose:
             print(f"      → новых в extracted (нет в архиве): "
                   f"{len(new_files)}")
-        if len(new_files) > NEW_FILES_WARN_THRESHOLD:
+        if warn_new_files and len(new_files) > NEW_FILES_WARN_THRESHOLD:
             print(f"      ! ВНИМАНИЕ: {len(new_files)} 'новых' файлов — "
                   f"подозрительно много, возможно архив повреждён. "
                   f"Всё равно добавляю, но проверьте карту.",
@@ -1076,7 +1103,7 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         script_commands: list[str] = []
         archive_arg = mpq._script_quote(mpq._convert(str(dst)))
         for rel in to_add:
-            if _norm_rel(rel) in existing_lower:
+            if unlisted_archive or _norm_rel(rel) in existing_lower:
                 script_commands.append(
                     f"delete {archive_arg} {mpq._script_quote(rel)}")
         for rel in to_add:
@@ -1089,15 +1116,35 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
                 f"add {archive_arg} {source_arg} {mpq._script_quote(rel)}")
 
         mpq.run_script(script_commands)
-        present = {_norm_rel(name) for name in _safe_list(mpq)}
-        failed = [rel for rel in to_add if _norm_rel(rel) not in present]
+        if unlisted_archive:
+            failed = []
+            verify_dir = Path(db_tmp_name) / "verify"
+            verify_dir.mkdir()
+            for rel in to_add:
+                local = db_copy if rel.casefold() == "war3map.db" and db_copy.is_file() else tmp_files[rel]
+                extracted = mpq._extract_file_robust(rel, verify_dir, verbose=False)
+                if not extracted or extracted.read_bytes() != local.read_bytes():
+                    failed.append(rel)
+        else:
+            present = {_norm_rel(name) for name in _safe_list(mpq)}
+            failed = [rel for rel in to_add if _norm_rel(rel) not in present]
         for rel in failed:
             local = db_copy if rel.casefold() == "war3map.db" and db_copy.is_file() else tmp_files[rel]
             if not mpq.add(local, rel, verbose=verbose):
                 continue
         if failed:
-            present = {_norm_rel(name) for name in _safe_list(mpq)}
-            failed = [rel for rel in failed if _norm_rel(rel) not in present]
+            if unlisted_archive:
+                verify_dir = Path(db_tmp_name) / "verify_retry"
+                verify_dir.mkdir()
+                failed = [rel for rel in failed
+                          if not (extracted := mpq._extract_file_robust(
+                              rel, verify_dir, verbose=False))
+                          or extracted.read_bytes() != (
+                              db_copy if rel.casefold() == "war3map.db" and db_copy.is_file()
+                              else tmp_files[rel]).read_bytes()]
+            else:
+                present = {_norm_rel(name) for name in _safe_list(mpq)}
+                failed = [rel for rel in failed if _norm_rel(rel) not in present]
 
     if failed:
         raise RuntimeError(

@@ -188,7 +188,7 @@ class MapSession:
             with MPQ(self.map_path) as mpq:
                 mpq.extract_all(self.extracted_dir, structure=True)
                 for name in (*map_to_db.MAP_FILES, "war3map.db", "war3map.wtg",
-                             "war3map.wct", "war3map.j"):
+                             "war3map.wct", "war3map.j", "war3map.imp"):
                     if not (self.extracted_dir / name).is_file():
                         mpq._extract_file_robust(name, self.extracted_dir, verbose=False)
                 extracted_files = {
@@ -198,6 +198,11 @@ class MapSession:
             self.log("  распаковка завершена")
         else:
             self.log("extracted/ уже существует — переиспользую")
+
+        if not (self.extracted_dir / "war3map.imp").is_file():
+            with MPQ(self.map_path) as mpq:
+                mpq._extract_file_robust(
+                    "war3map.imp", self.extracted_dir, verbose=False)
 
         if not self.db_path.exists() and extracted_files is None:
             self.log("war3map.db нет в extracted/ — пробую извлечь "
@@ -455,14 +460,23 @@ class MapSession:
         self._store_hashes()
         self.log("  хэши w3x сохранены в map_config")
 
-        imp = self.extracted_dir / "war3map.imp"
-        if imp.exists():
-            imp.unlink()
-        _write_imp(self.extracted_dir)
-        self.log("  war3map.imp пересобран")
+        archive_entries = MPQ(self._source_snapshot).listfile(
+            verbose=False, refresh=True)
+        unlisted_archive = not archive_entries
+        if unlisted_archive:
+            self.log("  (listfile) отсутствует — исходный war3map.imp "
+                     "оставлен без изменений")
+        else:
+            imp = self.extracted_dir / "war3map.imp"
+            if imp.exists():
+                imp.unlink()
+            _write_imp(self.extracted_dir)
+            self.log("  war3map.imp пересобран")
 
         # ⚠ war3map.db ВСЕГДА добавляем в архив.
-        also_add = {"war3map.db", "war3map.imp"}
+        also_add = {"war3map.db"}
+        if not unlisted_archive:
+            also_add.add("war3map.imp")
         also_add |= {p.name for p in written}
         scripts = [name for name in ("war3map.wtg", "war3map.wct", "war3map.j")
                    if (self.extracted_dir / name).is_file()]
@@ -476,8 +490,16 @@ class MapSession:
         stage_target.parent.mkdir(parents=True, exist_ok=True)
         stage_target.unlink(missing_ok=True)
         archive_source = self._source_snapshot
-        repack(archive_source, self.extracted_dir, stage_target,
-               also_add=also_add, verbose=True)
+        try:
+            repack(archive_source, self.extracted_dir, stage_target,
+                   also_add=also_add, verbose=True,
+                   update_imp=not unlisted_archive,
+                   drop_missing=not unlisted_archive,
+                   allow_no_listfile=unlisted_archive)
+        except Exception:
+            if not in_place:
+                stage_target.unlink(missing_ok=True)
+            raise
         self.log(f"  repack завершён → {stage_target}")
 
         try:

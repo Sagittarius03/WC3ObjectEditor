@@ -1,8 +1,6 @@
 """Options for exporting an optimized Warcraft III map release."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -15,33 +13,40 @@ from utils.i18n import tr
 
 
 class MapReleaseDialog(QDialog):
-    """Configure optimizer groups, protection, MIX output and quick w3i edits."""
+    """Configure internal release optimization, protection, MIX and W3I edits."""
 
-    def __init__(self, info: dict, optimizer_path: str = "", parent=None):
+    def __init__(self, info: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Релиз карты"))
         self.resize(900, 720)
 
-        self.optimizer_path = QLineEdit(optimizer_path)
-        self.optimizer_path.setPlaceholderText("VXJWTSOPT.exe")
-        browse = QPushButton(tr("Обзор…"))
-        browse.clicked.connect(self._browse_optimizer)
-        optimizer_row = QHBoxLayout()
-        optimizer_row.addWidget(self.optimizer_path, 1)
-        optimizer_row.addWidget(browse)
-
-        self.optimize_map = QCheckBox(tr("Перепаковать MPQ и оптимизировать данные карты"))
+        self.optimize_map = QCheckBox(tr("Компактировать MPQ и убрать пустое место"))
         self.optimize_map.setChecked(True)
         self.optimize_map.setToolTip(tr(
-            "Параметр оптимизатора --checkmapstuff: сжатие Zlib, размер буфера и листфайл."))
-        self.optimize_scripts = QCheckBox(tr("Оптимизировать скрипты"))
+            "Автоматически подбирает таблицу MPQ и уплотняет архив, не меняя содержимое файлов."))
+        self.add_attributes = QCheckBox(tr("Добавить контрольные суммы MPQ (attributes)"))
+        self.add_attributes.setChecked(True)
+        self.add_attributes.setToolTip(tr(
+            "Записывает CRC32 файлов карты в служебный файл attributes для проверки целостности."))
+        self.optimize_scripts = QCheckBox(tr("Сжать пробелы и удалить комментарии JASS"))
         self.optimize_scripts.setChecked(True)
         self.optimize_scripts.setToolTip(tr(
-            "Параметр оптимизатора --checkscriptstuff для JASS, AI и PLD."))
-        self.protect_map = QCheckBox(tr("Защитить карту (удалить данные редактора)"))
-        self.protect_map.setToolTip(tr(
-            "Параметр --checkcrash включает защитные настройки оптимизатора. "
-            "Защищённая карта может стать непригодной для World Editor."))
+            "Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, "
+            "используемые в скриптах. Имена функций не меняются."))
+        self.optimize_other_scripts = QCheckBox(tr("Оптимизировать AI-скрипты (.ai)"))
+        self.optimize_other_scripts.setToolTip(tr(
+            "Сокращает пробелы и комментарии в текстовых AI-скриптах, не изменяя код триггеров."))
+        self.protect_editor_data = QCheckBox(
+            tr("Удалить данные редактора (триггеры и внутреннюю БД)"))
+        self.protect_editor_data.setToolTip(tr(
+            "Удаляет данные GUI-триггеров и внутреннюю БД из копии релиза. "
+            "Регионы, камеры, SLK и игровые данные карты сохраняются."))
+        self.protect_scripts_and_names = QCheckBox(
+            tr("Сократить читаемость JASS и скрыть имена импортов"))
+        self.protect_scripts_and_names.setToolTip(tr(
+            "Удаляет форматирование JASS без переименования его функций, "
+            "переименовывает импортированные ресурсы в карте и war3map.imp. "
+            "Это обфускация, а не шифрование."))
         self.pack_mix = QCheckBox(tr("Вынести импортированные файлы в соседний MIX-файл"))
         self.pack_mix.setToolTip(tr(
             "Опция выносит пользовательские ресурсы в соседний MIX. "
@@ -50,14 +55,15 @@ class MapReleaseDialog(QDialog):
         optimize_tab = QWidget()
         optimize_layout = QVBoxLayout(optimize_tab)
         optimize_layout.addWidget(QLabel(tr(
-            "Настройки соответствуют группам параметров VXJWTSOPT. "
-            "Для запуска оптимизатора укажите его exe-файл.")))
-        optimize_layout.addLayout(optimizer_row)
+            "Обработка выполняется внутри редактора и не открывает сторонние окна.")))
         optimize_layout.addWidget(self.optimize_map)
+        optimize_layout.addWidget(self.add_attributes)
         optimize_layout.addWidget(self.optimize_scripts)
-        optimize_layout.addWidget(self.protect_map)
+        optimize_layout.addWidget(self.optimize_other_scripts)
+        optimize_layout.addWidget(self.protect_editor_data)
+        optimize_layout.addWidget(self.protect_scripts_and_names)
         optimize_layout.addWidget(QLabel(tr(
-            "Протект убирает редакторские данные; результат сохраняется отдельным файлом.")))
+            "Защита затрагивает только копию релиза. Исходная карта останется без изменений.")))
         optimize_layout.addStretch(1)
 
         package_tab = QWidget()
@@ -154,13 +160,6 @@ class MapReleaseDialog(QDialog):
         layout.addWidget(tabs, 1)
         layout.addWidget(buttons)
 
-    def _browse_optimizer(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, tr("Выбрать оптимизатор карты"), self.optimizer_path.text(),
-            tr("Программы Windows (*.exe);;Все файлы (*)"))
-        if path:
-            self.optimizer_path.setText(path)
-
     def _browse_loading_image(self):
         path, _ = QFileDialog.getOpenFileName(
             self, tr("Выбрать изображение экрана загрузки"), self.loading_image.text(),
@@ -197,10 +196,12 @@ class MapReleaseDialog(QDialog):
             "loading_screen_text": self.loading_titles["loading_screen_text"].toPlainText(),
         })
         return {
-            "optimizer_path": self.optimizer_path.text().strip(),
             "optimize_map": self.optimize_map.isChecked(),
+            "add_attributes": self.add_attributes.isChecked(),
             "optimize_scripts": self.optimize_scripts.isChecked(),
-            "protect_map": self.protect_map.isChecked(),
+            "optimize_other_scripts": self.optimize_other_scripts.isChecked(),
+            "protect_editor_data": self.protect_editor_data.isChecked(),
+            "protect_scripts_and_names": self.protect_scripts_and_names.isChecked(),
             "pack_mix": self.pack_mix.isChecked(),
             "loading_screen_image": self.loading_image.text().strip(),
             "loading_screen_preset": self.loading_preset.currentData(),
