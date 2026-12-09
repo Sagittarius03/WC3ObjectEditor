@@ -23,6 +23,11 @@ jobs:
         run: uv python install 3.12
       - name: Install dependencies
         run: uv sync --extra build
+      - name: Verify MPQEditor dependency
+        run: |
+          if (!(Test-Path -LiteralPath MPQEditor.exe)) {
+            throw "MPQEditor.exe is required for a usable Windows build."
+          }
       - name: Set release version
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -30,7 +35,7 @@ jobs:
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
           Set-Content -Path utils/version.py -Value "VERSION = `"$version`""
       - name: Build application
-        run: uv run python -X utf8 build.py --clean --no-mpq
+        run: uv run python -X utf8 build.py --clean
       - name: Package ZIP
         run: Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
       - name: Upload build artifact
