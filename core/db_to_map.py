@@ -116,7 +116,8 @@ def build_w3i(db) -> bytes | None:
     if fmt >= 8:
         out += (d["tileset"] or "A").encode("ascii")[:1]
     if fmt >= 17:
-        out += _u32(d["loading_screen_background"])
+        out += _u32(1 if d["loading_screen_background"] is None
+                    else d["loading_screen_background"])
     if fmt >= 10 and fmt not in (18, 19):
         out += _cstr(d["loading_screen_path"], 260)
     if fmt >= 10:

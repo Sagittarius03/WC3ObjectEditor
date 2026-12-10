@@ -12,7 +12,9 @@ from threading import Event, Lock
 
 from PIL import Image
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton,
+                                QVBoxLayout, QWidget, QListWidget, QListWidgetItem,
+                                QFileDialog)
 
 from core.mpq import HAS_MPYQ, MPQ, MpyqArchive
 from utils.blp import decode_blp
@@ -388,6 +390,7 @@ class ModelPreview(QWidget):
         self._view = None
         self._snapshot = False
         self._animation = frozenset()
+        self._texture_paths = []
         self._bridge = _Bridge(self)
         self._bridge.ready.connect(self._page_initialized)
         self._bridge.parsed.connect(self._parsed)
@@ -407,6 +410,16 @@ class ModelPreview(QWidget):
         self.play.toggled.connect(self._toggle_pause)
         self.reset = QPushButton(tr("Сбросить камеру"))
         self.reset.clicked.connect(self._bridge.reset)
+        self.texture_list = QListWidget()
+        self.texture_list.setMaximumHeight(112)
+        self.texture_list.setToolTip(tr("Текстуры модели. Выберите путь и назначьте файл для предпросмотра."))
+        texture_buttons = QHBoxLayout()
+        self.assign_texture = QPushButton(tr("Назначить текстуру…"))
+        self.assign_texture.clicked.connect(self._assign_texture)
+        self.reset_texture = QPushButton(tr("Сбросить"))
+        self.reset_texture.clicked.connect(self._reset_texture)
+        texture_buttons.addWidget(self.assign_texture)
+        texture_buttons.addWidget(self.reset_texture)
         self.animations.setEnabled(False)
         self.play.setEnabled(False)
         self.reset.setEnabled(False)
@@ -419,6 +432,9 @@ class ModelPreview(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.addStretch(1)
         self._layout.addLayout(tools)
+        self._layout.addWidget(QLabel(tr("Пути текстур модели:")))
+        self._layout.addWidget(self.texture_list)
+        self._layout.addLayout(texture_buttons)
         self._layout.addWidget(self.status)
         self.setMinimumWidth(350)
 
@@ -455,6 +471,8 @@ class ModelPreview(QWidget):
         self._source = None
         self._pending = ""
         self.animations.clear()
+        self.texture_list.clear()
+        self._texture_paths = []
         self.animations.setEnabled(False)
         self.play.setChecked(False)
         self.play.setEnabled(False)
@@ -506,11 +524,23 @@ class ModelPreview(QWidget):
         self.animations.setEnabled(bool(animations))
         self.play.setEnabled(bool(animations))
         self.reset.setEnabled(True)
+        # Loading-screen templates often expose their final assembled image
+        # as the last frame of a single Birth sequence. Starting halfway
+        # through it makes the file-browser preview look like broken tiles.
+        static_birth = (len(animations) == 1
+                        and animation_tags(animations[0]) == frozenset({"birth"}))
+        self.play.setChecked(static_birth)
         if animations:
             self._bridge.animation.emit(initial)
         if self._snapshot or not animations:
             self._bridge.playing.emit(False)
         paths = list(dict.fromkeys(path for path in textures if isinstance(path, str)))
+        self._texture_paths = paths
+        self.texture_list.clear()
+        for path in paths:
+            item = QListWidgetItem(path)
+            item.setToolTip(path)
+            self.texture_list.addItem(item)
         self._textures_pending = len(paths)
         self._textures_missing = 0
         self.status.setText(tr("Загрузка текстур…") if paths else self._help())
@@ -536,6 +566,41 @@ class ModelPreview(QWidget):
             self.status.setText(message)
             if self._snapshot:
                 self._bridge.capture.emit(generation)
+
+    def _assign_texture(self):
+        row = self.texture_list.currentRow()
+        if row < 0 or row >= len(self._texture_paths):
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Выбрать текстуру"), "",
+            tr("Текстуры (*.blp *.dds *.tga *.png *.jpg *.jpeg *.bmp);;Все файлы (*)"))
+        if not path:
+            return
+        try:
+            data = _read(Path(path))
+            encoded = _texture_png(data)
+            texture_path = self._texture_paths[row]
+            self._bridge.texture.emit(self._generation, texture_path, encoded)
+            self.texture_list.item(row).setText(f"{texture_path}  ←  {Path(path).name}")
+            self.texture_list.item(row).setToolTip(f"{texture_path}\n{path}")
+        except Exception as exc:
+            self.status.setText(tr("Не удалось загрузить текстуру: {error}", error=str(exc)))
+
+    @Slot(int, str, str)
+    def _reset_texture_loaded(self, generation, path, encoded):
+        if generation == self._generation:
+            self._bridge.texture.emit(generation, path, encoded)
+
+    def _reset_texture(self):
+        row = self.texture_list.currentRow()
+        if row < 0 or row >= len(self._texture_paths) or not self._source:
+            return
+        path = self._texture_paths[row]
+        job = _TextureLoad(self._assets, [path], self._source, self._generation, self._stop)
+        job.result.texture.connect(self._reset_texture_loaded)
+        QThreadPool.globalInstance().start(job)
+        self.texture_list.item(row).setText(path)
+        self.texture_list.item(row).setToolTip(path)
 
     @staticmethod
     def _help():

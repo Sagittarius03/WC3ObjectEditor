@@ -94,6 +94,8 @@ class MapSession:
         self.log_path: Path | None = None
         self.created_db = False
         self._terrain_changes: set[str] = set()
+        self._imports_changed = False
+        self._deleted_imports: set[str] = set()
         self._logger: logging.Logger | None = None
         self._source_snapshot = self.work_dir / "_opened_map_snapshot" / self.map_path.name
         self._source_signature = None
@@ -402,6 +404,134 @@ class MapSession:
                 raise
         self._terrain_changes.update("/".join(PureWindowsPath(name).parts) for name in changes)
 
+    def _normalize_loading_screen_assets(self) -> int:
+        """Put custom-screen textures at the exact paths recorded by its MDX."""
+        try:
+            with sqlite3.connect(str(self.db_path)) as db:
+                row = db.execute(
+                    "SELECT loading_screen_background, loading_screen_path "
+                    "FROM map_info WHERE pk=1").fetchone()
+            if not row or row[0] not in (-1, 0xFFFFFFFF) or not row[1]:
+                # Reconcile against the archive W3I too: some older releases
+                # carried a stale embedded editor DB while W3I still selected
+                # an imported loading model.
+                w3i = self.extracted_dir / "war3map.w3i"
+                if not w3i.is_file():
+                    return 0
+                from .map_to_db import WtsResolver, parse_w3i, parse_wts
+                wts_path = self.extracted_dir / "war3map.wts"
+                wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+                info = parse_w3i(w3i.read_bytes(), WtsResolver(wts))["info"]
+                row = (info.get("loading_screen_background"),
+                       info.get("loading_screen_path"))
+            if not row or row[0] not in (-1, 0xFFFFFFFF) or not row[1]:
+                return 0
+            from .loading_screen import (
+                _mdx_chunks, _restore_template_sequences, _texture_paths)
+            model_rel = PureWindowsPath(str(row[1]).replace("/", "\\"))
+            if model_rel.is_absolute() or ".." in model_rel.parts:
+                return 0
+            model = self.extracted_dir.joinpath(*model_rel.parts)
+            if not model.is_file():
+                return 0
+            model_bytes = model.read_bytes()
+            restored_model = _restore_template_sequences(model_bytes, str(row[1]))
+            if restored_model != model_bytes:
+                model.write_bytes(restored_model)
+                self._terrain_changes.add(model_rel.as_posix())
+                self.log("  восстановлен диапазон анимации модели экрана загрузки")
+            moved = 0
+            for value in _texture_paths(_mdx_chunks(model.read_bytes())):
+                rel = PureWindowsPath(value.replace("/", "\\"))
+                if rel.is_absolute() or ".." in rel.parts:
+                    continue
+                target = self.extracted_dir.joinpath(*rel.parts)
+                if target.is_file():
+                    from .loading_screen import _normalize_generated_blp
+                    texture_bytes = target.read_bytes()
+                    normalized_texture = _normalize_generated_blp(texture_bytes, rel.as_posix())
+                    if normalized_texture != texture_bytes:
+                        target.write_bytes(normalized_texture)
+                        self._terrain_changes.add(rel.as_posix())
+                        self.log(f"  нормализована текстура экрана загрузки: {rel.name}")
+                    continue
+                # Older saves flattened imported texture paths to the map root,
+                # while the MDX keeps its explicit war3mapImported\\texture path.
+                if rel.parts and rel.parts[0].casefold() == "war3mapimported":
+                    flattened = self.extracted_dir / Path(*rel.parts[1:])
+                    if flattened.is_file():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        flattened.replace(target)
+                        from .loading_screen import _normalize_generated_blp
+                        texture_bytes = target.read_bytes()
+                        normalized_texture = _normalize_generated_blp(
+                            texture_bytes, rel.as_posix())
+                        if normalized_texture != texture_bytes:
+                            target.write_bytes(normalized_texture)
+                        self._terrain_changes.add(rel.as_posix())
+                        moved += 1
+            if moved:
+                self.log(f"  исправлены пути текстур экрана загрузки: {moved}")
+            return moved
+        except Exception as exc:
+            self.log(f"  ! не удалось нормализовать текстуры экрана загрузки: {exc}")
+            return 0
+
+    def _clear_missing_loading_screen(self) -> bool:
+        """Fall back to Warcraft's standard screen if its custom assets were deleted."""
+        try:
+            with sqlite3.connect(str(self.db_path)) as db:
+                row = db.execute(
+                    "SELECT loading_screen_background, loading_screen_path "
+                    "FROM map_info WHERE pk=1").fetchone()
+                if not row or row[0] not in (-1, 0xFFFFFFFF):
+                    w3i = self.extracted_dir / "war3map.w3i"
+                    if not w3i.is_file():
+                        return False
+                    from .map_to_db import WtsResolver, parse_w3i, parse_wts
+                    wts_path = self.extracted_dir / "war3map.wts"
+                    wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+                    info = parse_w3i(w3i.read_bytes(), WtsResolver(wts))["info"]
+                    row = (info.get("loading_screen_background"),
+                           info.get("loading_screen_path"))
+                if not row or row[0] not in (-1, 0xFFFFFFFF):
+                    return False
+                model_name = str(row[1] or "").strip()
+                if not model_name:
+                    return False
+
+                def local_path(value: str) -> Path | None:
+                    rel = PureWindowsPath(value.replace("/", "\\"))
+                    if rel.is_absolute() or ".." in rel.parts or ":" in value:
+                        return None
+                    return self.extracted_dir.joinpath(*rel.parts)
+
+                model_path = local_path(model_name)
+                missing = ([model_name]
+                           if model_path is None or not model_path.is_file() else [])
+                if model_path is not None and model_path.is_file():
+                    try:
+                        from .loading_screen import _mdx_chunks, _texture_paths
+                        textures = _texture_paths(_mdx_chunks(model_path.read_bytes()))
+                        missing.extend(
+                            name for name in textures
+                            if (path := local_path(name)) is None or not path.is_file())
+                    except Exception as exc:
+                        self.log(f"  ! не удалось проверить ресурсы экрана загрузки: {exc}")
+                        missing.append(model_name)
+                if not missing:
+                    return False
+                db.execute(
+                    "UPDATE map_info SET loading_screen_background=1, "
+                    "loading_screen_path='' WHERE pk=1")
+                self.log(
+                    "  пользовательские ресурсы экрана загрузки удалены "
+                    f"({', '.join(missing[:3])}); включён стандартный экран")
+                return True
+        except sqlite3.Error as exc:
+            self.log(f"  ! не удалось проверить экран загрузки: {exc}")
+        return False
+
     def save(self, *, in_place=True, out_path=None, only=None) -> Path:
         """
         Сохранить карту.
@@ -463,7 +593,7 @@ class MapSession:
         archive_entries = MPQ(self._source_snapshot).listfile(
             verbose=False, refresh=True)
         unlisted_archive = not archive_entries
-        if unlisted_archive:
+        if unlisted_archive and not self._imports_changed:
             self.log("  (listfile) отсутствует — исходный war3map.imp "
                      "оставлен без изменений")
         else:
@@ -475,7 +605,7 @@ class MapSession:
 
         # ⚠ war3map.db ВСЕГДА добавляем в архив.
         also_add = {"war3map.db"}
-        if not unlisted_archive:
+        if not unlisted_archive or self._imports_changed:
             also_add.add("war3map.imp")
         also_add |= {p.name for p in written}
         scripts = [name for name in ("war3map.wtg", "war3map.wct", "war3map.j")
@@ -483,7 +613,12 @@ class MapSession:
         # Verify every file that this save intends to update, including the
         # object files rebuilt from SQLite (w3u/w3t/...). This catches a
         # partial MPQ batch before the test map is launched.
-        edited = set(scripts) | self._terrain_changes | {p.name for p in written}
+        changed_files = {
+            name for name in self._terrain_changes
+            if self.extracted_dir.joinpath(
+                *PureWindowsPath(name.replace("/", "\\")).parts).is_file()
+        }
+        edited = set(scripts) | changed_files | {p.name for p in written}
         also_add.update(edited)
         self.log(f"  repack (also_add: {sorted(also_add)})")
         stage_target = (self.work_dir / "_save_stage" / target.name) if in_place else target
@@ -495,6 +630,7 @@ class MapSession:
                    also_add=also_add, verbose=True,
                    update_imp=not unlisted_archive,
                    drop_missing=not unlisted_archive,
+                   also_delete=(self._deleted_imports if unlisted_archive else None),
                    allow_no_listfile=unlisted_archive)
         except Exception:
             if not in_place:
@@ -561,6 +697,11 @@ class MapSession:
         else:
             target = stage_target
 
+        # These describe pending archive-table changes, not permanent session
+        # state. Retaining them made a second save try to delete the same MPQ
+        # members again (especially in protected/listfile-less maps).
+        self._deleted_imports.clear()
+        self._imports_changed = False
         return target
 
     def cleanup(self) -> None:

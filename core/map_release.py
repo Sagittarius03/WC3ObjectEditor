@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import logging
+import json
+import os
 import shutil
 import sqlite3
+import struct
 import tempfile
 from pathlib import Path
 
@@ -15,6 +18,63 @@ from .release_optimizer import (
 from .mpq_writer import write_mpq
 
 logger = logging.getLogger(__name__)
+
+_WAR3_MAP_HEADER_SIZE = 512
+_WAR3_MAP_MAGIC = b"HM3W"
+
+
+def _war3_map_header(source_map: Path, w3i_path: Path, wts_path: Path) -> bytes:
+    """Build the 512-byte Warcraft map header from final W3I metadata."""
+    header = bytearray(_WAR3_MAP_HEADER_SIZE)
+    try:
+        with source_map.open("rb") as stream:
+            source_header = stream.read(_WAR3_MAP_HEADER_SIZE)
+        if len(source_header) == _WAR3_MAP_HEADER_SIZE and source_header[:4] == _WAR3_MAP_MAGIC:
+            header[:] = source_header
+    except OSError:
+        logger.debug("Could not read source Warcraft map header", exc_info=True)
+
+    old_end = header.find(b"\0", 8)
+    # Empty/legacy names still reserve the four-byte unknown field after the
+    # first eight bytes, so flags follow the name terminator.
+    old_flags_offset = old_end + 1 if old_end >= 8 else 8
+    old_flags = (struct.unpack_from("<I", header, old_flags_offset)[0]
+                 if old_flags_offset + 4 <= len(header) else 0)
+
+    from .map_to_db import WtsResolver, parse_w3i, parse_wts
+    wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+    parsed = parse_w3i(w3i_path.read_bytes(), WtsResolver(wts))
+    info = parsed["info"]
+    name = str(info.get("name") or "").encode("utf-8")
+    values_offset = 8 + len(name) + 1
+    if values_offset + 8 > _WAR3_MAP_HEADER_SIZE:
+        raise ValueError("Название карты слишком длинное для заголовка HM3W.")
+
+    header[:4] = _WAR3_MAP_MAGIC
+    header[8:values_offset] = name + b"\0"
+    flags = info.get("flags")
+    if flags is None:
+        flags = old_flags
+    struct.pack_into("<II", header, values_offset,
+                     int(flags), len(parsed["players"]))
+    return bytes(header)
+
+
+def _wrap_war3_map(output_map: Path, source_map: Path,
+                   w3i_path: Path, wts_path: Path) -> None:
+    """Prepend the required HM3W container header to an internal MPQ output."""
+    header = _war3_map_header(source_map, w3i_path, wts_path)
+    wrapped = output_map.with_name(f".{output_map.name}.container.tmp")
+    try:
+        with output_map.open("rb") as source, wrapped.open("wb") as destination:
+            destination.write(header)
+            shutil.copyfileobj(source, destination, 1024 * 1024)
+            destination.flush()
+            os.fsync(destination.fileno())
+        os.replace(wrapped, output_map)
+    except Exception:
+        wrapped.unlink(missing_ok=True)
+        raise
 
 _MAP_STANDARD_FILES = {
     "war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapunits.doo",
@@ -160,7 +220,8 @@ def _apply_release_info(archive_path: Path, db_path: Path,
             (values["name"], values["author"], values["description"],
              values["recommended_players"],
              (0xFFFFFFFF if values.get("loading_screen_background") == -1
-              else values.get("loading_screen_background", 0)),
+              else (values.get("loading_screen_background")
+                    if values.get("loading_screen_background") not in (None, 0) else 1)),
              values.get("loading_screen_path", ""),
              values.get("loading_screen_title", ""),
              values.get("loading_screen_subtitle", ""),
@@ -187,6 +248,108 @@ def _write_import_table(path: Path, version: int,
         result.extend(name.encode("utf-8"))
         result.append(0)
     path.write_bytes(result)
+
+
+def _normalize_loading_screen_asset_paths(staging: Path) -> int:
+    """Repair imported texture files extracted at root instead of MDX paths."""
+    w3i_path = staging / "war3map.w3i"
+    if not w3i_path.is_file():
+        return 0
+    from .map_to_db import WtsResolver, parse_w3i, parse_wts
+    from .loading_screen import (
+        _mdx_chunks, _normalize_generated_blp, _restore_template_sequences,
+        _texture_paths)
+    wts_path = staging / "war3map.wts"
+    wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+    info = parse_w3i(w3i_path.read_bytes(), WtsResolver(wts))["info"]
+    if info.get("loading_screen_background") not in (-1, 0xFFFFFFFF):
+        return 0
+    model_name = str(info.get("loading_screen_path") or "").strip()
+    model_parts = model_name.replace("/", "\\").lstrip("\\").split("\\")
+    if any(part in ("", ".", "..") for part in model_parts):
+        return 0
+    model = staging.joinpath(*model_parts)
+    if not model.is_file():
+        return 0
+    model_bytes = model.read_bytes()
+    restored_model = _restore_template_sequences(model_bytes, model_name)
+    if restored_model != model_bytes:
+        model.write_bytes(restored_model)
+    moved = 0
+    for texture in _texture_paths(_mdx_chunks(model.read_bytes())):
+        parts = texture.replace("/", "\\").lstrip("\\").split("\\")
+        if any(part in ("", ".", "..") for part in parts):
+            continue
+        target = staging.joinpath(*parts)
+        if target.is_file():
+            texture_bytes = target.read_bytes()
+            normalized_texture = _normalize_generated_blp(texture_bytes, texture)
+            if normalized_texture != texture_bytes:
+                target.write_bytes(normalized_texture)
+            continue
+        if not parts or parts[0].casefold() != "war3mapimported":
+            continue
+        flattened = staging.joinpath(*parts[1:])
+        if flattened.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            flattened.replace(target)
+            texture_bytes = target.read_bytes()
+            normalized_texture = _normalize_generated_blp(texture_bytes, texture)
+            if normalized_texture != texture_bytes:
+                target.write_bytes(normalized_texture)
+            moved += 1
+    if moved:
+        from .mpq import _write_imp
+        _write_imp(staging)
+        logger.info("Repaired %d flattened loading-screen texture paths", moved)
+    return moved
+
+
+def _verify_loading_screen_assets(staging: Path) -> None:
+    """Reject custom W3I loading screens with a missing MDX or texture tile."""
+    w3i_path = staging / "war3map.w3i"
+    if not w3i_path.is_file():
+        return
+    from .map_to_db import WtsResolver, parse_w3i, parse_wts
+    from .loading_screen import _mdx_chunks, _texture_paths
+
+    wts_path = staging / "war3map.wts"
+    wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+    info = parse_w3i(w3i_path.read_bytes(), WtsResolver(wts))["info"]
+    background = info.get("loading_screen_background")
+    if background not in (-1, 0xFFFFFFFF):
+        return
+    model_name = str(info.get("loading_screen_path") or "").strip()
+    if not model_name:
+        raise RuntimeError(
+            "Выбран импортированный экран загрузки, но путь к MDX в war3map.w3i пуст.")
+    normalized = model_name.replace("/", "\\").lstrip("\\")
+    if any(part in ("", ".", "..") for part in normalized.split("\\")):
+        raise RuntimeError(f"Недопустимый путь модели экрана загрузки: {model_name}")
+    files = {
+        item.relative_to(staging).as_posix().replace("/", "\\").casefold(): item
+        for item in staging.rglob("*") if item.is_file()
+    }
+    model = files.get(normalized.casefold())
+    if model is None:
+        raise RuntimeError(f"Не найдена модель экрана загрузки {model_name}.")
+    textures = _texture_paths(_mdx_chunks(model.read_bytes()))
+    missing = [path for path in textures
+               if path.replace("/", "\\").lstrip("\\").casefold() not in files]
+    if missing:
+        raise RuntimeError(
+            "Не найдены текстуры модели экрана загрузки: " + ", ".join(missing[:8]))
+    imp_path = staging / "war3map.imp"
+    if not imp_path.is_file():
+        raise RuntimeError("Для пользовательского экрана загрузки отсутствует war3map.imp.")
+    _, imports = read_import_table(imp_path)
+    imported = {name.replace("/", "\\").casefold() for _, name in imports}
+    not_imported = [name for name in [normalized, *textures]
+                    if name.replace("/", "\\").casefold() not in imported]
+    if not_imported:
+        raise RuntimeError(
+            "Файлы экрана загрузки отсутствуют в war3map.imp: "
+            + ", ".join(not_imported[:8]))
 
 
 def build_map_release(session, output_map: Path | str, options: dict, *,
@@ -228,7 +391,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 options.get("optimize_scripts"),
                 options.get("optimize_other_scripts"), options.get("compress_names"),
                 options.get("clean_blp"),
-                options.get("add_attributes", True),
+                options.get("add_attributes", False),
                 options.get("remove_editor_suffixes"),
                 options.get("clean_slk"),
                 options.get("inline_constants"),
@@ -345,8 +508,32 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         if image_path:
             from .loading_screen import create_loading_screen_assets
             model_path = info.get("loading_screen_path", "").strip()
+            asset_directory = model_path.replace("/", "\\").rsplit("\\", 1)[0]
+            removed_generated_assets: set[str] = set()
+            if asset_directory.casefold().endswith(
+                    "war3mapimported\\wc3objecteditor\\loadingscreen"):
+                old_root = staging.joinpath(*asset_directory.split("\\"))
+                for old_file in old_root.glob("*") if old_root.is_dir() else ():
+                    filename = old_file.name.casefold()
+                    generated = (filename in {"source.png", "layout.json"}
+                                 or (filename.startswith("ls_") and filename.endswith(".mdx"))
+                                 or (filename.startswith("loadingscreen")
+                                     and filename.endswith(".blp")))
+                    if old_file.is_file() and generated:
+                        removed_generated_assets.add(
+                            old_file.relative_to(staging).as_posix().replace("/", "\\").casefold())
+                        old_file.unlink()
             assets = create_loading_screen_assets(
                 image_path, options.get("loading_screen_preset", "1024"), model_path)
+            if not (options.get("protect_editor_data")
+                    or options.get("protect_scripts_and_names")):
+                source_image = Path(options.get("loading_screen_source_image") or image_path)
+                if source_image.is_file():
+                    assets[asset_directory + "\\source.png"] = source_image.read_bytes()
+                layout = options.get("loading_screen_layout")
+                if isinstance(layout, dict):
+                    assets[asset_directory + "\\layout.json"] = json.dumps(
+                        layout, ensure_ascii=False, indent=2).encode("utf-8")
             for internal_path, payload in assets.items():
                 normalized = internal_path.replace("/", "\\").lstrip("\\")
                 if any(part in ("", ".", "..") for part in normalized.split("\\")):
@@ -359,9 +546,15 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 version, imports = read_import_table(imp)
             else:
                 version, imports = 1, []
+            if removed_generated_assets:
+                imports = [(flags, name) for flags, name in imports
+                           if name.replace("/", "\\").casefold()
+                           not in removed_generated_assets]
             seen = {name.replace("/", "\\").casefold() for _, name in imports}
             imports.extend((0x0D, name) for name in assets if name.replace("/", "\\").casefold() not in seen)
             _write_import_table(imp, version, imports)
+
+        _normalize_loading_screen_asset_paths(staging)
 
         if should_transform:
             changed, hidden_assets = transform_release_files(
@@ -376,6 +569,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 rawcodes_to_numbers=bool(options.get("rawcodes_to_numbers")),
                 protect_editor_data=bool(options.get("protect_editor_data")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
+        _verify_loading_screen_assets(staging)
         after_paths = {
             item.relative_to(staging).as_posix().replace("/", "\\").casefold()
             for item in staging.rglob("*") if item.is_file()
@@ -390,7 +584,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         if not pack_files:
             raise RuntimeError("Не удалось собрать содержимое карты для релиза.")
         write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
-                  add_attributes=bool(options.get("add_attributes", True)),
+                  add_attributes=bool(options.get("add_attributes", False)),
                   sector_size=options.get("mpq_sector_size", "auto"))
         final_stage = edited
         if not final_stage.is_file() or final_stage.stat().st_size == 0:
@@ -413,6 +607,29 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                                    mix_template)
         else:
             shutil.copy2(final_stage, map_out)
+        _wrap_war3_map(map_out, source_map,
+                       staging / "war3map.w3i", staging / "war3map.wts")
+        # A readable MPQ is not enough: Warcraft expects the map-container
+        # prefix before that MPQ. Verify both the signature/offset and the
+        # critical members through an independent archive reader.
+        with map_out.open("rb") as stream:
+            container = stream.read(_WAR3_MAP_HEADER_SIZE + 4)
+        if (len(container) != _WAR3_MAP_HEADER_SIZE + 4
+                or container[:4] != _WAR3_MAP_MAGIC
+                or container[_WAR3_MAP_HEADER_SIZE:] != b"MPQ\x1a"):
+            map_out.unlink(missing_ok=True)
+            if mix_out:
+                mix_out.unlink(missing_ok=True)
+            raise RuntimeError("Итоговая карта не имеет корректного контейнера HM3W/MPQ.")
+        from .mpq import open_mpyq_archive
+        with open_mpyq_archive(map_out) as reader:
+            for required in ("war3map.w3i", "war3map.w3e"):
+                if reader.read_file(required) is None:
+                    map_out.unlink(missing_ok=True)
+                    if mix_out:
+                        mix_out.unlink(missing_ok=True)
+                    raise RuntimeError(
+                        f"В итоговом контейнере Warcraft отсутствует {required}.")
         final_mpq = MPQ(map_out)
         for required in ("war3map.w3i", "war3map.w3e"):
             extracted = final_mpq.extract(required, work / "verify_final", verbose=False)

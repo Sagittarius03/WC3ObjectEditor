@@ -941,6 +941,7 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
            dst_archive: Path | str | None = None, *,
            update_imp: bool = True, drop_missing: bool = True,
            also_add: Iterable[str] | None = None,
+           also_delete: Iterable[str] | None = None,
            editor: Path | str | None = None,
            verbose: bool = VERBOSE,
            warn_new_files: bool = True,
@@ -1002,6 +1003,16 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         # from an unextracted archive member. Preserve all unknown members.
         drop_missing = False
         update_imp = False
+        # A protected map may not have a (listfile), but the editor knows the
+        # exact names recorded in its old import table. Delete only those
+        # explicitly named entries when the user replaced generated assets.
+        for internal_name in also_delete or ():
+            normalized = str(internal_name).replace("/", "\\").lstrip("\\")
+            if any(part in ("", ".", "..") for part in normalized.split("\\")):
+                raise ValueError(f"Недопустимый путь MPQ для удаления: {internal_name}")
+            if not mpq.delete(normalized, verbose=verbose):
+                raise RuntimeError(
+                    f"Не удалось удалить заменяемый ресурс из MPQ: {normalized}")
     if verbose:
         print(f"      → архив: {len(existing)} файлов")
 
@@ -1091,10 +1102,23 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         if len(to_add) > 10:
             print(f"          ... и ещё {len(to_add) - 10}")
 
-    if len(to_add) > 20:
-        for size in (2048, 4096, 8192, 16384):
-            if mpq._run(["htsize", str(dst), str(size)])[0] == 0:
-                break
+    # Rebuild the hash table before writing, based on the archive's total
+    # population rather than the number of changed files. Maps can already
+    # have a nearly full table even when a save adds only a few resources;
+    # MPQEditor may then return success for a batch while silently skipping
+    # individual entries. A larger table also clears tombstones from prior
+    # deletions.
+    if to_add and not unlisted_archive:
+        needed = max(8192, (len(existing) + len(to_add)) * 2)
+        hash_size = next((size for size in HTSIZE_CANDIDATES if size >= needed),
+                         HTSIZE_CANDIDATES[-1])
+        rc, _, err = mpq._run(["htsize", str(dst), str(hash_size)])
+        if rc == 0:
+            logger.info("Prepared MPQ hash table: %d entries, size %d",
+                        len(existing) + len(to_add), hash_size)
+        else:
+            logger.warning("Could not resize MPQ hash table to %d: %s",
+                           hash_size, err[:500])
 
     db_file = tmp / "war3map.db"
     failed: list[str] = []
@@ -1116,18 +1140,20 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
                 f"add {archive_arg} {source_arg} {mpq._script_quote(rel)}")
 
         mpq.run_script(script_commands)
-        if unlisted_archive:
-            failed = []
-            verify_dir = Path(db_tmp_name) / "verify"
-            verify_dir.mkdir()
-            for rel in to_add:
-                local = db_copy if rel.casefold() == "war3map.db" and db_copy.is_file() else tmp_files[rel]
-                extracted = mpq._extract_file_robust(rel, verify_dir, verbose=False)
-                if not extracted or extracted.read_bytes() != local.read_bytes():
-                    failed.append(rel)
-        else:
-            present = {_norm_rel(name) for name in _safe_list(mpq)}
-            failed = [rel for rel in to_add if _norm_rel(rel) not in present]
+        verify_dir = Path(db_tmp_name) / "verify"
+        verify_dir.mkdir()
+
+        def matches_archive(rel: str) -> bool:
+            local = (db_copy if rel.casefold() == "war3map.db" and db_copy.is_file()
+                     else tmp_files[rel])
+            extracted = mpq._extract_file_robust(rel, verify_dir, verbose=False)
+            return bool(extracted and extracted.is_file()
+                        and extracted.read_bytes() == local.read_bytes())
+
+        # Verify bytes, not merely listfile membership: MPQEditor can leave a
+        # stale listfile after a successful batch, while a listed entry may
+        # still contain the old resource body.
+        failed = [rel for rel in to_add if not matches_archive(rel)]
         for rel in failed:
             local = db_copy if rel.casefold() == "war3map.db" and db_copy.is_file() else tmp_files[rel]
             if not mpq.add(local, rel, verbose=verbose):
@@ -1143,8 +1169,29 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
                               db_copy if rel.casefold() == "war3map.db" and db_copy.is_file()
                               else tmp_files[rel]).read_bytes()]
             else:
-                present = {_norm_rel(name) for name in _safe_list(mpq)}
-                failed = [rel for rel in failed if _norm_rel(rel) not in present]
+                failed = [rel for rel in failed if not matches_archive(rel)]
+
+        if failed and not unlisted_archive:
+            # The first rehash may not have been large enough for archives
+            # with many names hidden from (listfile). Retry at a larger size
+            # before reporting a failed save.
+            current_size = hash_size if "hash_size" in locals() else 0
+            for size in HTSIZE_CANDIDATES:
+                if size <= current_size:
+                    continue
+                rc, _, err = mpq._run(["htsize", str(dst), str(size)])
+                if rc != 0:
+                    continue
+                logger.info("Retrying %d missing MPQ entries with hash table %d",
+                            len(failed), size)
+                retry = list(failed)
+                for rel in retry:
+                    local = (db_copy if rel.casefold() == "war3map.db" and db_copy.is_file()
+                             else tmp_files[rel])
+                    mpq.add(local, rel, verbose=verbose)
+                failed = [rel for rel in retry if not matches_archive(rel)]
+                if not failed:
+                    break
 
     if failed:
         raise RuntimeError(

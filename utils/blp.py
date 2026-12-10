@@ -232,9 +232,16 @@ def _decode_blp1(data: bytes, level: int = 0, *, model_texture: bool = False) ->
 
     if compression == 0:
         shared_size = struct.unpack_from("<I", data, 0x9C)[0]
-        if 0xA0 + shared_size > off0:
+        actual_shared_size = off0 - 0xA0
+        # Warcraft's BLP1 JPEG length field is historically two bytes short.
+        # Accept both that convention and older files with the literal length.
+        if shared_size + 2 == actual_shared_size:
+            effective_shared_size = actual_shared_size
+        elif shared_size == actual_shared_size:
+            effective_shared_size = shared_size
+        else:
             raise ValueError("Invalid BLP1 JPEG header size")
-        shared = data[0xA0:0xA0 + shared_size] if shared_size else b""
+        shared = data[0xA0:0xA0 + effective_shared_size] if effective_shared_size else b""
         chunk = data[off0:off0 + size0]
 
         def _try(cand: bytes, label: str):
@@ -282,7 +289,11 @@ def _decode_blp1(data: bytes, level: int = 0, *, model_texture: bool = False) ->
             if img.size != (width, height):
                 img = img.resize((width, height), Image.Resampling.LANCZOS)
             rgba = np.array(img.convert("RGBA"), dtype=np.uint8)
-            rgba[..., [0, 2]] = rgba[..., [2, 0]].copy()
+            # The generated BLP JPEGs use libjpeg's RGB mode (Adobe transform
+            # 0) to store raw BGR components as Warcraft expects. Pillow returns
+            # those samples as RGB, so swap them back for previews.
+            if img.info.get("adobe_transform") == 0:
+                rgba[..., [0, 2]] = rgba[..., [2, 0]].copy()
             if depth in (1, 4, 8) and len(tail) >= (px * depth + 7) // 8:
                 _apply_alpha(rgba.reshape(-1, 4), tail, width, height, depth)
 

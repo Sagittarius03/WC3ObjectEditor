@@ -3411,10 +3411,23 @@ class MainWindow(QMainWindow):
         if terrain_editor is not None and not terrain_editor.save():
             return
 
-        dialog = MapReleaseDialog(self.db.get_map_info(), self)
+        try:
+            loading_layout = json.loads(
+                self.db.get_config("loading_screen_layout_v1", "{}") or "{}")
+        except (TypeError, ValueError):
+            loading_layout = {}
+        dialog = MapReleaseDialog(
+            self.db.get_map_info(), self, session=self.session,
+            loading_layout=loading_layout)
         if dialog.exec() != QDialog.Accepted:
             return
-        options = dialog.options()
+        try:
+            options = dialog.options()
+        except Exception as exc:
+            QMessageBox.critical(
+                self, tr("Релиз карты"),
+                tr("Не удалось подготовить параметры релиза:\n{error}", error=exc))
+            return
         should_protect = options["protect_editor_data"] or options["protect_scripts_and_names"]
         if should_protect and QMessageBox.warning(
                 self, tr("Протект карты"),
@@ -3652,9 +3665,9 @@ class MainWindow(QMainWindow):
                 prompt.setIcon(QMessageBox.Icon.Warning)
                 prompt.setWindowTitle(tr("Не удалось сохранить исходную карту"))
                 prompt.setText(
-                    tr("Исходный MPQ-файл изменился, занят другой программой или "
-                       "не прошёл проверку сохранения. Изменения остались в открытой "
-                       "сессии; исходный файл не заменён.") + "\n\n" + str(error))
+                    tr("Не удалось безопасно проверить или заменить исходный MPQ. "
+                       "Изменения остались в открытой сессии; исходный файл не заменён.")
+                    + "\n\n" + str(error))
                 prompt.setInformativeText(tr("Сохранить текущую работу в отдельный файл?"))
                 save_as_button = prompt.addButton(
                     tr("Сохранить как…"), QMessageBox.ButtonRole.AcceptRole)
@@ -4094,7 +4107,7 @@ class MainWindow(QMainWindow):
         if self.db is None or self._raise_tool("map-info"):
             return
         try:
-            dlg = MapInfoEditor(self.db, self)
+            dlg = MapInfoEditor(self.db, self, session=self.session)
         except Exception as e:
             import traceback
             traceback.print_exc()

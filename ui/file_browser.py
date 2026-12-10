@@ -23,14 +23,15 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtCore import (
-    Qt, QModelIndex, QDir, QSize, QTimer,
+    Qt, QModelIndex, QDir, QSize, QTimer, QSortFilterProxyModel,
+    QItemSelectionModel,
 )
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeView, QListView,
     QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox,
     QDialogButtonBox, QFileSystemModel, QAbstractItemView, QSplitter,
-    QWidget, QMenu, QToolButton,
+    QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea,
 )
 
 from core.mpq import _write_imp
@@ -40,11 +41,18 @@ from core.mpq import _write_imp
 
 def _is_protected_name(name: str) -> bool:
     """Файлы, которые нельзя удалять/перемещать/переименовывать."""
-    if name == "war3map.db":
+    lower = name.casefold()
+    if lower == "war3map.db":
         return True
-    if name.startswith("war3map.") and name != "war3map.imp":
+    if lower.startswith("war3map.") and lower != "war3map.imp":
         return True
     return False
+
+
+def _is_system_map_file(name: str) -> bool:
+    lower = name.casefold()
+    return (lower.startswith("war3map") or lower.startswith("war3campaign")
+            or lower in {"(listfile)", "(attributes)", "(signature)"})
 
 
 def _resolve_conflict(dst: Path) -> Path:
@@ -83,6 +91,23 @@ class W3MapFileSystemModel(QFileSystemModel):
         return flags
 
 
+class W3MapFileFilterProxy(QSortFilterProxyModel):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.show_system_files = False
+        self.setDynamicSortFilter(True)
+        self.setRecursiveFilteringEnabled(True)
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        model = self.sourceModel()
+        index = model.index(source_row, 0, source_parent)
+        if not index.isValid():
+            return False
+        if model.isDir(index) or self.show_system_files:
+            return True
+        return not _is_system_map_file(model.fileName(index))
+
+
 # ─────────────────────────── dialog ───────────────────────────
 
 class FileBrowserDialog(QDialog):
@@ -101,11 +126,13 @@ class FileBrowserDialog(QDialog):
         self.model = W3MapFileSystemModel(self)
         self.model.setRootPath(str(self._root))
         self.model.fileRenamed.connect(self._on_file_renamed)
+        self.proxy = W3MapFileFilterProxy(self)
+        self.proxy.setSourceModel(self.model)
 
         # Левый tree
         self.tree = QTreeView()
-        self.tree.setModel(self.model)
-        self.tree.setRootIndex(self.model.index(str(self._root)))
+        self.tree.setModel(self.proxy)
+        self.tree.setRootIndex(self.proxy.mapFromSource(self.model.index(str(self._root))))
         self.tree.setColumnHidden(1, True)
         self.tree.setColumnHidden(2, True)
         self.tree.setColumnHidden(3, True)
@@ -121,7 +148,7 @@ class FileBrowserDialog(QDialog):
 
         # Правый list
         self.list_view = QListView()
-        self.list_view.setModel(self.model)
+        self.list_view.setModel(self.proxy)
         self.list_view.setViewMode(QListView.IconMode)
         self.list_view.setIconSize(QSize(32, 32))
         self.list_view.setGridSize(QSize(100, 80))
@@ -177,6 +204,9 @@ class FileBrowserDialog(QDialog):
         self.move_to_btn = QPushButton("Переместить в...")
         self.delete_btn = QPushButton(tr("Удалить"))
         self.rebuild_imp_btn = QPushButton("Пересобрать imp")
+        self.show_system_files = QCheckBox("Показать системные файлы карты")
+        self.show_system_files.setChecked(False)
+        self.show_system_files.toggled.connect(self._set_show_system_files)
 
         row = QHBoxLayout()
         row.addWidget(self.add_file_btn)
@@ -184,6 +214,7 @@ class FileBrowserDialog(QDialog):
         row.addWidget(self.mkdir_btn)
         row.addWidget(self.move_to_btn)
         row.addWidget(self.delete_btn)
+        row.addWidget(self.show_system_files)
         row.addStretch(1)
         row.addWidget(self.rebuild_imp_btn)
 
@@ -237,6 +268,20 @@ class FileBrowserDialog(QDialog):
 
     # ─────────── навигация ───────────
 
+    def _source_index(self, index: QModelIndex) -> QModelIndex:
+        if index.isValid() and index.model() is self.proxy:
+            return self.proxy.mapToSource(index)
+        return index
+
+    def _path(self, index: QModelIndex) -> Path:
+        source_index = self._source_index(index)
+        return Path(self.model.filePath(source_index)) if source_index.isValid() else self._root
+
+    def _set_show_system_files(self, show: bool):
+        self.proxy.show_system_files = bool(show)
+        self.proxy.invalidateFilter()
+        self._navigate_to(self._current_dir)
+
     def _navigate_to(self, path: Path):
         try:
             path = Path(path).resolve()
@@ -249,7 +294,7 @@ class FileBrowserDialog(QDialog):
             path = path.parent
 
         self._current_dir = path
-        idx = self.model.index(str(path))
+        idx = self.proxy.mapFromSource(self.model.index(str(path)))
         if idx.isValid():
             self.list_view.setRootIndex(idx)
             # Развернуть родителей в дереве
@@ -276,7 +321,7 @@ class FileBrowserDialog(QDialog):
         """Двойной клик в дереве — навигация внутрь папки."""
         if not index.isValid():
             return
-        p = Path(self.model.filePath(index))
+        p = self._path(index)
         if p.is_dir():
             self._navigate_to(p)
 
@@ -284,9 +329,161 @@ class FileBrowserDialog(QDialog):
         """Двойной клик в списке — навигация внутрь папки."""
         if not index.isValid():
             return
-        p = Path(self.model.filePath(index))
+        p = self._path(index)
+        if p.is_file():
+            self._open_preview(p)
         if p.is_dir():
             self._navigate_to(p)
+
+    def _open_preview(self, path: Path):
+        suffix = path.suffix.casefold()
+        if suffix in {".mdx", ".mdl"}:
+            self._preview_model(path)
+        elif suffix in {".blp", ".png", ".jpg", ".jpeg", ".bmp", ".tga"}:
+            self._preview_image(path)
+        elif suffix in {
+            ".txt", ".j", ".ai", ".pld", ".lua", ".ini", ".slk",
+            ".fdf", ".toc", ".xml", ".json", ".wts", ".cfg", ".md",
+        }:
+            self._edit_text(path)
+        else:
+            self._preview_hex(path)
+
+    def _preview_model(self, path: Path):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Предпросмотр модели — {path.name}")
+        dialog.resize(960, 720)
+        layout = QVBoxLayout(dialog)
+        try:
+            from ui.model_preview import ModelPreview
+            from utils.settings import AppSettings
+            preview = ModelPreview(self._root, AppSettings().discovered_game_mpqs(), dialog)
+            layout.addWidget(preview, 1)
+            preview.load(str(path))
+        except Exception as exc:
+            QMessageBox.warning(self, tr("Предпросмотр модели"), str(exc))
+            return
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _preview_image(self, path: Path):
+        try:
+            from PIL import Image
+            import io
+            if path.suffix.casefold() == ".blp":
+                from blp import decode_blp_file
+                decoded = decode_blp_file(path)
+                image = Image.frombytes("RGBA", (decoded.width, decoded.height), decoded.rgba)
+            else:
+                with Image.open(path) as source:
+                    image = source.convert("RGBA")
+            dimensions = image.size
+            image.thumbnail((1600, 1100), Image.Resampling.LANCZOS)
+            stream = io.BytesIO()
+            image.save(stream, format="PNG")
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(stream.getvalue(), "PNG"):
+                raise ValueError("Формат изображения не удалось прочитать.")
+        except Exception as exc:
+            QMessageBox.warning(self, tr("Предпросмотр изображения"),
+                                f"Не удалось открыть {path.name}:\n{exc}")
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Предпросмотр изображения — {path.name}")
+        dialog.resize(920, 700)
+        layout = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        label = QLabel()
+        label.setAlignment(Qt.AlignCenter)
+        label.setPixmap(pixmap)
+        scroll.setWidget(label)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(QLabel(f"{dimensions[0]} × {dimensions[1]} px"))
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _edit_text(self, path: Path):
+        try:
+            if path.stat().st_size > 8 * 1024 * 1024:
+                raise ValueError("Текстовый файл больше 8 МБ.")
+            raw = path.read_bytes()
+            text = None
+            encoding = "utf-8"
+            for candidate in ("utf-8-sig", "cp1251", "cp1252"):
+                try:
+                    text = raw.decode(candidate)
+                    encoding = candidate
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if text is None:
+                raise ValueError("Файл не удалось декодировать как текст.")
+        except Exception as exc:
+            QMessageBox.warning(self, tr("Текстовый файл"), str(exc))
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Текстовый файл — {path.name}")
+        dialog.resize(900, 680)
+        layout = QVBoxLayout(dialog)
+        editor = QPlainTextEdit()
+        editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        editor.setStyleSheet("font-family: monospace;")
+        editor.setPlainText(text)
+        layout.addWidget(editor, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText(tr("Сохранить файл"))
+        buttons.accepted.connect(lambda: self._save_text_file(path, editor, encoding, dialog))
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _save_text_file(self, path: Path, editor: QPlainTextEdit,
+                        encoding: str, dialog: QDialog):
+        try:
+            path.write_bytes(editor.toPlainText().encode(encoding))
+            self._modified = True
+            self._rebuild_imp()
+            dialog.accept()
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Ошибка сохранения"), str(exc))
+
+    def _preview_hex(self, path: Path):
+        try:
+            with path.open("rb") as stream:
+                data = stream.read(512)
+            size = path.stat().st_size
+            lines = [f"Файл: {path.name}", f"Размер: {size} байт", ""]
+            for offset in range(0, len(data), 16):
+                chunk = data[offset:offset + 16]
+                hex_part = " ".join(f"{value:02X}" for value in chunk)
+                text_part = "".join(chr(value) if 32 <= value < 127 else "."
+                                    for value in chunk)
+                lines.append(f"{offset:08X}  {hex_part:<47}  {text_part}")
+        except OSError as exc:
+            QMessageBox.warning(self, tr("Предпросмотр файла"), str(exc))
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Сведения о файле — {path.name}")
+        layout = QVBoxLayout(dialog)
+        editor = QPlainTextEdit("\n".join(lines))
+        editor.setReadOnly(True)
+        editor.setStyleSheet("font-family: monospace;")
+        layout.addWidget(editor)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        buttons.accepted.connect(dialog.accept)
+        layout.addWidget(buttons)
+        dialog.resize(720, 420)
+        dialog.exec()
 
     def _update_breadcrumb(self):
         while self.breadcrumb_layout.count():
@@ -336,7 +533,7 @@ class FileBrowserDialog(QDialog):
     # ─────────── выбор ───────────
 
     def _selected_paths(self) -> list[Path]:
-        return [Path(self.model.filePath(idx))
+        return [self._path(idx)
                 for idx in self.list_view.selectedIndexes()
                 if idx.isValid()]
 
@@ -627,6 +824,9 @@ class FileBrowserDialog(QDialog):
 
     def _list_menu(self, pos):
         idx = self.list_view.indexAt(pos)
+        if idx.isValid() and not self.list_view.selectionModel().isSelected(idx):
+            self.list_view.selectionModel().select(
+                idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
         menu = QMenu(self)
         a_copy = menu.addAction(tr("Копировать"))
         a_cut = menu.addAction("Вырезать")
@@ -638,12 +838,13 @@ class FileBrowserDialog(QDialog):
         a_delete = menu.addAction(tr("Удалить"))
         menu.addSeparator()
         a_open = menu.addAction("Открыть папку")
+        a_preview = menu.addAction("Предпросмотр / текстовый редактор")
 
         sel = self._selected_paths()
         has_sel = bool(sel) or idx.isValid()
         if not has_sel:
             for a in (a_copy, a_cut, a_rename, a_delete, a_open,
-                      a_move_to):
+                      a_move_to, a_preview):
                 a.setEnabled(False)
         if len(sel) != 1:
             a_rename.setEnabled(False)
@@ -654,6 +855,8 @@ class FileBrowserDialog(QDialog):
             a_move_to.setEnabled(False)
         if not (len(sel) == 1 and sel[0].is_dir()):
             a_open.setEnabled(False)
+        if not (len(sel) == 1 and sel[0].is_file()):
+            a_preview.setEnabled(False)
 
         chosen = menu.exec(self.list_view.viewport().mapToGlobal(pos))
         if chosen is None:
@@ -665,6 +868,7 @@ class FileBrowserDialog(QDialog):
         elif chosen == a_move_to: self._move_to_dialog()
         elif chosen == a_delete:  self._delete()
         elif chosen == a_open:    self._navigate_to(sel[0])
+        elif chosen == a_preview: self._open_preview(sel[0])
 
     def _tree_menu(self, pos):
         idx = self.tree.indexAt(pos)
@@ -680,11 +884,11 @@ class FileBrowserDialog(QDialog):
         if chosen is None:
             return
         if chosen == a_paste and idx.isValid():
-            p = Path(self.model.filePath(idx))
+            p = self._path(idx)
             if p.is_dir():
                 self._paste(target_dir=p)
         elif chosen == a_new_folder:
-            base = (Path(self.model.filePath(idx))
+            base = (self._path(idx)
                     if idx.isValid() else self._root)
             name, ok = QInputDialog.getText(
                 self, "Создать папку", "Имя папки:")
@@ -696,7 +900,7 @@ class FileBrowserDialog(QDialog):
                 except Exception as e:
                     QMessageBox.critical(self, tr("Ошибка"), str(e))
         elif chosen == a_open and idx.isValid():
-            p = Path(self.model.filePath(idx))
+            p = self._path(idx)
             if p.is_dir():
                 self._navigate_to(p)
 

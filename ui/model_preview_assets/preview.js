@@ -203,6 +203,11 @@ new QWebChannel(qt.webChannelTransport, channel => {
     bridge.animation.connect(index => {
         if (renderer) {
             renderer.setSequence(index);
+            const sequences = renderer.model.Sequences;
+            const sequence = sequences[index];
+            if (sequences.length === 1 && String(sequence?.Name || "").trim().toLowerCase() === "birth") {
+                renderer.setFrame(Math.max(sequence.Interval[0], sequence.Interval[1] - 1));
+            }
             renderer.update(0);
             schedule();
         }

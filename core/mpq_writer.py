@@ -148,16 +148,19 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
             f"<{len(checksums)}I", *checksums)
         entries.append(("(attributes)", attributes))
     if auto_sector_size:
-        candidates = (1024, 2048, 4096, 8192, 16384, 32768)
-        scores: list[tuple[int, int, int]] = []
-        for candidate in candidates:
-            packed_size = 0
-            for _, source in entries:
-                raw = source if isinstance(source, bytes) else source.read_bytes()
-                packed_size += len(_packed_data(
-                    raw, compress, sector_size=candidate)[0])
-            scores.append((packed_size, abs(candidate - 4096), candidate))
-        sector_size = min(scores)[2]
+        if compress:
+            candidates = (1024, 2048, 4096, 8192, 16384, 32768)
+            scores: list[tuple[int, int, int]] = []
+            for candidate in candidates:
+                packed_size = 0
+                for _, source in entries:
+                    raw = source if isinstance(source, bytes) else source.read_bytes()
+                    packed_size += len(_packed_data(
+                        raw, compress, sector_size=candidate)[0])
+                scores.append((packed_size, abs(candidate - 4096), candidate))
+            sector_size = min(scores)[2]
+        else:
+            sector_size = 4096
         sector_shift = sector_size.bit_length() - 10
         logger.info("Automatically selected MPQ sector size: %d bytes", sector_size)
     table_size = hash_table_size or max(1024, 1 << math.ceil(math.log2(max(2, len(entries) * 2))))

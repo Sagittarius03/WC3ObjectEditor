@@ -9,6 +9,9 @@ datas = [
     (str(root / "ui" / "model_preview_assets"), "ui/model_preview_assets"),
     (str(root / "assets" / "about"), "assets/about"),
     (str(root / "assets" / "loading_screen"), "assets/loading_screen"),
+    (str(root / "assets" / "icons" / "loading"), "assets/icons/loading"),
+    (str(root / "assets" / "warcraft3" / "WorldEditData.txt"),
+     "assets/warcraft3"),
 ]
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]
