@@ -481,7 +481,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             container = stream.read(_WAR3_MAP_HEADER_SIZE + 4)
         if (len(container) != _WAR3_MAP_HEADER_SIZE + 4
                 or container[:4] != _WAR3_MAP_MAGIC
-                or container[_WAR3_MAP_HEADER_SIZE:] != b"MPQ\\x1a"):
+                or container[_WAR3_MAP_HEADER_SIZE:] != b"MPQ\x1a"):
             map_out.unlink(missing_ok=True)
             if mix_out:
                 mix_out.unlink(missing_ok=True)
