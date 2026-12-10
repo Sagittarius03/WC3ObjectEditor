@@ -4094,7 +4094,7 @@ class MainWindow(QMainWindow):
         if self.db is None or self._raise_tool("map-info"):
             return
         try:
-            dlg = MapInfoEditor(self.db, self)
+            dlg = MapInfoEditor(self.db, self, session=self.session)
         except Exception as e:
             import traceback
             traceback.print_exc()

@@ -21,15 +21,26 @@ class MapReleaseDialog(QDialog):
         self.resize(900, 720)
 
         self.optimize_map = QCheckBox(tr("Компактировать MPQ и убрать пустое место"))
-        self.optimize_map.setChecked(True)
+        self.optimize_map.setChecked(False)
         self.optimize_map.setToolTip(tr(
             "Автоматически подбирает таблицу MPQ и уплотняет архив, не меняя содержимое файлов."))
+        self.mpq_sector_size = QComboBox()
+        self.mpq_sector_size.addItem(tr("Авто (минимальный размер)"), "auto")
+        for label, size in (("512 байт", 512), ("1 КБ", 1024), ("2 КБ", 2048),
+                            ("4 КБ", 4096), ("8 КБ", 8192), ("16 КБ", 16384),
+                            ("32 КБ", 32768), ("64 КБ", 65536)):
+            self.mpq_sector_size.addItem(tr(label), size)
+        self.mpq_sector_size.setCurrentIndex(self.mpq_sector_size.findData("auto"))
+        self.mpq_sector_size.setToolTip(tr(
+            "Авто проверяет размеры сектора 1–32 КБ и выбирает вариант с наименьшим объёмом данных."))
+        self.mpq_sector_size.setEnabled(self.optimize_map.isChecked())
+        self.optimize_map.toggled.connect(self.mpq_sector_size.setEnabled)
         self.add_attributes = QCheckBox(tr("Добавить контрольные суммы MPQ (attributes)"))
-        self.add_attributes.setChecked(True)
+        self.add_attributes.setChecked(False)
         self.add_attributes.setToolTip(tr(
             "Записывает CRC32 файлов карты в служебный файл attributes для проверки целостности."))
         self.optimize_scripts = QCheckBox(tr("Сжать пробелы и удалить комментарии JASS"))
-        self.optimize_scripts.setChecked(True)
+        self.optimize_scripts.setChecked(False)
         self.optimize_scripts.setToolTip(tr(
             "Сокращает форматирование JASS, удаляет комментарии и подставляет строки WTS, "
             "используемые в скриптах. Имена функций не меняются."))
@@ -85,6 +96,11 @@ class MapReleaseDialog(QDialog):
         optimize_layout.addWidget(QLabel(tr(
             "Обработка выполняется внутри редактора и не открывает сторонние окна.")))
         optimize_layout.addWidget(self.optimize_map)
+        sector_row = QHBoxLayout()
+        sector_row.addWidget(QLabel(tr("Размер сектора MPQ:")))
+        sector_row.addWidget(self.mpq_sector_size)
+        sector_row.addStretch(1)
+        optimize_layout.addLayout(sector_row)
         optimize_layout.addWidget(self.add_attributes)
         optimize_layout.addWidget(self.optimize_scripts)
         optimize_layout.addWidget(self.optimize_other_scripts)
@@ -231,6 +247,7 @@ class MapReleaseDialog(QDialog):
         })
         return {
             "optimize_map": self.optimize_map.isChecked(),
+            "mpq_sector_size": self.mpq_sector_size.currentData(),
             "add_attributes": self.add_attributes.isChecked(),
             "optimize_scripts": self.optimize_scripts.isChecked(),
             "optimize_other_scripts": self.optimize_other_scripts.isChecked(),

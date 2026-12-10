@@ -69,18 +69,36 @@ def _encrypt_words(payload: bytes, key: int) -> bytes:
     return bytes(result)
 
 
-def _packed_data(raw: bytes, compress: bool) -> tuple[bytes, int]:
+def _packed_data(raw: bytes, compress: bool, *, sector_size: int | None = None
+                 ) -> tuple[bytes, int]:
     if compress and raw:
+        if sector_size and len(raw) >= sector_size:
+            sectors = [raw[offset:offset + sector_size]
+                       for offset in range(0, len(raw), sector_size)]
+            packed_sectors: list[bytes] = []
+            for sector in sectors:
+                candidate = bytes((_MPQ_COMPRESSION_ZLIB,)) + zlib.compress(sector, 9)
+                packed_sectors.append(candidate if len(candidate) < len(sector)
+                                      else sector)
+            table_size = 4 * (len(sectors) + 1)
+            offsets = [table_size]
+            for packed in packed_sectors:
+                offsets.append(offsets[-1] + len(packed))
+            payload = (struct.pack(f"<{len(offsets)}I", *offsets)
+                       + b"".join(packed_sectors))
+            if len(payload) < len(raw):
+                return payload, _MPQ_FILE_COMPRESS
         compressed = bytes((_MPQ_COMPRESSION_ZLIB,)) + zlib.compress(raw, 9)
         if len(compressed) < len(raw):
-            return compressed, _MPQ_FILE_COMPRESS
-    return raw, 0
+            return compressed, _MPQ_FILE_COMPRESS | _MPQ_FILE_SINGLE_UNIT
+    return raw, _MPQ_FILE_SINGLE_UNIT
 
 
 def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
               compress: bool = True, hash_table_size: int | None = None,
-              add_attributes: bool = False) -> Path:
-    """Write an unencrypted, single-unit MPQ v0 containing the given files.
+              add_attributes: bool = False,
+              sector_size: int | str | None = None) -> Path:
+    """Write an unencrypted MPQ v0 containing the given files.
 
     The output is committed atomically. File names are stored in (listfile),
     and file bytes are copied without changing their uncompressed content.
@@ -104,6 +122,18 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
         normalized.append((internal, source))
     if seen.intersection({"(listfile)", "(attributes)", "(signature)"}):
         raise ValueError("Служебные файлы MPQ нельзя передавать как содержимое карты.")
+    auto_sector_size = sector_size == "auto"
+    if auto_sector_size:
+        sector_size = None
+    if sector_size is not None:
+        if not isinstance(sector_size, int):
+            raise ValueError("Размер сектора MPQ должен быть числом или значением auto.")
+        if (sector_size < 512 or sector_size > 512 * (1 << 15)
+                or sector_size & (sector_size - 1)):
+            raise ValueError("Размер сектора MPQ должен быть степенью двойки от 512 до 16777216.")
+        sector_shift = sector_size.bit_length() - 10
+    else:
+        sector_shift = 3
     normalized.sort(key=lambda item: item[0].casefold())
     listfile = ("\r\n".join(name for name, _ in normalized) + "\r\n").encode("utf-8")
     entries: list[tuple[str, bytes | Path]] = [*normalized, ("(listfile)", listfile)]
@@ -117,6 +147,22 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
         attributes = struct.pack("<II", 100, 1) + struct.pack(
             f"<{len(checksums)}I", *checksums)
         entries.append(("(attributes)", attributes))
+    if auto_sector_size:
+        if compress:
+            candidates = (1024, 2048, 4096, 8192, 16384, 32768)
+            scores: list[tuple[int, int, int]] = []
+            for candidate in candidates:
+                packed_size = 0
+                for _, source in entries:
+                    raw = source if isinstance(source, bytes) else source.read_bytes()
+                    packed_size += len(_packed_data(
+                        raw, compress, sector_size=candidate)[0])
+                scores.append((packed_size, abs(candidate - 4096), candidate))
+            sector_size = min(scores)[2]
+        else:
+            sector_size = 4096
+        sector_shift = sector_size.bit_length() - 10
+        logger.info("Automatically selected MPQ sector size: %d bytes", sector_size)
     table_size = hash_table_size or max(1024, 1 << math.ceil(math.log2(max(2, len(entries) * 2))))
     if table_size < len(entries) or table_size & (table_size - 1):
         raise ValueError("Размер hash table должен быть степенью двойки и вмещать все файлы.")
@@ -129,9 +175,10 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
             for name, source in entries:
                 offset = stream.tell()
                 raw = source if isinstance(source, bytes) else source.read_bytes()
-                stored, compression_flags = _packed_data(raw, compress)
+                stored, compression_flags = _packed_data(
+                    raw, compress, sector_size=sector_size)
                 stream.write(stored)
-                flags = _MPQ_FILE_EXISTS | _MPQ_FILE_SINGLE_UNIT | compression_flags
+                flags = _MPQ_FILE_EXISTS | compression_flags
                 block_entries.append((offset, len(stored), len(raw), flags))
 
             hash_table_position = stream.tell()
@@ -157,7 +204,7 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
             archive_size = stream.tell()
             stream.seek(0)
             stream.write(_HEADER.pack(
-                _MPQ_SIGNATURE, _HEADER.size, archive_size, 0, 3,
+                _MPQ_SIGNATURE, _HEADER.size, archive_size, 0, sector_shift,
                 hash_table_position, block_table_position,
                 table_size, len(block_entries)))
             stream.flush()

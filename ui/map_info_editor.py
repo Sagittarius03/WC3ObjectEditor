@@ -3,18 +3,20 @@
 from utils.i18n import tr
 import json
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPlainTextEdit,
     QDialogButtonBox, QTableWidget, QTableWidgetItem, QTabWidget,
     QWidget, QMessageBox, QScrollArea, QDoubleSpinBox,
-    QGridLayout, QLabel
+    QGridLayout, QLabel, QFileDialog, QComboBox, QPushButton, QHBoxLayout
 )
 from core.object_db import ObjectDB
 
 class MapInfoEditor(QDialog):
-    def __init__(self, db: ObjectDB, parent=None):
+    def __init__(self, db: ObjectDB, parent=None, *, session=None):
         super().__init__(parent)
         self.db = db
+        self.session = session
         self.setWindowTitle("Свойства карты (w3i)")
         self.resize(950, 750)
         self._info = db.get_map_info()
@@ -144,6 +146,26 @@ class MapInfoEditor(QDialog):
         self._add_field(form, "loading_screen_text", "Текст:", is_multiline=True)
         self._add_field(form, "loading_screen_title", "Заголовок:")
         self._add_field(form, "loading_screen_subtitle", "Подзаголовок:")
+        image_row = QHBoxLayout()
+        self.loading_image_path = QLineEdit()
+        self.loading_image_path.setPlaceholderText("Исходное изображение для нарезки…")
+        image_button = QPushButton("Выбрать изображение…")
+        image_button.clicked.connect(self._browse_loading_image)
+        image_row.addWidget(self.loading_image_path, 1)
+        image_row.addWidget(image_button)
+        self.loading_preset = QComboBox()
+        self.loading_preset.addItem("512 × 512 — 1 фрагмент", "512")
+        self.loading_preset.addItem("1024 × 768 — 4 фрагмента", "1024")
+        self.loading_preset.addItem("1280 × 720 HD — 6 фрагментов", "HD")
+        self.loading_preset.addItem("1920 × 1080 Full HD — 9 фрагментов", "FHD")
+        self.loading_preview = QLabel("Выберите изображение для предпросмотра и генерации.")
+        self.loading_preview.setAlignment(Qt.AlignCenter)
+        self.loading_preview.setMinimumHeight(150)
+        self.loading_preview.setMaximumHeight(230)
+        self.loading_preview.setFixedWidth(560)
+        form.addRow("Создать экран из изображения:", image_row)
+        form.addRow("Нарезка:", self.loading_preset)
+        form.addRow(self.loading_preview)
         
         form.addRow(QLabel("<hr><b>Пролог</b>"))
         self._add_field(form, "prologue_path", "Путь к картинке:")
@@ -151,6 +173,16 @@ class MapInfoEditor(QDialog):
         self._add_field(form, "prologue_title", "Заголовок:")
         self._add_field(form, "prologue_subtitle", "Подзаголовок:")
         return self._wrap_scroll(w)
+
+    def _browse_loading_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выбрать изображение экрана загрузки", self.loading_image_path.text(),
+            "Изображения (*.png *.jpg *.jpeg *.bmp *.tif *.tiff);;Все файлы (*)")
+        if path:
+            self.loading_image_path.setText(path)
+            pixmap = QPixmap(path)
+            self.loading_preview.setPixmap(pixmap.scaled(
+                560, 210, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def _make_players_tab(self) -> QWidget:
         w = QWidget()
@@ -230,6 +262,30 @@ class MapInfoEditor(QDialog):
                 updates[key] = widget.text().strip() or None
 
         try:
+            image_path = self.loading_image_path.text().strip()
+            if image_path:
+                if self.session is None:
+                    raise RuntimeError("Для генерации загрузочного экрана нужна открытая карта.")
+                format_version = updates.get("format_version", self._info.get("format_version", 0))
+                if int(format_version or 0) < 20:
+                    raise ValueError(
+                        "Импортированная модель загрузочного экрана поддерживается "
+                        "только в формате W3I 20 или новее.")
+                preset = self.loading_preset.currentData()
+                model_name = {"HD": "LS_HD", "FHD": "LS_FHD"}.get(
+                    preset, f"LS_{preset}")
+                model_internal = f"war3mapImported\\{model_name}.mdx"
+                from core.loading_screen import create_loading_screen_assets
+                assets = create_loading_screen_assets(
+                    image_path, preset, model_internal)
+                for internal_path, data in assets.items():
+                    relative = internal_path.replace("\\", "/")
+                    target = self.session.extracted_dir / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+                    self.session._terrain_changes.add(relative)
+                updates["loading_screen_background"] = -1
+                updates["loading_screen_path"] = model_internal
             set_clause = ", ".join(f"{k}=?" for k in updates.keys())
             values = list(updates.values())
             self.db._db.execute(f"UPDATE map_info SET {set_clause} WHERE pk=1", values)

@@ -735,17 +735,17 @@ function drawSelectionRings(selected) {
     display.lineJoin="round";
     display.lineCap="round";
     for (const [entry] of selected) {
-        const [x,y,z,key,,,,degrees,scales,,kind]=entry;
+        const [x,y,z,key,,,,,scales,,kind]=entry;
         const bounds=models.get(key)?.bounds;
         const unit=kind==="unit";
         const modelRadius=bounds ? footprint(bounds,scales) : .45;
         // Weapon and effect geometry can extend far beyond a unit's base.
         const radius=unit ? Math.max(.38,Math.min(1.25,modelRadius*.45)) : modelRadius;
-        const angle=degrees*Math.PI/180;
-        const centerX=bounds && !unit ? bounds.center[0]*scales[0]/128 : 0;
-        const centerY=bounds && !unit ? bounds.center[1]*scales[1]/128 : 0;
-        const cx=x+centerX*Math.cos(angle)-centerY*Math.sin(angle);
-        const cy=y+centerX*Math.sin(angle)+centerY*Math.cos(angle);
+        // Warcraft anchors the selectable footprint at the placement point.
+        // Model bounds may have an asymmetric visual center (e.g. gates and
+        // towers); applying that offset here made the ring drift away from the
+        // object's map coordinates after moving or rotating it.
+        const cx=x, cy=y;
         display.beginPath();
         let started=false, clipped=false;
         for (const [dx,dy] of ringVertices) {

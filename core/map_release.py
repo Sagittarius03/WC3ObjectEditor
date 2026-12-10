@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import sqlite3
+import struct
 import tempfile
 from pathlib import Path
 
@@ -15,6 +17,63 @@ from .release_optimizer import (
 from .mpq_writer import write_mpq
 
 logger = logging.getLogger(__name__)
+
+_WAR3_MAP_HEADER_SIZE = 512
+_WAR3_MAP_MAGIC = b"HM3W"
+
+
+def _war3_map_header(source_map: Path, w3i_path: Path, wts_path: Path) -> bytes:
+    """Build the 512-byte Warcraft map header from final W3I metadata."""
+    header = bytearray(_WAR3_MAP_HEADER_SIZE)
+    try:
+        with source_map.open("rb") as stream:
+            source_header = stream.read(_WAR3_MAP_HEADER_SIZE)
+        if len(source_header) == _WAR3_MAP_HEADER_SIZE and source_header[:4] == _WAR3_MAP_MAGIC:
+            header[:] = source_header
+    except OSError:
+        logger.debug("Could not read source Warcraft map header", exc_info=True)
+
+    old_end = header.find(b"\0", 8)
+    # Empty/legacy names still reserve the four-byte unknown field after the
+    # first eight bytes, so flags follow the name terminator.
+    old_flags_offset = old_end + 1 if old_end >= 8 else 8
+    old_flags = (struct.unpack_from("<I", header, old_flags_offset)[0]
+                 if old_flags_offset + 4 <= len(header) else 0)
+
+    from .map_to_db import WtsResolver, parse_w3i, parse_wts
+    wts = parse_wts(wts_path.read_bytes()) if wts_path.is_file() else {}
+    parsed = parse_w3i(w3i_path.read_bytes(), WtsResolver(wts))
+    info = parsed["info"]
+    name = str(info.get("name") or "").encode("utf-8")
+    values_offset = 8 + len(name) + 1
+    if values_offset + 8 > _WAR3_MAP_HEADER_SIZE:
+        raise ValueError("Название карты слишком длинное для заголовка HM3W.")
+
+    header[:4] = _WAR3_MAP_MAGIC
+    header[8:values_offset] = name + b"\0"
+    flags = info.get("flags")
+    if flags is None:
+        flags = old_flags
+    struct.pack_into("<II", header, values_offset,
+                     int(flags), len(parsed["players"]))
+    return bytes(header)
+
+
+def _wrap_war3_map(output_map: Path, source_map: Path,
+                   w3i_path: Path, wts_path: Path) -> None:
+    """Prepend the required HM3W container header to an internal MPQ output."""
+    header = _war3_map_header(source_map, w3i_path, wts_path)
+    wrapped = output_map.with_name(f".{output_map.name}.container.tmp")
+    try:
+        with output_map.open("rb") as source, wrapped.open("wb") as destination:
+            destination.write(header)
+            shutil.copyfileobj(source, destination, 1024 * 1024)
+            destination.flush()
+            os.fsync(destination.fileno())
+        os.replace(wrapped, output_map)
+    except Exception:
+        wrapped.unlink(missing_ok=True)
+        raise
 
 _MAP_STANDARD_FILES = {
     "war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapunits.doo",
@@ -219,15 +278,16 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
     logger.info("Map release started: source=%s output=%s mix=%s",
                 source_map, map_out, mix_out)
-    logger.info("Release options: optimize_map=%s optimize_scripts=%s "
+    logger.info("Release options: optimize_map=%s mpq_sector_size=%s optimize_scripts=%s "
                 "optimize_other_scripts=%s compress_names=%s clean_blp=%s add_attributes=%s "
                 "remove_editor_suffixes=%s clean_slk=%s inline_constants=%s rawcodes_to_numbers=%s "
                 "protect_editor_data=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
-                options.get("optimize_map"), options.get("optimize_scripts"),
+                options.get("optimize_map"), options.get("mpq_sector_size", 4096),
+                options.get("optimize_scripts"),
                 options.get("optimize_other_scripts"), options.get("compress_names"),
                 options.get("clean_blp"),
-                options.get("add_attributes", True),
+                options.get("add_attributes", False),
                 options.get("remove_editor_suffixes"),
                 options.get("clean_slk"),
                 options.get("inline_constants"),
@@ -389,7 +449,8 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         if not pack_files:
             raise RuntimeError("Не удалось собрать содержимое карты для релиза.")
         write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
-                  add_attributes=bool(options.get("add_attributes", True)))
+                  add_attributes=bool(options.get("add_attributes", False)),
+                  sector_size=options.get("mpq_sector_size", "auto"))
         final_stage = edited
         if not final_stage.is_file() or final_stage.stat().st_size == 0:
             raise RuntimeError("Внутренняя обработка не создала релизную карту.")
@@ -411,6 +472,29 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                                    mix_template)
         else:
             shutil.copy2(final_stage, map_out)
+        _wrap_war3_map(map_out, source_map,
+                       staging / "war3map.w3i", staging / "war3map.wts")
+        # A readable MPQ is not enough: Warcraft expects the map-container
+        # prefix before that MPQ. Verify both the signature/offset and the
+        # critical members through an independent archive reader.
+        with map_out.open("rb") as stream:
+            container = stream.read(_WAR3_MAP_HEADER_SIZE + 4)
+        if (len(container) != _WAR3_MAP_HEADER_SIZE + 4
+                or container[:4] != _WAR3_MAP_MAGIC
+                or container[_WAR3_MAP_HEADER_SIZE:] != b"MPQ\\x1a"):
+            map_out.unlink(missing_ok=True)
+            if mix_out:
+                mix_out.unlink(missing_ok=True)
+            raise RuntimeError("Итоговая карта не имеет корректного контейнера HM3W/MPQ.")
+        from .mpq import open_mpyq_archive
+        with open_mpyq_archive(map_out) as reader:
+            for required in ("war3map.w3i", "war3map.w3e"):
+                if reader.read_file(required) is None:
+                    map_out.unlink(missing_ok=True)
+                    if mix_out:
+                        mix_out.unlink(missing_ok=True)
+                    raise RuntimeError(
+                        f"В итоговом контейнере Warcraft отсутствует {required}.")
         final_mpq = MPQ(map_out)
         for required in ("war3map.w3i", "war3map.w3e"):
             extracted = final_mpq.extract(required, work / "verify_final", verbose=False)
