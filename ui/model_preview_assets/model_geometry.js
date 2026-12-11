@@ -50,8 +50,22 @@ function bindStaticGeometry(model) {
     // Classic models can store static meshes with an empty matrix table.
     // The renderer expects a matrix group for every vertex in these meshes.
     if (model.Geosets.some(geoset => geoset.SkinWeights?.length)) return;
-    const meshes = model.Geosets.filter(geoset =>
-        geoset.Vertices.length && !geoset.Groups?.some(group => group.length));
+    const meshes = [];
+    for (const geoset of model.Geosets) {
+        if (!geoset.Vertices.length) continue;
+        const fallback = geoset.Groups?.findIndex(group => group.length) ?? -1;
+        if (fallback < 0) {
+            meshes.push(geoset);
+            continue;
+        }
+        const count = geoset.Vertices.length / 3;
+        const groups = new Uint8Array(count);
+        for (let i = 0; i < count; i++) {
+            const index = geoset.VertexGroup?.[i];
+            groups[i] = geoset.Groups[index]?.length ? index : fallback;
+        }
+        geoset.VertexGroup = groups;
+    }
     if (!meshes.length) return;
 
     const unused = model.Nodes.findIndex(node => !node);

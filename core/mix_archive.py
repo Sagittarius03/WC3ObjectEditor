@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import os
-import hashlib
 import struct
 import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from .mpq import open_mpyq_archive
+from .mpq import MPQ, open_mpyq_archive
 from .mpq_writer import write_mpq
 
 
@@ -71,26 +70,21 @@ def create_embedded_mix(template: Path | str, output: Path | str,
     offset, _ = _payload_offset(template)
     with tempfile.TemporaryDirectory(prefix="mix_build_") as temp_name:
         temp = Path(temp_name)
+        priority_name = "(priority)"
+        with open_mpyq_archive(template) as archive:
+            has_priority = archive.get_hash_table_entry(priority_name) is not None
+        if has_priority:
+            if priority_name in seen:
+                raise ValueError("Ресурс карты совпадает со служебной записью MIX (priority).")
+            priority = MPQ(template, editor=editor)._extract_file_robust(
+                priority_name, temp, verbose=False)
+            if priority is None:
+                raise RuntimeError("Не удалось прочитать (priority) из шаблона MIX.")
+            entries.append((priority, priority_name))
+
         payload = temp / "payload.mpq"
         write_mpq([(internal, local) for local, internal in entries], payload,
                   compress=True, add_attributes=True)
-
-        with open_mpyq_archive(payload, listfile=True) as archive:
-            for local, internal in entries:
-                recovered = archive.read_file(internal)
-                if recovered is None:
-                    raise RuntimeError(f"MIX не содержит добавленный файл: {internal}")
-                if hashlib.sha256(recovered).digest() != hashlib.sha256(local.read_bytes()).digest():
-                    raise RuntimeError(f"Файл в MIX отличается от исходного: {internal}")
-
-        # The listfile verifies the full path set independently of compression.
-        with open_mpyq_archive(payload, listfile=True) as archive:
-            actual = {name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
-                      for name in archive.files or []}
-            expected = {internal for _, internal in entries}
-            if not {name.casefold() for name in expected}.issubset(
-                    {name.casefold() for name in actual}):
-                raise RuntimeError("Встроенный MPQ не содержит ожидаемые пути файлов.")
 
         output.parent.mkdir(parents=True, exist_ok=True)
         tmp_output = output.with_name(output.name + ".building")
@@ -108,22 +102,18 @@ def create_embedded_mix(template: Path | str, output: Path | str,
                         dest.write(chunk)
                 dest.flush()
                 os.fsync(dest.fileno())
+            new_offset, new_size = _payload_offset(tmp_output)
+            if new_offset != offset or new_offset + new_size != tmp_output.stat().st_size:
+                raise RuntimeError("Полученный MIX имеет неверную границу MPQ.")
+            with open_mpyq_archive(tmp_output, listfile=True) as archive:
+                actual = {name.decode("utf-8") for name in archive.files}
+                if actual != {name for _, name in entries}:
+                    raise RuntimeError("Не прошла проверка списка файлов MIX.")
+                for local, internal in entries:
+                    if archive.read_file(internal) != local.read_bytes():
+                        raise RuntimeError(f"Файл в MIX отличается от исходного: {internal}")
             tmp_output.replace(output)
         except Exception:
             tmp_output.unlink(missing_ok=True)
             raise
-
-    # Confirm that the copied PE prefix and replacement archive are readable.
-    new_offset, new_size = _payload_offset(output)
-    if new_offset != offset or new_offset + new_size != output.stat().st_size:
-        output.unlink(missing_ok=True)
-        raise RuntimeError("Полученный MIX имеет неверную границу MPQ.")
-    with open_mpyq_archive(output, listfile=True) as archive:
-        actual = {name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
-                  for name in archive.files or []}
-        expected = {internal for _, internal in entries}
-        if not {name.casefold() for name in expected}.issubset(
-                {name.casefold() for name in actual}):
-            output.unlink(missing_ok=True)
-            raise RuntimeError("Не прошла проверка списка файлов MIX.")
     return output

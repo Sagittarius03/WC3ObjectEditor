@@ -118,14 +118,13 @@ class MapReleaseDialog(QDialog):
             "Удаляет данные GUI-триггеров и внутреннюю БД из копии релиза. "
             "Регионы, камеры, SLK и игровые данные карты сохраняются."))
         self.protect_scripts_and_names = QCheckBox(
-            tr("Сократить читаемость JASS и скрыть имена импортов"))
+            tr("Сократить JASS и убрать список файлов карты"))
         self.protect_scripts_and_names.setToolTip(tr(
-            "Удаляет форматирование JASS без переименования его функций, "
-            "переименовывает импортированные ресурсы в карте и war3map.imp. "
-            "Это обфускация, а не шифрование."))
-        self.pack_mix = QCheckBox(tr("Вынести импортированные файлы в соседний MIX-файл"))
+            "Уплотняет JASS и убирает служебный (listfile) из карты. "
+            "Игра продолжит находить модели, иконки и текстуры по прежним путям."))
+        self.pack_mix = QCheckBox(tr("Вынести модели, текстуры и звук в MIX"))
         self.pack_mix.setToolTip(tr(
-            "Опция выносит пользовательские ресурсы в соседний MIX. "
+            "Загрузочный экран, скрипты и данные карты остаются в карте. "
             "Для загрузки этих ресурсов нужна поддержка MIX в используемом загрузчике."))
 
         optimize_tab = QWidget()
@@ -193,16 +192,15 @@ class MapReleaseDialog(QDialog):
         from ui.map_info_editor import _loading_screen_entries
         for screen_id, label, _model in _loading_screen_entries():
             self.loading_mode.addItem(label, screen_id)
-        current_mode = int(info.get("loading_screen_background") or 1)
+        background = info.get("loading_screen_background")
+        current_mode = int(background) if background is not None else 1
         if current_mode == 0xFFFFFFFF:
             current_mode = -1
-        if current_mode == 0:
-            current_mode = 1
-        if current_mode == -1:
-            mode_index = self.loading_mode.findData(-1)
-        else:
-            mode_index = self.loading_mode.findData(current_mode)
-        self.loading_mode.setCurrentIndex(mode_index if mode_index >= 0 else 0)
+        mode_index = self.loading_mode.findData(current_mode)
+        if mode_index < 0:
+            self.loading_mode.addItem(tr("Текущий фон карты"), current_mode)
+            mode_index = self.loading_mode.count() - 1
+        self.loading_mode.setCurrentIndex(mode_index)
         self.loading_path = QLineEdit(str(info.get("loading_screen_path") or ""))
         self.loading_image = QLineEdit()
         self.loading_image.setReadOnly(True)
@@ -218,6 +216,7 @@ class MapReleaseDialog(QDialog):
         self.loading_preset.addItem(tr("1024 × 768 — 4 фрагмента"), "1024")
         self.loading_preset.addItem(tr("1280 × 720 HD — 6 фрагментов"), "HD")
         self.loading_preset.addItem(tr("1920 × 1080 Full HD — 9 фрагментов"), "FHD")
+        self.loading_preset.setCurrentIndex(self.loading_preset.findData("FHD"))
         initial_loading_text = (self.loading_layout.get("custom_text", {})
                                 if self.loading_layout.get("source") == "custom"
                                 else self.loading_layout["map_parameters"])
@@ -273,6 +272,7 @@ class MapReleaseDialog(QDialog):
             self._loading_text_changed)
         self._sync_loading_path()
         self._load_current_loading_source(info)
+        self._initial_release_info = self._release_info()
         self._refresh_loading_preview()
 
         tabs = QTabWidget()
@@ -458,10 +458,22 @@ class MapReleaseDialog(QDialog):
         super().showEvent(event)
         QTimer.singleShot(0, self._refresh_loading_preview)
 
-    def options(self) -> dict:
+    def _release_info(self) -> dict:
         info = {key: (widget.toPlainText() if isinstance(widget, QPlainTextEdit)
                       else widget.text())
                 for key, widget in self.fields.items()}
+        info.update({
+            "loading_screen_background": (
+                int(self.loading_mode.currentData())),
+            "loading_screen_path": self.loading_path.text().strip(),
+            "loading_screen_title": self.loading_titles["loading_screen_title"].text(),
+            "loading_screen_subtitle": self.loading_titles["loading_screen_subtitle"].text(),
+            "loading_screen_text": self.loading_titles["loading_screen_text"].toPlainText(),
+        })
+        return info
+
+    def options(self) -> dict:
+        info = self._release_info()
         image_path = ""
         source_image_path = (str(self._loading_source_path)
                              if self._loading_source_path else "")
@@ -474,22 +486,14 @@ class MapReleaseDialog(QDialog):
             output_size = PRESET_OUTPUT_SIZE[preset]
             artwork = compose_loading_artwork(
                 self._loading_source, self.loading_layout,
-                self._release_loading_text())
+                self._release_loading_text(), size=output_size)
             target = Path(self.session.work_dir) / "release_loading_screen.png"
-            artwork.resize(output_size, Image.Resampling.LANCZOS).save(target, format="PNG")
+            artwork.save(target, format="PNG")
             image_path = str(target)
             if not source_image_path:
                 source_target = Path(self.session.work_dir) / "release_loading_screen_source.png"
                 self._loading_source.save(source_target, format="PNG")
                 source_image_path = str(source_target)
-        info.update({
-            "loading_screen_background": (
-                int(self.loading_mode.currentData())),
-            "loading_screen_path": self.loading_path.text().strip(),
-            "loading_screen_title": self.loading_titles["loading_screen_title"].text(),
-            "loading_screen_subtitle": self.loading_titles["loading_screen_subtitle"].text(),
-            "loading_screen_text": self.loading_titles["loading_screen_text"].toPlainText(),
-        })
         if image_path:
             preset = self.loading_preset.currentData()
             model_name = {"HD": "LS_HD", "FHD": "LS_FHD"}.get(
@@ -501,8 +505,7 @@ class MapReleaseDialog(QDialog):
         if (info["loading_screen_background"] == -1
                 and not info["loading_screen_path"]):
             info["loading_screen_background"] = 1
-        custom_screen = info["loading_screen_background"] == -1
-        if custom_screen:
+        if image_path:
             # Custom-screen copy already contains the artwork and text. Do not
             # let Warcraft draw its default W3I labels over the baked image.
             info["loading_screen_title"] = ""
@@ -527,5 +530,5 @@ class MapReleaseDialog(QDialog):
             "loading_screen_source_image": source_image_path,
             "loading_screen_preset": self.loading_preset.currentData(),
             "loading_screen_layout": self.loading_layout,
-            "info": info,
+            "info": info if image_path or info != self._initial_release_info else {},
         }

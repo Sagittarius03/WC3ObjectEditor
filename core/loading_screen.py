@@ -307,7 +307,7 @@ def _blp1_jpeg(image: Image.Image) -> bytes:
         stream = io.BytesIO()
         # Disabling optimization avoids Pillow's intermittent
         # "broken data stream when writing image" on detailed image tiles.
-        mip_image.save(stream, format="JPEG", quality=92, optimize=False)
+        mip_image.save(stream, format="JPEG", quality=98, subsampling=0, optimize=False)
         jpeg = stream.getvalue()
         if not jpeg.startswith(b"\xff\xd8") or b"\xff\xda" not in jpeg:
             raise ValueError("Не удалось создать JPEG-текстуру BLP1.")
@@ -316,7 +316,7 @@ def _blp1_jpeg(image: Image.Image) -> bytes:
             break
         mip_width = max(1, mip_width // 2)
         mip_height = max(1, mip_height // 2)
-        mip_image = mip_image.resize((mip_width, mip_height), Image.Resampling.BOX)
+        mip_image = bgra.resize((mip_width, mip_height), Image.Resampling.LANCZOS)
 
     header = bytearray(0xA0)
     header[:4] = b"BLP1"

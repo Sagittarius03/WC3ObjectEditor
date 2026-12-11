@@ -232,16 +232,16 @@ def _decode_blp1(data: bytes, level: int = 0, *, model_texture: bool = False) ->
 
     if compression == 0:
         shared_size = struct.unpack_from("<I", data, 0x9C)[0]
-        actual_shared_size = off0 - 0xA0
-        # Warcraft's BLP1 JPEG length field is historically two bytes short.
-        # Accept both that convention and older files with the literal length.
-        if shared_size + 2 == actual_shared_size:
-            effective_shared_size = actual_shared_size
-        elif shared_size == actual_shared_size:
-            effective_shared_size = shared_size
-        else:
+        first_mip = min(offset for offset, size in zip(offsets, sizes)
+                        if size and 0xA0 <= offset <= len(data) - size)
+        available = first_mip - 0xA0
+        if shared_size > available:
             raise ValueError("Invalid BLP1 JPEG header size")
-        shared = data[0xA0:0xA0 + effective_shared_size] if effective_shared_size else b""
+        # Blizzard archives can pad the shared header before the first mip.
+        # Other producers declare two bytes fewer than they actually write.
+        # Later mip offsets must never be used to calculate the shared size.
+        shared = data[0xA0:0xA0 + shared_size]
+        alternate_shared = data[0xA0:first_mip] if available == shared_size + 2 else b""
         chunk = data[off0:off0 + size0]
 
         def _try(cand: bytes, label: str):
@@ -261,6 +261,8 @@ def _decode_blp1(data: bytes, level: int = 0, *, model_texture: bool = False) ->
                 return None, b""
 
         img, tail = _try(chunk, "chunk")
+        if img is None and alternate_shared:
+            img, tail = _try(alternate_shared + chunk, "shared+2+chunk")
         if img is None and shared:
             img, tail = _try(shared + chunk, "shared+chunk")
         if img is None:

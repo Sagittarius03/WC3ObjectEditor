@@ -1,11 +1,9 @@
 """Internal, non-interactive optimization and protection for Warcraft maps."""
 from __future__ import annotations
 
-import hashlib
 import logging
 import re
 import struct
-from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,14 +52,6 @@ _JASS_TYPES = {
     b"trackable", b"trigger", b"ubersplat", b"unit", b"unitpool", b"unitstate",
     b"unitevent", b"version", b"volumegroup", b"weathereffect", b"weathertype",
     b"weapon", b"weapontype", b"widget", b"widgetevent",
-}
-_NAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
-_REFERENCE_BOUNDARY = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")
-_REFERENCE_SCAN_SUFFIXES = {
-    ".j", ".ai", ".pld", ".mdl", ".mdx", ".txt", ".slk", ".fdf",
-    ".toc", ".ini", ".lua", ".wts", ".w3i", ".w3u", ".w3t", ".w3b",
-    ".w3d", ".w3a", ".w3h", ".w3q", ".w3o", ".w3f", ".w3r", ".w3c",
-    ".w3s", ".wtg", ".wct", ".db",
 }
 _WTS_ENTRY = re.compile(
     rb"(?m)^STRING[ \t]+([0-9]+)[ \t]*\r?\n"
@@ -205,45 +195,43 @@ def inline_wts_strings(source: bytes, values: dict[bytes, bytes]) -> tuple[bytes
 
 
 def minify_jass(source: bytes) -> bytes:
-    """Remove ordinary line comments and redundant whitespace without token changes.
-
-    String literals and //! preprocessor directives are copied byte-for-byte.
-    Identifiers and operators are kept separated where joining would change
-    tokenization. This intentionally does not rename JASS symbols.
-    """
+    """Compact JASS while preserving line breaks between statements."""
     output = bytearray()
     i = 0
     pending_space = False
+    pending_newline = False
     while i < len(source):
         char = source[i]
-        if char in (0x20, 0x09, 0x0A, 0x0D):
+        if char in b" \t\r\n":
             pending_space = True
+            pending_newline |= char in b"\r\n"
             i += 1
             continue
-        if char == 0x2F and i + 1 < len(source) and source[i + 1] == 0x2F:
+        if source[i:i + 2] == b"//":
             end = source.find(b"\n", i)
             if end < 0:
                 end = len(source)
             comment = source[i:end]
-            if comment.startswith(b"//!"):
-                if pending_space and output and output[-1] not in (0x0A, 0x20):
-                    output.append(0x20)
-                output.extend(comment.rstrip(b"\r"))
-                if end < len(source):
-                    output.append(0x0A)
-                pending_space = False
-                i = end + (end < len(source))
+            if not comment.startswith(b"//!"):
+                i = end
                 continue
-            pending_space = True
-            i = end
-            continue
-        if pending_space and output:
+        else:
+            comment = None
+
+        if pending_newline and output:
+            output.append(0x0A)
+        elif pending_space and output:
             previous = output[-1]
             pair = bytes((previous, char))
             if ((previous in _TOKEN_BYTE and char in _TOKEN_BYTE)
                     or pair in _JOINING_OPERATORS):
                 output.append(0x20)
-        pending_space = False
+        pending_space = pending_newline = False
+
+        if comment is not None:
+            output.extend(comment.rstrip(b"\r"))
+            i = end
+            continue
         if char in (0x22, 0x27):  # JASS strings and rawcodes
             quote = char
             output.append(char)
@@ -263,7 +251,7 @@ def minify_jass(source: bytes) -> bytes:
     compact = bytes(output).strip()
     if _jass_token_signature(source) != _jass_token_signature(compact):
         raise ValueError("Минификация изменила последовательность токенов скрипта.")
-    return compact
+    return compact + b"\n" if compact else compact
 
 
 def _jass_token_signature(source: bytes) -> tuple[bytes, ...]:
@@ -547,7 +535,8 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     global_names -= collisions
     function_names -= local_names_all | type_names_all
     global_names -= local_names_all | type_names_all
-    function_names -= external_identifiers
+    # The engine calls these by name even though no JASS reference exists.
+    function_names -= external_identifiers | {b"main", b"config"}
     global_names -= external_identifiers
 
     if has_execute_func:
@@ -1146,7 +1135,7 @@ def read_import_table(path: Path) -> tuple[int, list[tuple[int, str]]]:
     return version, entries
 
 
-def _write_import_table(path: Path, version: int,
+def write_import_table(path: Path, version: int,
                         entries: list[tuple[int, str]]) -> None:
     result = bytearray(struct.pack("<II", version, len(entries)))
     for flags, name in entries:
@@ -1154,170 +1143,6 @@ def _write_import_table(path: Path, version: int,
         result.extend(name.encode("utf-8"))
         result.append(0)
     path.write_bytes(result)
-
-
-def _hidden_name(original: str, used: set[str]) -> str:
-    normalized = original.replace("/", "\\")
-    parent, separator, leaf = normalized.rpartition("\\")
-    stem, dot, extension = leaf.rpartition(".")
-    if not dot:
-        stem, extension = leaf, ""
-    if not stem:
-        raise ValueError(f"Не удалось скрыть короткое имя ресурса: {original}")
-    for salt in range(10000):
-        digest = hashlib.shake_256(
-            f"{normalized.casefold()}:{salt}".encode("utf-8")).digest(len(stem))
-        token = "".join(_NAME_ALPHABET[b % len(_NAME_ALPHABET)]
-                        for b in digest[:len(stem)])
-        hidden_leaf = token + (dot + extension if dot else "")
-        result = (parent + separator if separator else "") + hidden_leaf
-        if result.casefold() not in used:
-            used.add(result.casefold())
-            return result
-    raise ValueError(f"Не удалось подобрать уникальное скрытое имя для {original}.")
-
-
-def _build_reference_replacer(replacements: dict[bytes, bytes]):
-    """Build an Aho-Corasick matcher for one-pass scans of reference-bearing files."""
-    transitions: list[dict[int, int]] = [{}]
-    failures = [0]
-    outputs: list[list[tuple[bytes, bytes]]] = [[]]
-    for needle, replacement in replacements.items():
-        needle = needle.lower()
-        if not needle:
-            continue
-        state = 0
-        for char in needle:
-            next_state = transitions[state].get(char)
-            if next_state is None:
-                next_state = len(transitions)
-                transitions[state][char] = next_state
-                transitions.append({})
-                failures.append(0)
-                outputs.append([])
-            state = next_state
-        outputs[state].append((needle, replacement))
-
-    queue = deque(transitions[0].values())
-    while queue:
-        state = queue.popleft()
-        for char, next_state in transitions[state].items():
-            queue.append(next_state)
-            failure = failures[state]
-            while failure and char not in transitions[failure]:
-                failure = failures[failure]
-            failures[next_state] = transitions[failure].get(char, 0)
-            outputs[next_state].extend(outputs[failures[next_state]])
-
-    def replace(payload: bytes) -> bytes:
-        lowered = payload.lower()
-        matches: list[tuple[int, int, bytes]] = []
-        state = 0
-        for index, char in enumerate(lowered):
-            while state and char not in transitions[state]:
-                state = failures[state]
-            state = transitions[state].get(char, 0)
-            for needle, replacement in outputs[state]:
-                start = index + 1 - len(needle)
-                end = index + 1
-                if (start == 0 or payload[start - 1] not in _REFERENCE_BOUNDARY):
-                    if end == len(payload) or payload[end] not in _REFERENCE_BOUNDARY:
-                        matches.append((start, end, replacement))
-        if not matches:
-            return payload
-        matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
-        output = bytearray()
-        cursor = 0
-        for start, end, replacement in matches:
-            if start < cursor:
-                continue
-            output.extend(payload[cursor:start])
-            output.extend(replacement)
-            cursor = end
-        output.extend(payload[cursor:])
-        return bytes(output)
-
-    return replace
-
-
-def _rename_imports_and_references(root: Path) -> tuple[dict[str, str], set[str]]:
-    imp = root / "war3map.imp"
-    if not imp.is_file():
-        from .mpq import _write_imp
-        _write_imp(root)
-    version, entries = read_import_table(imp)
-    used = {path.relative_to(root).as_posix().replace("/", "\\").casefold()
-            for path in root.rglob("*") if path.is_file()}
-    mapping: dict[str, str] = {}
-    source_files: dict[str, Path] = {}
-    actual_files = {
-        path.relative_to(root).as_posix().replace("/", "\\").casefold(): path
-        for path in root.rglob("*") if path.is_file()
-    }
-    for _, internal_name in entries:
-        normalized = internal_name.replace("/", "\\").lstrip("\\")
-        if normalized.casefold() == "war3map.db":
-            continue
-        source = actual_files.get(normalized.casefold())
-        if source is None:
-            raise ValueError(f"Не найден импортируемый ресурс: {internal_name}")
-        try:
-            internal_name.encode("ascii")
-        except UnicodeEncodeError as exc:
-            raise ValueError(
-                f"Нельзя безопасно скрыть имя с кириллицей: {internal_name}") from exc
-        hidden = _hidden_name(internal_name, used)
-        mapping[normalized.casefold()] = hidden
-        source_files[normalized.casefold()] = source
-
-    if not mapping:
-        return {}, set()
-
-    replacements: dict[bytes, bytes] = {}
-    basename_counts: dict[str, int] = {}
-    for key, source in source_files.items():
-        basename = source.name.casefold()
-        basename_counts[basename] = basename_counts.get(basename, 0) + 1
-    for key, source in source_files.items():
-        old = key.encode("ascii")
-        new = mapping[key].encode("ascii")
-        if len(old) != len(new):
-            raise AssertionError("Hidden import path changed its byte length")
-        variants = {old, old.replace(b"\\", b"/")}
-        for variant in variants:
-            replacement = new.replace(b"\\", b"/" if b"/" in variant else b"\\")
-            replacements[variant.lower()] = replacement
-        # A few model and script formats store a path relative to the import
-        # root. Replace a basename only when it is unique in the import table.
-        if basename_counts[source.name.casefold()] == 1:
-            old_base = source.name.encode("ascii")
-            new_base = Path(mapping[key].replace("\\", "/")).name.encode("ascii")
-            replacements[old_base.lower()] = new_base
-
-    changed_files: set[str] = set()
-    replace_references = _build_reference_replacer(replacements)
-    for file_path in (item for item in root.rglob("*") if item.is_file()):
-        if file_path.suffix.casefold() not in _REFERENCE_SCAN_SUFFIXES:
-            continue
-        payload = file_path.read_bytes()
-        rewritten_payload = replace_references(payload)
-        if rewritten_payload != payload:
-            file_path.write_bytes(rewritten_payload)
-            changed_files.add(file_path.relative_to(root).as_posix().replace("/", "\\"))
-
-    rewritten: list[tuple[int, str]] = []
-    for flags, internal_name in entries:
-        key = internal_name.replace("/", "\\").lstrip("\\").casefold()
-        rewritten.append((flags, mapping.get(key, internal_name)))
-    _write_import_table(imp, version, rewritten)
-    changed_files.add("war3map.imp")
-    for key, source in source_files.items():
-        destination_name = mapping[key]
-        destination = root.joinpath(*destination_name.split("\\"))
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        source.rename(destination)
-    logger.info("Obfuscated %d imported resource names", len(mapping))
-    return mapping, changed_files
 
 
 def transform_release_files(root: Path, *, optimize_scripts: bool,
@@ -1329,7 +1154,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             inline_constants: bool = False,
                             rawcodes_to_numbers: bool = False,
                             protect_editor_data: bool,
-                            protect_scripts_and_names: bool) -> tuple[set[str], dict[str, str]]:
+                            protect_scripts_and_names: bool) -> set[str]:
     """Apply release transformations to an extracted staging directory."""
     if not root.is_dir():
         raise FileNotFoundError(f"Нет staging-папки карты: {root}")
@@ -1369,8 +1194,9 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         internal = path.relative_to(root).as_posix().replace("/", "\\")
         lower = internal.casefold()
         if (protect_editor_data and (
-                ("\\" not in internal and lower in EDITOR_ONLY_FILES)
-                or path.suffix.casefold() in EDITOR_ONLY_SUFFIXES)):
+                lower in EDITOR_ONLY_FILES or path.suffix.casefold() in EDITOR_ONLY_SUFFIXES
+                or (lower.startswith("war3mapimported\\wc3objecteditor\\loadingscreen\\")
+                    and path.name.casefold() in {"source.png", "layout.json"}))):
             removed.add(internal)
             path.unlink()
             continue
@@ -1388,19 +1214,21 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                 path.write_bytes(compact)
                 changed.add(internal)
 
-    mapping, renamed_files = (_rename_imports_and_references(root)
-                              if protect_scripts_and_names else ({}, set()))
-    if protect_scripts_and_names and mapping:
-        changed.update(mapping.values())
-        changed.update(renamed_files)
+    imp = root / "war3map.imp"
+    if removed and imp.is_file():
+        version, entries = read_import_table(imp)
+        removed_keys = {name.casefold() for name in removed}
+        retained = [(flags, name) for flags, name in entries
+                    if name.replace("/", "\\").casefold() not in removed_keys]
+        if retained != entries:
+            write_import_table(imp, version, retained)
+            changed.add(imp.name)
+
     changed.update(removed)
-    logger.info("Internal map transformations: optimized_scripts=%s "
-                "optimized_other_scripts=%s "
-                "wts_references_inlined=%d editor_files_removed=%d "
-                "imported_names_obfuscated=%d",
-                optimize_scripts, optimize_other_scripts, inlined_wts,
-                len(removed), len(mapping))
-    return changed, mapping
+    logger.info("Release transformations: optimized_scripts=%s optimized_other_scripts=%s "
+                "wts_references_inlined=%d editor_files_removed=%d",
+                optimize_scripts, optimize_other_scripts, inlined_wts, len(removed))
+    return changed
 
 
 def compact_map(archive_path: Path) -> None:

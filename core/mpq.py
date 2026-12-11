@@ -68,12 +68,25 @@ try:
     HAS_MPYQ = True
 
     class MpyqArchive(_mpyq_module.MPQArchive):
+        def get_hash_table_entry(self, filename):
+            if isinstance(filename, str):
+                filename = filename.replace("/", "\\").encode("utf-8")
+            if not hasattr(self, "_entries_by_hash"):
+                self._entries_by_hash = {}
+                for entry in self.hash_table:
+                    if entry.block_table_index < len(self.block_table):
+                        self._entries_by_hash.setdefault((entry.hash_a, entry.hash_b), entry)
+            return self._entries_by_hash.get((self._hash(filename, "HASH_A"),
+                                              self._hash(filename, "HASH_B")))
+
         def read_file(self, filename, force_decompress=False):
             entry = self.get_hash_table_entry(filename)
             if entry is None:
                 return None
             block = self.block_table[entry.block_table_index]
             flags = block.flags
+            if flags & _mpyq_module.MPQ_FILE_EXISTS and block.size == 0:
+                return b""
             if (not flags & _mpyq_module.MPQ_FILE_EXISTS or not block.archived_size
                     or flags & (_mpyq_module.MPQ_FILE_IMPLODE | _mpyq_module.MPQ_FILE_ENCRYPTED
                                 | _mpyq_module.MPQ_FILE_SINGLE_UNIT)):

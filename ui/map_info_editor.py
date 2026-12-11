@@ -320,6 +320,7 @@ class MapInfoEditor(QDialog):
         self.loading_preset.addItem("1024 × 768 — 4 фрагмента", "1024")
         self.loading_preset.addItem("1280 × 720 HD — 6 фрагментов", "HD")
         self.loading_preset.addItem("1920 × 1080 Full HD — 12 сегментов / 9 текстур", "FHD")
+        self.loading_preset.setCurrentIndex(self.loading_preset.findData("FHD"))
         self.loading_preset.currentIndexChanged.connect(self._sync_map_loading_model)
         self.loading_preview = QLabel("Выберите изображение для предпросмотра и генерации.")
         self.loading_preview.setAlignment(Qt.AlignCenter)
@@ -785,10 +786,10 @@ class MapInfoEditor(QDialog):
                 self._loading_layout["map_parameters"] = self._map_loading_text()
                 from ui.loading_screen_editor import compose_loading_artwork
                 artwork = compose_loading_artwork(
-                    base, self._loading_layout, self._loading_layout["map_parameters"])
+                    base, self._loading_layout, self._loading_layout["map_parameters"],
+                    size=PRESET_OUTPUT_SIZE[preset])
                 embedded_source = Path(self.session.work_dir) / "loading_screen_rebuild.png"
-                artwork.resize(PRESET_OUTPUT_SIZE[preset], Image.Resampling.LANCZOS).save(
-                    embedded_source, format="PNG")
+                artwork.save(embedded_source, format="PNG")
                 image_path = str(embedded_source)
             if image_path:
                 if self.session is None:

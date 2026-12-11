@@ -1781,8 +1781,8 @@
 				else if (keyword === "KLAI") light.Intensity = state.animVector(AnimVectorType$1.FLOAT1);
 				else if (keyword === "KLBC") light.AmbColor = state.animVector(AnimVectorType$1.FLOAT3);
 				else if (keyword === "KLBI") light.AmbIntensity = state.animVector(AnimVectorType$1.FLOAT1);
-				else if (keyword === "KLAS") light.AttenuationStart = state.animVector(AnimVectorType$1.INT1);
-				else if (keyword === "KLAE") light.AttenuationEnd = state.animVector(AnimVectorType$1.INT1);
+				else if (keyword === "KLAS") light.AttenuationStart = state.animVector(AnimVectorType$1.FLOAT1);
+				else if (keyword === "KLAE") light.AttenuationEnd = state.animVector(AnimVectorType$1.FLOAT1);
 				else throw new Error("Incorrect light chunk data " + keyword);
 			}
 			model.Lights.push(light);
@@ -5499,7 +5499,7 @@
 	var particles_vs_default = "attribute vec3 aVertexPosition;\nattribute vec2 aTextureCoord;\nattribute vec4 aColor;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec2 vTextureCoord;\nvarying vec4 vColor;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n    vColor = aColor;\n}\n";
 	//#endregion
 	//#region renderer/shaders/webgl/particles.fs.glsl?raw
-	var particles_fs_default = "precision mediump float;\n\nvarying vec2 vTextureCoord;\nvarying vec4 vColor;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    vec2 coords = vec2(vTextureCoord.s, vTextureCoord.t);\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, coords);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(coords - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n    gl_FragColor *= vColor;\n\n    if (gl_FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n}\n";
+	var particles_fs_default = "precision mediump float;\n\nvarying vec2 vTextureCoord;\nvarying vec4 vColor;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\nuniform float uPreviewGain;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    vec2 coords = vec2(vTextureCoord.s, vTextureCoord.t);\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, coords);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(coords - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n    gl_FragColor *= vColor;\n\n    if (gl_FragColor[3] < uDiscardAlphaLevel) {\n        discard;\n    }\n    gl_FragColor.rgb *= uPreviewGain;\n}\n";
 	//#endregion
 	//#region renderer/shaders/webgpu/particles.wgsl?raw
 	var particles_default = "struct VSUniforms {\n    mvMatrix: mat4x4f,\n    pMatrix: mat4x4f,\n}\n\nstruct FSUniforms {\n    replaceableColor: vec3f,\n    replaceableType: u32,\n    discardAlphaLevel: f32,\n}\n\n@group(0) @binding(0) var<uniform> vsUniforms: VSUniforms;\n@group(1) @binding(0) var<uniform> fsUniforms: FSUniforms;\n@group(1) @binding(1) var fsUniformSampler: sampler;\n@group(1) @binding(2) var fsUniformTexture: texture_2d<f32>;\n\nstruct VSIn {\n    @location(0) vertexPosition: vec3f,\n    @location(1) textureCoord: vec2f,\n    @location(2) color: vec4f,\n}\n\nstruct VSOut {\n    @builtin(position) position: vec4f,\n    @location(0) textureCoord: vec2f,\n    @location(1) color: vec4f,\n}\n\n@vertex fn vs(\n    in: VSIn\n) -> VSOut {\n    var position: vec4f = vec4f(in.vertexPosition, 1.0);\n\n    var out: VSOut;\n    out.position = vsUniforms.pMatrix * vsUniforms.mvMatrix * position;\n    out.textureCoord = in.textureCoord;\n    out.color = in.color;\n    return out;\n}\n\nfn hypot(z: vec2f) -> f32 {\n    var t: f32 = 0;\n    var x: f32 = abs(z.x);\n    let y: f32 = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    if (z.x == 0.0 && z.y == 0.0) {\n        return 0.0;\n    }\n    return x * sqrt(1.0 + t * t);\n}\n\n@fragment fn fs(\n    in: VSOut\n) -> @location(0) vec4f {\n    let texCoord: vec2f = in.textureCoord;\n    var color: vec4f = vec4f(0.0);\n\n    if (fsUniforms.replaceableType == 0) {\n        color = textureSample(fsUniformTexture, fsUniformSampler, texCoord);\n    } else if (fsUniforms.replaceableType == 1) {\n        color = vec4f(fsUniforms.replaceableColor, 1.0);\n    } else if (fsUniforms.replaceableType == 2) {\n        let dist: f32 = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        let truncateDist: f32 = clamp(1. - dist * 1.4, 0., 1.);\n        let alpha: f32 = sin(truncateDist);\n        color = vec4f(fsUniforms.replaceableColor * alpha, 1.0);\n    }\n\n    color *= in.color;\n\n    // hand-made alpha-test\n    if (color.a < fsUniforms.discardAlphaLevel) {\n        discard;\n    }\n\n    return color;\n}\n";
@@ -5812,6 +5812,7 @@
 			this.shaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
 			this.shaderProgramLocations.samplerUniform = this.gl.getUniformLocation(shaderProgram, "uSampler");
 			this.shaderProgramLocations.replaceableColorUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableColor");
+            this.shaderProgramLocations.previewGain = this.gl.getUniformLocation(shaderProgram, "uPreviewGain");
 			this.shaderProgramLocations.replaceableTypeUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableType");
 			this.shaderProgramLocations.discardAlphaLevelUniform = this.gl.getUniformLocation(shaderProgram, "uDiscardAlphaLevel");
 		}
@@ -5920,7 +5921,7 @@
 		update(delta) {
 			for (const emitter of this.emitters) this.updateEmitter(emitter, delta);
 		}
-		render(mvMatrix, pMatrix) {
+		render(mvMatrix, pMatrix, previewGlow = 1) {
 			this.gl.enable(this.gl.CULL_FACE);
 			this.gl.useProgram(this.shaderProgram);
 			this.gl.uniformMatrix4fv(this.shaderProgramLocations.pMatrixUniform, false, pMatrix);
@@ -5930,7 +5931,9 @@
 			this.gl.enableVertexAttribArray(this.shaderProgramLocations.colorAttribute);
 			for (const emitter of this.emitters) {
 				if (!emitter.particles.length) continue;
-				this.setLayerProps(emitter);
+				this.gl.uniform1f(this.shaderProgramLocations.previewGain,
+                    emitter.props.FilterMode === ParticleEmitter2FilterMode.Additive ? previewGlow : 1);
+                this.setLayerProps(emitter);
 				this.setGeneralBuffers(emitter);
 				if (emitter.type & ParticleEmitter2FramesFlags.Tail) this.renderEmitterType(emitter, ParticleEmitter2FramesFlags.Tail);
 				if (emitter.type & ParticleEmitter2FramesFlags.Head) this.renderEmitterType(emitter, ParticleEmitter2FramesFlags.Head);
@@ -6838,7 +6841,7 @@
 	var sdSoftwareSkinning_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aNormal;\nattribute vec2 aTextureCoord;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n    vNormal = aNormal;\n}";
 	//#endregion
 	//#region renderer/shaders/webgl/sd.fs.glsl?raw
-	var sd_fs_default = "precision mediump float;\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\nuniform float uLayerOpacity;\nuniform mat3 uTVertexAnim;\nuniform float uWireframe;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    if (uWireframe > 0.) {\n        gl_FragColor = vec4(1.);\n        return;\n    }\n\n    vec2 texCoord = (uTVertexAnim * vec3(vTextureCoord.s, vTextureCoord.t, 1.)).st;\n\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, texCoord);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n\n    // Test the cutout before scaling opacity, so the visible parts can fade.\n    if (gl_FragColor.a < uDiscardAlphaLevel || uLayerOpacity <= 0.) {\n        discard;\n    }\n    gl_FragColor.a *= uLayerOpacity;\n}\n";
+	var sd_fs_default = "precision mediump float;\n\nvarying vec3 vNormal;\nvarying vec2 vTextureCoord;\n\nuniform sampler2D uSampler;\nuniform vec3 uReplaceableColor;\nuniform float uReplaceableType;\nuniform float uDiscardAlphaLevel;\nuniform float uLayerOpacity;\nuniform mat3 uTVertexAnim;\nuniform float uWireframe;\nuniform vec3 uPreviewTint;\nuniform vec3 uPreviewDirection;\nuniform float uPreviewDiffuse;\nuniform float uPreviewGlow;\nuniform vec3 uPreviewAmbient;\nuniform vec3 uPreviewSun;\nuniform float uPreviewProfile;\n\nfloat hypot (vec2 z) {\n    float t;\n    float x = abs(z.x);\n    float y = abs(z.y);\n    t = min(x, y);\n    x = max(x, y);\n    t = t / x;\n    return (z.x == 0.0 && z.y == 0.0) ? 0.0 : x * sqrt(1.0 + t * t);\n}\n\nvoid main(void) {\n    if (uWireframe > 0.) {\n        gl_FragColor = vec4(1.);\n        return;\n    }\n\n    vec2 texCoord = (uTVertexAnim * vec3(vTextureCoord.s, vTextureCoord.t, 1.)).st;\n\n    if (uReplaceableType == 0.) {\n        gl_FragColor = texture2D(uSampler, texCoord);\n    } else if (uReplaceableType == 1.) {\n        gl_FragColor = vec4(uReplaceableColor, 1.0);\n    } else if (uReplaceableType == 2.) {\n        float dist = hypot(texCoord - vec2(0.5, 0.5)) * 2.;\n        float truncateDist = clamp(1. - dist * 1.4, 0., 1.);\n        float alpha = sin(truncateDist);\n        gl_FragColor = vec4(uReplaceableColor * alpha, 1.0);\n    }\n\n    // Test the cutout before scaling opacity, so the visible parts can fade.\n    if (gl_FragColor.a < uDiscardAlphaLevel || uLayerOpacity <= 0.) {\n        discard;\n    }\n    float light = mix(1., .66 + .34 * max(0.,dot(normalize(vNormal),uPreviewDirection)),uPreviewDiffuse);\n    vec3 profile = clamp(uPreviewAmbient + uPreviewSun * max(0., dot(normalize(vNormal), uPreviewDirection)), 0., 1.);\n    gl_FragColor.rgb *= uPreviewTint * mix(vec3(light), profile, uPreviewProfile) * uPreviewGlow;\n    gl_FragColor.a *= uLayerOpacity;\n}\n";
 	//#endregion
 	//#region renderer/shaders/webgl/hdHardwareSkinningOld.vs.glsl?raw
 	var hdHardwareSkinningOld_vs_default = "attribute vec3 aVertexPosition;\nattribute vec3 aNormal;\nattribute vec2 aTextureCoord;\nattribute vec4 aSkin;\nattribute vec4 aBoneWeight;\nattribute vec4 aTangent;\n\nuniform mat4 uMVMatrix;\nuniform mat4 uPMatrix;\nuniform mat4 uNodesMatrices[${MAX_NODES}];\n\nvarying vec3 vNormal;\nvarying vec3 vTangent;\nvarying vec3 vBinormal;\nvarying vec2 vTextureCoord;\nvarying mat3 vTBN;\nvarying vec3 vFragPos;\n\nvoid main(void) {\n    vec4 position = vec4(aVertexPosition, 1.0);\n    mat4 sum;\n\n    // sum += uNodesMatrices[int(aSkin[0])] * 1.;\n    sum += uNodesMatrices[int(aSkin[0])] * aBoneWeight[0];\n    sum += uNodesMatrices[int(aSkin[1])] * aBoneWeight[1];\n    sum += uNodesMatrices[int(aSkin[2])] * aBoneWeight[2];\n    sum += uNodesMatrices[int(aSkin[3])] * aBoneWeight[3];\n\n    mat3 rotation = mat3(sum);\n\n    position = sum * position;\n    position.w = 1.;\n\n    gl_Position = uPMatrix * uMVMatrix * position;\n    vTextureCoord = aTextureCoord;\n\n    vec3 normal = aNormal;\n    vec3 tangent = aTangent.xyz;\n\n    // https://learnopengl.com/Advanced-Lighting/Normal-Mapping\n    tangent = normalize(tangent - dot(tangent, normal) * normal);\n\n    vec3 binormal = cross(normal, tangent) * aTangent.w;\n\n    normal = normalize(rotation * normal);\n    tangent = normalize(rotation * tangent);\n    binormal = normalize(rotation * binormal);\n\n    vNormal = normal;\n    vTangent = tangent;\n    vBinormal = binormal;\n\n    vTBN = mat3(tangent, binormal, normal);\n\n    vFragPos = position.xyz;\n}";
@@ -7599,7 +7602,7 @@
 				if (typeof ReflectionsTextureID !== "undefined") this.rendererData.materialLayerReflectionTextureID[materialId][layerId] = typeof ReflectionsTextureID === "number" ? ReflectionsTextureID : this.interp.num(ReflectionsTextureID);
 			}
 		}
-		render(mvMatrix, pMatrix, { wireframe, env, levelOfDetail = 0, useEnvironmentMap = false, shadowMapTexture, shadowMapMatrix, shadowBias, shadowSmoothingStep, depthTextureTarget }) {
+		render(mvMatrix, pMatrix, { wireframe, env, levelOfDetail = 0, useEnvironmentMap = false, shadowMapTexture, shadowMapMatrix, shadowBias, shadowSmoothingStep, depthTextureTarget, previewTint = [1, 1, 1], previewDirection = [0, 0, 1], previewDiffuse = false, previewGlow = 1, previewAmbient = null, previewSun = null }) {
 			if (depthTextureTarget && !this.isHD) return;
 			if (this.device) {
 				if (this.gpuMultisampleTexture.width !== this.canvas.width || this.gpuMultisampleTexture.height !== this.canvas.height) {
@@ -7881,6 +7884,12 @@
 			this.gl.uniformMatrix4fv(this.shaderProgramLocations.pMatrixUniform, false, pMatrix);
 			this.gl.uniformMatrix4fv(this.shaderProgramLocations.mvMatrixUniform, false, mvMatrix);
 			this.gl.uniform1f(this.shaderProgramLocations.wireframeUniform, wireframe ? 1 : 0);
+            this.gl.uniform3fv(this.shaderProgramLocations.previewTint, previewTint);
+            this.gl.uniform3fv(this.shaderProgramLocations.previewDirection, previewDirection);
+            if (previewAmbient && previewSun) {
+                this.gl.uniform3fv(this.shaderProgramLocations.previewAmbient, previewAmbient);
+                this.gl.uniform3fv(this.shaderProgramLocations.previewSun, previewSun);
+            }
 			this.gl.enableVertexAttribArray(this.shaderProgramLocations.vertexPositionAttribute);
 			this.gl.enableVertexAttribArray(this.shaderProgramLocations.normalsAttribute);
 			this.gl.enableVertexAttribArray(this.shaderProgramLocations.textureCoordAttribute);
@@ -7951,7 +7960,14 @@
 						this.gl.bindTexture(this.gl.TEXTURE_2D, null);
 					}
 				} else for (let j = 0; j < material.Layers.length; ++j) {
-					this.setLayerProps(material.Layers[j], this.rendererData.materialLayerTextureID[materialID][j], this.rendererData.geosetAlpha[i]);
+					const layer = material.Layers[j];
+                    const luminous = layer.FilterMode === FilterMode.Additive || layer.FilterMode === FilterMode.AddAlpha;
+                    this.gl.uniform1f(this.shaderProgramLocations.previewDiffuse,
+                        previewDiffuse && !(layer.Shading & LayerShading.Unshaded) && !luminous ? 1 : 0);
+                    this.gl.uniform1f(this.shaderProgramLocations.previewProfile,
+                        previewAmbient && previewSun && !(layer.Shading & LayerShading.Unshaded) && !luminous ? 1 : 0);
+                    this.gl.uniform1f(this.shaderProgramLocations.previewGlow, luminous ? previewGlow : 1);
+                    this.setLayerProps(layer, this.rendererData.materialLayerTextureID[materialID][j], this.rendererData.geosetAlpha[i]);
 					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[i]);
 					this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
 					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.normalBuffer[i]);
@@ -7975,7 +7991,7 @@
 				this.gl.disableVertexAttribArray(this.shaderProgramLocations.weightAttribute);
 				this.gl.disableVertexAttribArray(this.shaderProgramLocations.tangentAttribute);
 			} else if (!this.softwareSkinning) this.gl.disableVertexAttribArray(this.shaderProgramLocations.groupAttribute);
-			this.particlesController.render(mvMatrix, pMatrix);
+			this.particlesController.render(mvMatrix, pMatrix, previewGlow);
 			this.ribbonsController.render(mvMatrix, pMatrix);
 		}
 		renderEnvironmentGPU(pass, mvMatrix, pMatrix) {
@@ -8742,6 +8758,11 @@
 			this.shaderProgramLocations.mvMatrixUniform = this.gl.getUniformLocation(shaderProgram, "uMVMatrix");
 			this.shaderProgramLocations.samplerUniform = this.gl.getUniformLocation(shaderProgram, "uSampler");
 			this.shaderProgramLocations.replaceableColorUniform = this.gl.getUniformLocation(shaderProgram, "uReplaceableColor");
+            for (const [key, uniform] of Object.entries({
+                previewTint: "uPreviewTint", previewDirection: "uPreviewDirection",
+                previewDiffuse: "uPreviewDiffuse", previewGlow: "uPreviewGlow",
+                previewAmbient: "uPreviewAmbient", previewSun: "uPreviewSun", previewProfile: "uPreviewProfile",
+            })) this.shaderProgramLocations[key] = this.gl.getUniformLocation(shaderProgram, uniform);
 			if (this.isHD) {
 				this.shaderProgramLocations.normalSamplerUniform = this.gl.getUniformLocation(shaderProgram, "uNormalSampler");
 				this.shaderProgramLocations.ormSamplerUniform = this.gl.getUniformLocation(shaderProgram, "uOrmSampler");

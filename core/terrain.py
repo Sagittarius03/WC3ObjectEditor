@@ -102,11 +102,23 @@ class Terrain:
         struct.pack_into("<h", self.points, p, max(0, min(16383, height + delta)))
 
     def height_at(self, x, y):
-        cx = max(0, min(self.width - 1, round((x - self.x) / TILE_SIZE)))
-        cy = max(0, min(self.height - 1, round((y - self.y) / TILE_SIZE)))
-        p = self.offset(cx, cy)
-        height = struct.unpack_from("<h", self.points, p)[0]
-        return (height - 8192 + ((self.points[p+6] & 15) - 2) * 512) / 4
+        """Sample the same two triangles per tile that the viewport renders."""
+        gx = max(0., min(self.width - 1., (x - self.x) / TILE_SIZE))
+        gy = max(0., min(self.height - 1., (y - self.y) / TILE_SIZE))
+        cx, cy = min(int(gx), self.width - 2), min(int(gy), self.height - 2)
+        dx, dy = gx - cx, gy - cy
+
+        def vertex_height(ix, iy):
+            p = self.offset(ix, iy)
+            height = struct.unpack_from("<H", self.points, p)[0]
+            return (height - 8192 + ((self.points[p + 6] & 15) - 2) * 512) / 4
+
+        if not dx and not dy:
+            return vertex_height(cx, cy)
+        se, nw = vertex_height(cx + 1, cy), vertex_height(cx, cy + 1)
+        if dx + dy <= 1:
+            return vertex_height(cx, cy) * (1 - dx - dy) + se * dx + nw * dy
+        return vertex_height(cx + 1, cy + 1) * (dx + dy - 1) + se * (1 - dy) + nw * (1 - dx)
 
     def set_water(self, x, y, enabled, *, surface_offset=-.7):
         p = self.offset(x, y)
@@ -178,6 +190,10 @@ class Placement:
     @property
     def angle(self):
         return math.degrees(struct.unpack_from("<f", self.raw, 20)[0])
+
+    @angle.setter
+    def angle(self, value):
+        struct.pack_into("<f", self.raw, 20, math.radians(value))
 
     @property
     def z(self):

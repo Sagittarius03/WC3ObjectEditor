@@ -2,7 +2,9 @@
 
 const canvas = document.querySelector("canvas");
 const renderCanvas = document.createElement("canvas");
-const display = canvas.getContext("2d", {alpha:false});
+const display = canvas.getContext("2d");
+renderCanvas.className = "terrain-output";
+let directOutput = false;
 const selectionBox = document.getElementById("selection-box");
 const teamColors = [
     [1,.03,.03], [.1,.32,1], [.1,.88,.76], [.55,.15,.8], [1,.92,.12], [1,.52,.08],
@@ -16,7 +18,8 @@ let active = false, mode = "pan", brushSize = 1, square = false, hover;
 let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
-let lastAnimationUpdate = 0, needsAnimationFrame = false;
+let lastAnimationUpdate = 0, needsAnimationFrame = false, animationTimer = 0;
+let lightCacheKey;
 let interactiveUntil = 0, settleTimer;
 let places = [];
 let placesByKey = new Map();
@@ -33,6 +36,8 @@ function from64(value) {
 
 function schedule() {
     if (!active || frame || (!initialRenderRequested && !initialFrameComplete)) return;
+    clearTimeout(animationTimer);
+    animationTimer=0;
     frame = requestAnimationFrame(()=>{
         try {
             draw();
@@ -41,6 +46,14 @@ function schedule() {
             bridge.engineError(String(error));
         }
     });
+}
+
+function scheduleAnimation() {
+    if (!layers.windows || pointer || performance.now()<interactiveUntil) {
+        schedule();
+        return;
+    }
+    if (!animationTimer) animationTimer=setTimeout(schedule,25);
 }
 
 function markModelReady(key, model) {
@@ -100,12 +113,18 @@ function initGround() {
         uniform sampler2D waterArt;
         uniform bool hasWaterArt;
         uniform int wideAtlases, missingAtlases;
-        uniform usampler2D tileData;
+        uniform usampler2D tileData, pathData;
+        uniform vec3 sceneTint, sunDirection;
+        uniform float daylight;
+        uniform bool hasLightProfile;
+        uniform vec3 skyAmbient, skySun;
+        uniform int lightCount;
+        uniform vec4 lightPosition[16], lightColor[16], lightAmbient[16], lightDirection[16];
         uniform ivec2 origin, dimensions;
         uniform vec2 pointer;
         uniform vec4 playable;
         uniform float radius;
-        uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary;
+        uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary, showRamps, showPaths;
         out vec4 outputColor;
         vec4 atlasColor(int layer, int mask, int variation, vec2 uv) {
             bool extended = (wideAtlases & (1 << layer)) != 0;
@@ -150,9 +169,9 @@ function initGround() {
             ivec2 cell = ivec2(floor(p));
             vec3 color = waterLayer ? vec3(0.) : groundColor(cell,fract(p));
             vec3 normal = normalize(cross(dFdx(world), dFdy(world)));
-            if (lighting) {
-                float diffuse = max(0.0, dot(normal, normalize(vec3(-.43,-.55,1))));
-                color *= .65 + .41 * diffuse;
+            if (lighting && !hasLightProfile) {
+                float diffuse = max(0.0, dot(normal, sunDirection));
+                color *= .68 + .32 * diffuse;
             }
             if (waterLayer) {
                 if (wetness <= .005) discard;
@@ -174,11 +193,30 @@ function initGround() {
                 float shore = smoothstep(.009,.033,wetness) * (1.-smoothstep(.048,.105,wetness));
                 color = mix(color, vec3(.62,.72,.71), shore*(.23+.16*wave));
             }
+            vec3 illumination = hasLightProfile
+                ? skyAmbient + skySun * max(0., dot(normal,sunDirection)) : sceneTint * daylight;
+            vec3 local = vec3(0.);
+            for (int i=0; i<16; i++) {
+                if (i >= lightCount) break;
+                vec3 delta=lightPosition[i].xyz-world;
+                float distanceToLight=length(delta);
+                float fade=1.-smoothstep(lightColor[i].w,lightPosition[i].w,distanceToLight);
+                vec3 direction=lightDirection[i].w > .5 ? lightDirection[i].xyz
+                    : delta/max(distanceToLight,.001);
+                local += (lightColor[i].rgb*max(0.,dot(normal,direction)) + lightAmbient[i].rgb)*fade;
+            }
+            local /= 1. + max(local.r,max(local.g,local.b));
+            color *= clamp(illumination + local * (waterLayer ? .20 : 1.),0.,1.);
             if (!waterLayer) {
                 uint terrainFlags = tileAt(cell).b;
+                uint corners = terrainFlags | tileAt(cell+ivec2(1,0)).b
+                    | tileAt(cell+ivec2(0,1)).b | tileAt(cell+ivec2(1,1)).b;
+                if (showRamps && (corners & 16u) != 0u)
+                    color = mix(color, vec3(.08,.84,.65), .45);
                 if (showBlight && (terrainFlags & 32u) != 0u) color = mix(color, vec3(.48,.18,.58), .42);
                 if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
-                uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
+                ivec2 subcell = clamp(ivec2(floor(p*4.)), ivec2(0), dimensions*4-1);
+                uint mask = showPaths ? texelFetch(pathData, subcell, 0).r : 0u;
                 if ((mask & 2u) != 0u) color = mix(color, vec3(.96,.17,.31), .37);
                 if ((mask & 4u) != 0u) color = mix(color, vec3(.25,.69,.94), .34);
                 if ((mask & 8u) != 0u) color = mix(color, vec3(1.,.66,.19), .34);
@@ -196,7 +234,8 @@ function initGround() {
             if (radius > 0.0) color = mix(color, vec3(1.,.81,.37), ring*.92);
             float waterOpacity = mix(.48,.92,smoothstep(.015,.46,wetness));
             outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
-        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
+        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","showRamps","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt","pathData","showPaths","sceneTint","sunDirection","daylight","hasLightProfile","skyAmbient","skySun",
+            "lightCount","lightPosition","lightColor","lightAmbient","lightDirection"]);
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.art);
@@ -208,6 +247,11 @@ function initGround() {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     result.tiles = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, result.tiles);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+    result.paths = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, result.paths);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
@@ -388,12 +432,17 @@ function loadGrid(json) {
     }
     const data = JSON.parse(json);
     grid = {
-        ...data, elevation: new Float32Array(from64(data.elevation).buffer),
+        ...data, paths: Boolean(data.paths), elevation: new Float32Array(from64(data.elevation).buffer),
         water: new Float32Array(from64(data.water).buffer), cells: from64(data.cells)
     };
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, floor.tiles);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8UI, grid.w, grid.h, 0, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, grid.cells);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, floor.paths);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, data.paths ? grid.w*4 : 1,
+                  data.paths ? grid.h*4 : 1, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE,
+                  data.paths ? from64(data.paths) : new Uint8Array(1));
     uploadGroundMesh();
     uploadWaterMesh();
     schedule();
@@ -427,6 +476,11 @@ function loadGridPatch(json) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,floor.tiles);
     gl.texSubImage2D(gl.TEXTURE_2D,0,left,bottom,data.w,data.h,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,cells);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, floor.paths);
+    if (data.paths && grid.paths)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, left*4, bottom*4, data.w*4, data.h*4,
+                         gl.RED_INTEGER, gl.UNSIGNED_BYTE, from64(data.paths));
     if (waterChanged) uploadWaterMesh();
     schedule();
 }
@@ -465,6 +519,147 @@ function viewMatrix(x=0,y=0,z=0,scale=1,angle=0) {
     ]);
 }
 
+let sceneLight, unitLight;
+let terrainProfile, unitProfile;
+let localLights = [];
+
+
+function unitVector(values) {
+    const length = Math.hypot(...values) || 1;
+    return values.map(value=>value/length);
+}
+
+function sceneLighting(minutes, enabled) {
+    if (!enabled) return {tint:[1,1,1], direction:[0,0,1], exposure:1, diffuse:false};
+    const hour = ((minutes ?? 720)%1440)/60;
+    const stops = [
+        [0, [.67,.76,1], .45], [5, [.72,.81,1], .49], [6, [1,.78,.65], .73],
+        [8, [1,.95,.86], .94], [12, [1,1,.96], 1], [16, [1,.95,.83], .95],
+        [18, [1,.72,.59], .72], [19, [.73,.79,1], .55], [24, [.67,.76,1], .45],
+    ];
+    const end = stops.findIndex(([h]) => h > hour);
+    const [a, b] = [stops[end-1], stops[end]];
+    const t = (hour-a[0])/(b[0]-a[0]);
+    const angle = (hour-12)*Math.PI/12;
+    return {tint:a[1].map((c,i)=>c+(b[1][i]-c)*t),
+        exposure:a[2]+(b[2]-a[2])*t,
+        direction:unitVector([Math.sin(angle),-.55,Math.max(.22,Math.cos(angle))]),
+        diffuse:true};
+}
+
+function openLightProfile(encoded) {
+    if (!encoded) return null;
+    const model = parseModel(from64(encoded));
+    const light = model.Lights?.find(light=>light.LightType===1);
+    if (!light) return null;
+    if (!model.Sequences.length) model.Sequences.push({Name:"Stand", Interval:[0,1]});
+    // Stock DNC sun rotations can reference a zero-duration global
+    // sequence. Their keys use the authored Stand interval instead.
+    for (const node of model.Nodes) {
+        if (!node) continue;
+        for (const track of Object.values(node))
+            if (track?.Keys?.length && typeof track.GlobalSeqId === "number"
+                    && !(model.GlobalSequences[track.GlobalSeqId] > 0))
+                track.GlobalSeqId = null;
+    }
+    const renderer = new war3model.ModelRenderer(model);
+    const sequence = idleSequence(model.Sequences, "");
+    renderer.setSequence(sequence);
+    return {renderer, light, interval:model.Sequences[sequence].Interval};
+}
+
+function lightRgb(renderer, value, intensity) {
+    const rgb = value?.Keys ? renderer.interp.vec3([0,0,0],value) : value;
+    const amount = Math.max(0, Math.min(64, intensity || 0));
+    return rgb ? [rgb[2],rgb[1],rgb[0]].map(c=>Math.max(0,Number(c)||0)*amount) : [0,0,0];
+}
+
+function sampleProfile(profile, minutes, enabled) {
+    const fallback = sceneLighting(minutes,enabled);
+    if (!enabled || !profile) return fallback;
+    const {renderer,light,interval:[start,end]} = profile;
+    const fraction = ((minutes ?? 720)%1440)/1440;
+    renderer.setFrame(start + (end-start)*fraction);
+    for (const [index,duration] of renderer.model.GlobalSequences.entries())
+        renderer.rendererData.globalSequencesFrames[index] = duration*fraction;
+    renderer.updateNode(renderer.rendererData.rootNode);
+    const matrix = renderer.rendererData.nodes[light.ObjectId]?.matrix;
+    const interp = renderer.interp;
+    return {...fallback, tint:[1,1,1], exposure:1,
+        direction:matrix ? unitVector([matrix[8],matrix[9],matrix[10]]) : fallback.direction,
+        ambient:lightRgb(renderer,light.AmbColor,interp.animVectorVal(light.AmbIntensity,0)),
+        sun:lightRgb(renderer,light.Color,interp.animVectorVal(light.Intensity,1))};
+}
+
+function collectLocalLights() {
+    const lights = [];
+    for (const entry of places) {
+        if (!visibleObject(entry)) continue;
+        const model = models.get(entry[3]);
+        if (!model?.readySent || !model.renderer.model.Lights?.length) continue;
+        const {renderer} = model;
+        const {scale,cos,sin} = placementShape(entry,model);
+        const [x,y,z] = entry;
+        const interp = renderer.interp;
+        for (const light of renderer.model.Lights) {
+            const visibility = interp.animVectorVal(light.Visibility,1);
+            if (visibility <= 0) continue;
+            const pivot = light.PivotPoint || [0,0,0];
+            const matrix = renderer.rendererData.nodes[light.ObjectId]?.matrix;
+            const local = matrix ? [0,1,2].map(i=>matrix[i]*pivot[0]+matrix[i+4]*pivot[1]+
+                matrix[i+8]*pivot[2]+matrix[i+12]) : pivot;
+            const px=local[0]*scale[0], py=local[1]*scale[1];
+            const position=[x+px*cos-py*sin,y+px*sin+py*cos,z+local[2]*scale[2]];
+            const size=Math.max(...scale.map(Math.abs));
+            const end=Math.min(48,interp.animVectorVal(light.AttenuationEnd,0)*size);
+            if (!Number.isFinite(end) || end<=0) continue;
+            const start=Math.max(0,Math.min(end*.999,interp.animVectorVal(light.AttenuationStart,0)*size));
+            const direct=lightRgb(renderer,light.Color,interp.animVectorVal(light.Intensity,1)*visibility);
+            const ambient=lightRgb(renderer,light.AmbColor,interp.animVectorVal(light.AmbIntensity,0)*visibility);
+            if (light.LightType===2)
+                for (let i=0;i<3;i++) {ambient[i]+=direct[i]; direct[i]=0;}
+            const axis=light.LightType===1 && matrix
+                ? unitVector([matrix[8]*cos-matrix[9]*sin,matrix[8]*sin+matrix[9]*cos,matrix[10]]) : null;
+            const priority=Math.max(...direct,...ambient)/(1+Math.hypot(position[0]-cx,position[1]-cy)/end);
+            // Ignore sources whose influence cannot reach this view.
+            if (priority>0 && Math.hypot(position[0]-cx,position[1]-cy)<end+distance*2)
+                lights.push({position,start,end,direct,ambient,axis,priority});
+        }
+    }
+    lights.sort((a,b)=>b.priority-a.priority);
+    return lights.slice(0,16);
+}
+
+function localLightAt(x,y,z) {
+    const light=[0,0,0];
+    for (const {position,start,end,direct,ambient,axis} of localLights) {
+        const delta=[position[0]-x,position[1]-y,position[2]-z];
+        const distance=Math.hypot(...delta);
+        if (distance>=end) continue;
+        const t=Math.max(0,(distance-start)/(end-start));
+        const fade=1-t*t*(3-2*t);
+        // Average directional response at the model center.
+        const factor=.42+.38*Math.max(0,axis ? axis[2] : delta[2]/Math.max(distance,.001));
+        for (let i=0;i<3;i++) light[i]+=(ambient[i]+direct[i]*factor)*fade;
+    }
+    const peak=1+Math.max(...light);
+    return light.map(v=>v/peak);
+}
+
+function idleSequence(sequences, tags) {
+    const words = value => value.toLowerCase().match(/[a-z]+|[0-9]+/g) || [];
+    const required = words(tags);
+    const candidates = sequences.map((sequence, index) => ({index, tokens:words(sequence.Name || "")}));
+    if (required.length) {
+        const matches = candidates.filter(({tokens})=>required.every(token=>tokens.includes(token)));
+        matches.sort((a,b) => Number(b.tokens.includes("stand"))-Number(a.tokens.includes("stand"))
+            || a.tokens.length-b.tokens.length);
+        if (matches.length) return matches[0].index;
+    }
+    return candidates.find(({tokens})=>tokens[0]==="stand" && tokens.slice(1).every(t=>/^\d+$/.test(t)))?.index
+        ?? candidates.find(({tokens})=>tokens[0]==="stand")?.index ?? 0;
+}
+
 function drawTerrain(waterLayer) {
     const {uniforms:u}=floor;
     gl.disable(gl.CULL_FACE);
@@ -478,6 +673,7 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.gridLines,layers.grid);
     gl.uniform1i(u.showBlight,layers.blight !== false);
     gl.uniform1i(u.showBoundary,layers.boundary !== false);
+    gl.uniform1i(u.showRamps,!!layers.ramps);
     gl.uniform4f(u.playable,...grid.playable);
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
@@ -494,12 +690,45 @@ function drawTerrain(waterLayer) {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D,floor.waterArt);
     gl.uniform1i(u.waterArt,2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D,floor.paths);
+    gl.uniform1i(u.pathData,3);
+    gl.uniform1i(u.showPaths,!!grid.paths);
+    gl.uniform3fv(u.sceneTint,sceneLight.tint);
+    gl.uniform3fv(u.sunDirection,sceneLight.direction);
+    gl.uniform1f(u.daylight,sceneLight.exposure);
+    gl.uniform1i(u.hasLightProfile,!!sceneLight.ambient);
+    gl.uniform3fv(u.skyAmbient,sceneLight.ambient || [0,0,0]);
+    gl.uniform3fv(u.skySun,sceneLight.sun || [0,0,0]);
+    gl.uniform1i(u.lightCount,localLights.length);
+    if (localLights.length) {
+        gl.uniform4fv(u.lightPosition,localLights.flatMap(l=>[...l.position,l.end]));
+        gl.uniform4fv(u.lightColor,localLights.flatMap(l=>[...l.direct,l.start]));
+        gl.uniform4fv(u.lightAmbient,localLights.flatMap(l=>[...l.ambient,0]));
+        gl.uniform4fv(u.lightDirection,localLights.flatMap(l=>l.axis ? [...l.axis,1] : [0,0,0,0]));
+    }
     gl.uniform1i(u.hasWaterArt,floor.hasWaterArt);
     const mesh=waterLayer ? floor.water : floor.ground;
     gl.bindVertexArray(mesh.vao);
     if (waterLayer) gl.drawArrays(gl.TRIANGLES,0,mesh.count);
     else gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0);
     gl.bindVertexArray(null);
+}
+
+function hasModelAnimation(model, sequence) {
+    if (model.ParticleEmitters2?.length || model.Ribbons?.length) return true;
+    const [start,end] = model.Sequences[sequence]?.Interval || [0,0];
+    if (end <= start) return false;
+    const owners = [...model.Nodes, ...model.GeosetAnims, ...(model.TextureAnims || []),
+        ...model.Materials.flatMap(material=>material.Layers)];
+    return owners.some(owner=>owner && Object.values(owner).some(track=>{
+        const keys=track?.Keys;
+        if (!keys || keys.length<2) return false;
+        if (typeof track.GlobalSeqId==="number")
+            return model.GlobalSequences[track.GlobalSeqId]>0;
+        return keys[0].Frame<=end && keys[keys.length-1].Frame>=start &&
+            keys.some(key=>key.Frame>=start && key.Frame<=end);
+    }));
 }
 
 function loadModel(key,encoded,replacementId,replacementPath) {
@@ -522,7 +751,7 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         if (paths.length) bridge.texturesNeeded(key,paths);
         else markModelReady(key,instance);
     } catch (error) {
-        console.warn(String(error));
+        console.warn(error.stack || String(error));
         bridge.modelFailed(key, String(error));
     }
     schedule();
@@ -593,7 +822,7 @@ function projectionPoint(x,y,z) {
 function placementShape(entry, model) {
     const bounds=model?.bounds, angle=entry[7];
     const cached=entry[13];
-    if (cached && cached.bounds===bounds && cached.angle===angle) return cached;
+    if (cached && cached.bounds===bounds && cached.angle===angle && cached.sourceScale===entry[8]) return cached;
     const scale=Array.isArray(entry[8]) ? entry[8].map(value=>value/128) : [1/128,1/128,1/128];
     const radians=angle*Math.PI/180, cos=Math.cos(radians), sin=Math.sin(radians);
     let x=0,y=0,z=.1,radius=.2;
@@ -602,9 +831,9 @@ function placementShape(entry, model) {
         x=dx*cos-dy*sin;
         y=dx*sin+dy*cos;
         z=bounds.center[2]*scale[2];
-        radius=bounds.radius*Math.max(...scale);
+        radius=bounds.radius*Math.max(...scale.map(Math.abs));
     }
-    const shape={bounds,angle,radians,cos,sin,scale,x,y,z,radius};
+    const shape={bounds,angle,radians,cos,sin,scale,sourceScale:entry[8],x,y,z,radius};
     entry[13]=shape;
     return shape;
 }
@@ -641,7 +870,7 @@ function drawObjects(interacting) {
             const [x,y]=entry;
             if (!model?.readySent || !detailed(entry,preserve) || depth<=0) continue;
             const radius=Math.min(2.7,shape.radius);
-            const sx=x+radius*.28, sy=y+radius*.32;
+            const sx=x-radius*.45*sceneLight.direction[0], sy=y-radius*.45*sceneLight.direction[1];
             const height=groundHeight(sx,sy);
             if (height!==undefined) {
                 const diameter=Math.min(94,radius*camera.f*renderCanvas.height/depth);
@@ -653,31 +882,32 @@ function drawObjects(interacting) {
     // Blend far models before near ones.
     visible.sort((a,b)=>a[1]-b[1]);
     const animationTargets = new Map();
-    for (const [entry,,,,model] of visible) {
-        if (model?.readySent && !animationTargets.has(model)) animationTargets.set(model, String(entry[15] || ""));
+    for (const [entry,,,preserve,model] of visible) {
+        if (model?.readySent && detailed(entry,preserve) && !animationTargets.has(model))
+            animationTargets.set(model, String(entry[15] || ""));
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
     lastAnimationUpdate = animationNow;
     needsAnimationFrame = false;
     for (const [model, tags] of animationTargets) {
-        const tokens = tags.toLowerCase().match(/[a-z0-9]+/g) || [];
         const sequences = model.renderer.model.Sequences;
-        let sequence = tokens.length ? sequences.findIndex(item => tokens.every(token => item.Name.toLowerCase().includes(token))) : -1;
-        if (sequence < 0) sequence = sequences.findIndex(item => /^stand(?:\s+\d+)?$/i.test(item.Name.trim()));
-        if (sequence < 0) sequence = 0;
-        if (model.sequence !== sequence) {
-            model.renderer.setSequence(sequence);
+        let changed = false;
+        if (model.sequence === undefined || model.sequenceTags !== tags) {
+            const sequence = idleSequence(sequences, tags);
+            if (model.sequence !== sequence) model.renderer.setSequence(sequence);
             model.sequence = sequence;
+            model.sequenceTags = tags;
+            model.animated = hasModelAnimation(model.renderer.model,sequence);
+            changed = true;
         }
-        model.renderer.update(delta);
-        const interval = sequences[sequence]?.Interval || [0,0];
-        needsAnimationFrame ||= interval[1] > interval[0] || model.renderer.model.ParticleEmitters2?.length > 0 || model.renderer.model.Ribbons?.length > 0;
+        if (changed || model.animated) model.renderer.update(model.animated ? delta : 0);
+        needsAnimationFrame ||= model.animated;
     }
     for (let index=visible.length-1; index>=0; index--) {
         const [entry,,diameter,preserve,model,shape] = visible[index];
         const [x,y,z,key,,,owner,,,selected,kind,rgb,startLocation] = entry;
-        const color=rgb || teamColors[owner] || [.75,.77,.71];
+        const color=rgb || teamColors[entry[17] ?? owner] || [.75,.77,.71];
         if (startLocation) {
             if (selected) markers.push(x,y,z+.12,1,.91,.48,-34);
             markers.push(x,y,z+.15,...color,-28);
@@ -702,10 +932,28 @@ function drawObjects(interacting) {
             const {scale,radians,cos,sin}=shape;
             const dx=camera.eye[0]-x,dy=camera.eye[1]-y;
             renderer.setTeamColor(color);
-            renderer.setCamera([(dx*cos+dy*sin)/scale[0],(-dx*sin+dy*cos)/scale[1],
-                (camera.eye[2]-z)/scale[2]],camera.quaternion);
-            renderer.setLightColor(selected ? [1.05,.98,.82] : [.86,.86,.86]);
-            renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,{});
+            const [sx,sy,sz]=scale.map(value=>value || 1e-8);
+            renderer.setCamera([(dx*cos+dy*sin)/sx,(-dx*sin+dy*cos)/sy,
+                (camera.eye[2]-z)/sz],camera.quaternion);
+            const [lx,ly,lz]=unitLight.direction;
+            const direction=unitVector([(lx*cos+ly*sin)/sx,(-lx*sin+ly*cos)/sy,lz/sz]);
+            const local=localLightAt(x,y,z+model.bounds.center[2]*scale[2]);
+            const tint=(entry[16] || [1,1,1]).map((v,i)=>v*unitLight.tint[i]*unitLight.exposure);
+            const nearby=local.some(v=>v>0);
+            const ambient=unitLight.ambient?.map((v,i)=>v+local[i])
+                || (nearby ? local.map(v=>v+.66) : null);
+            const sun=unitLight.sun || (nearby ? [.34,.34,.34] : null);
+            renderer.setLightPosition(direction.map((v,i)=>v*1800+model.bounds.center[i]));
+            renderer.setLightColor(tint.map((v,i)=>v*(unitLight.sun ? unitLight.sun[i]+local[i] : 1+local[i])));
+            const mirrored=sx*sy*sz<0;
+            if (mirrored) gl.frontFace(gl.CW);
+            try {
+                renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,
+                    {previewTint:tint, previewDirection:direction, previewDiffuse:unitLight.diffuse, previewGlow:.35,
+                        previewAmbient:ambient, previewSun:sun});
+            } finally {
+                if (mirrored) gl.frontFace(gl.CCW);
+            }
             if (model.renderIssue) {
                 model.renderIssue=false;
                 bridge.modelRenderRecovered(key);
@@ -729,6 +977,37 @@ const ringVertices=Array.from({length:33},(_,step)=>{
     return [Math.cos(phase),Math.sin(phase)];
 });
 
+function drawPlacementBounds(entry,bounds,width,height) {
+    const [x,y,z]=entry;
+    const angle=entry[7]*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
+    const [sx,sy,sz]=entry[8].map(value=>value/128);
+    const screen=[];
+    for (let i=0;i<8;i++) {
+        const dx=(i&1 ? bounds.max[0] : bounds.min[0])*sx;
+        const dy=(i&2 ? bounds.max[1] : bounds.min[1])*sy;
+        const dz=(i&4 ? bounds.max[2] : bounds.min[2])*sz;
+        screen.push(projectionPoint(x+dx*c-dy*s,y+dx*s+dy*c,z+dz));
+    }
+    display.beginPath();
+    for (let i=0;i<8;i++) {
+        const a=screen[i];
+        if (!a) continue;
+        for (const bit of [1,2,4]) {
+            if (i&bit) continue;
+            const b=screen[i|bit];
+            if (!b) continue;
+            display.moveTo((1+a[0])*width/2,(1-a[1])*height/2);
+            display.lineTo((1+b[0])*width/2,(1-b[1])*height/2);
+        }
+    }
+    display.strokeStyle="#252017";
+    display.lineWidth=3.5*width/canvas.clientWidth;
+    display.stroke();
+    display.strokeStyle="#ffd34e";
+    display.lineWidth=1.6*width/canvas.clientWidth;
+    display.stroke();
+}
+
 function drawSelectionRings(selected) {
     const width=canvas.width, height=canvas.height;
     display.save();
@@ -737,6 +1016,10 @@ function drawSelectionRings(selected) {
     for (const [entry] of selected) {
         const [x,y,z,key,,,,,scales,,kind]=entry;
         const bounds=models.get(key)?.bounds;
+        if (bounds && (kind==="doodad" || kind==="destructable")) {
+            drawPlacementBounds(entry, bounds, width, height);
+            continue;
+        }
         const unit=kind==="unit";
         const modelRadius=bounds ? footprint(bounds,scales) : .45;
         // Weapon and effect geometry can extend far beyond a unit's base.
@@ -888,7 +1171,8 @@ function draw() {
     frame=0;
     if (!active) return;
     const interacting=!!pointer || performance.now()<interactiveUntil;
-    const ratio=Math.min(interacting ? 1 : 1.5,window.devicePixelRatio || 1) *
+    const pixelLimit=layers.windows && directOutput ? 1.25 : (interacting ? 1 : 1.5);
+    const ratio=Math.min(pixelLimit,window.devicePixelRatio || 1) *
         (interacting && places.length>1400 ? .72 : 1);
     const width=Math.max(1,Math.round(canvas.clientWidth*ratio));
     const height=Math.max(1,Math.round(canvas.clientHeight*ratio));
@@ -907,6 +1191,14 @@ function draw() {
     gl.clearColor(.027,.033,.038,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     if (!grid) return;
+    const lighting=layers.lighting!==false;
+    const lightKey=(layers.minutes ?? 720)*2+Number(lighting);
+    if (lightKey!==lightCacheKey) {
+        sceneLight=sampleProfile(terrainProfile,layers.minutes,lighting);
+        unitLight=sampleProfile(unitProfile,layers.minutes,lighting);
+        lightCacheKey=lightKey;
+    }
+    localLights=lighting && layers.localLights!==false ? collectLocalLights() : [];
     if (layers.terrain) drawTerrain(false);
     const selected=drawObjects(interacting);
     gl.enable(gl.BLEND);
@@ -915,13 +1207,12 @@ function draw() {
     if (layers.water) drawTerrain(true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    // Present through the regular page surface. Qt on Windows can retain a
-    // black or edit-window-sized WebGL layer after the loading cover is removed.
-    display.drawImage(renderCanvas,0,0);
+    if (directOutput) display.clearRect(0,0,width,height);
+    else display.drawImage(renderCanvas,0,0);
     drawRegionOverlays();
     drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
-    if (needsAnimationFrame) schedule();
+    if (needsAnimationFrame) scheduleAnimation();
     if (initialRenderRequested) {
         initialRenderRequested=false;
         initialFrameComplete=true;
@@ -1047,9 +1338,11 @@ function pickObject(event) {
             const origin=[dx*c+dy*s,dy*c-dx*s,camera.eye[2]-z];
             const direction=[ray[0]*c+ray[1]*s,ray[1]*c-ray[0]*s,ray[2]];
             const pad=Math.max(.09,6*pivot[2]/(canvas.clientHeight*camera.f));
+            const a=bounds.min.map((value,i)=>value*scales[i]/128);
+            const b=bounds.max.map((value,i)=>value*scales[i]/128);
             depth=rayBoxDepth(origin,direction,
-                bounds.min.map((value,i)=>value*scales[i]/128-pad),
-                bounds.max.map((value,i)=>value*scales[i]/128+pad));
+                a.map((value,i)=>Math.min(value,b[i])-pad),
+                b.map((value,i)=>Math.max(value,a[i])+pad));
         }
         if (!bounds || (selected && !Number.isFinite(depth))) {
             // Selected footprints and editor markers are interaction targets too.
@@ -1071,7 +1364,8 @@ function pickObject(event) {
                 depth=pivot[2];
             }
         }
-        const under=groundHeight(x,y), top=bounds ? bounds.max[2]*scales[2]/128 : .3;
+        const under=groundHeight(x,y);
+        const top=bounds ? Math.max(bounds.min[2]*scales[2],bounds.max[2]*scales[2])/128 : .3;
         if (depth<bestDepth && (under===undefined || z+top>=under)) {
             best=entry;
             bestDepth=depth;
@@ -1114,10 +1408,22 @@ function requestRegion() {
     },55);
 }
 
-function zoomCamera(factor) {
+function zoomCamera(factor, event) {
+    const anchor = event && pickGround(event);
     extendInteraction();
-    distance=Math.max(4,Math.min(112,distance*factor));
-    clipDistance=Math.max(clipDistance,distance+4);
+    const next = Math.max(4, Math.min(112, distance * factor));
+    if (next === distance) return;
+    distance = next;
+    clipDistance = Math.max(clipDistance, distance + 4);
+    if (anchor) {
+        camera = cameraFor(camera.aspect);
+        const hit = pickGround(event);
+        if (hit) {
+            cx += anchor[0] - hit[0];
+            cy += anchor[1] - hit[1];
+            camera = cameraFor(camera.aspect);
+        }
+    }
     schedule();
 }
 
@@ -1354,7 +1660,7 @@ canvas.addEventListener("wheel",event=>{
         extendInteraction();
         clipDistance=Math.max(distance+4,Math.min(900,clipDistance*Math.exp(event.deltaY*.002)));
     } else {
-        zoomCamera(Math.exp(event.deltaY*.001));
+        zoomCamera(Math.exp(event.deltaY*.001), event);
     }
     schedule();
 },{passive:false});
@@ -1371,6 +1677,14 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         if (!gl) throw new Error("Требуется WebGL 2.");
         floor=initGround();
         points=initPoints();
+        bridge.lightProfiles.connect((terrain,units)=>{
+            lightCacheKey=undefined;
+            try { terrainProfile=openLightProfile(terrain); }
+            catch (error) { console.warn("Terrain lighting profile",error); }
+            try { unitProfile=openLightProfile(units); }
+            catch (error) { console.warn("Unit lighting profile",error); }
+            schedule();
+        });
         bridge.camera.connect((x,y,z,resetZoom)=>{
             cx=x; cy=y; cz=z; hover=undefined;
             if (resetZoom) {
@@ -1385,7 +1699,16 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         bridge.gridPatch.connect(loadGridPatch);
         bridge.renderInitial.connect(()=>{initialRenderRequested=true;schedule();});
         bridge.zoom.connect(factor=>zoomCamera(factor));
-        bridge.layers.connect(value=>{layers=JSON.parse(value);schedule();});
+        bridge.layers.connect(value=>{
+            layers=JSON.parse(value);
+            const direct=!!layers.windows && !layers.compatible3d;
+            if (direct!==directOutput) {
+                directOutput=direct;
+                if (direct) canvas.before(renderCanvas);
+                else renderCanvas.remove();
+            }
+            schedule();
+        });
         bridge.tile.connect(uploadTile);
         bridge.waterArt.connect(uploadWater);
         bridge.placements.connect(json=>{
@@ -1394,10 +1717,12 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             schedule();
         });
         bridge.placementTransforms.connect(json=>{
-            for (const [key,x,y,z,angle] of JSON.parse(json)) {
+            for (const [key,x,y,z,angle,scale] of JSON.parse(json)) {
                 const entry=placesByKey.get(key);
                 if (!entry) continue;
                 entry[0]=x; entry[1]=y; entry[2]=z; entry[7]=angle;
+                if (scale) entry[8]=scale;
+                entry[13]=null;
             }
             schedule();
         });

@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import logging
 import re
 import sys
 import tempfile
+import struct
+import zlib
+from collections import OrderedDict
 from pathlib import Path, PurePosixPath
 from threading import Event, Lock
 
@@ -16,7 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton,
                                 QVBoxLayout, QWidget, QListWidget, QListWidgetItem,
                                 QFileDialog)
 
-from core.mpq import HAS_MPYQ, MPQ, MpyqArchive
+from core.mpq import HAS_MPYQ, MPQ, open_mpyq_archive
 from utils.blp import decode_blp
 from utils.i18n import tr
 
@@ -25,6 +29,15 @@ MODEL_EXTS = (".mdx", ".mdl")
 TEXTURE_EXTS = (".blp", ".dds", ".tga", ".png", ".jpg", ".jpeg", ".bmp")
 ARCHIVE_PRIORITY = {"war3xlocal.mpq": 0, "war3local.mpq": 1,
                     "war3patch.mpq": 2, "war3x.mpq": 3, "war3.mpq": 4}
+
+def archive_priority(path):
+    suffix = path.suffix.lower()
+    if suffix in (".w3x", ".w3m"):
+        return -2
+    if suffix == ".mix":
+        return -1
+    return ARCHIVE_PRIORITY.get(path.name.lower(), 5)
+
 MAX_ASSET_BYTES = 32 * 1024 * 1024
 _LOG = logging.getLogger(__name__)
 
@@ -97,6 +110,9 @@ class _Assets:
         self.map_root = map_root
         self.archive_readers = {}
         self.archive_lock = Lock()
+        self.preview_cache = OrderedDict()
+        self.preview_cache_bytes = 0
+        self.preview_cache_lock = Lock()
         app_root = (Path(sys.executable).parent if getattr(sys, "frozen", False)
                     else Path(__file__).resolve().parent.parent)
         search_roots = [app_root, Path.cwd()]
@@ -109,7 +125,7 @@ class _Assets:
             if (folder / archive).is_dir()
         ]
         self.archives = sorted(map(Path, game_archives),
-                               key=lambda p: ARCHIVE_PRIORITY.get(p.name.lower(), 4))
+                               key=archive_priority)
         self._map_texture_index = None
 
     def _find_imported_texture(self, name: PurePosixPath) -> Path | None:
@@ -150,38 +166,45 @@ class _Assets:
         for archive in archives:
             if stop.is_set():
                 break
-            if HAS_MPYQ:
-                try:
-                    with self.archive_lock:
-                        reader = self.archive_readers.get(archive)
-                        if reader is None:
-                            reader = MpyqArchive(str(archive), listfile=False)
-                            self.archive_readers[archive] = reader
-                        entry = reader.get_hash_table_entry(internal)
-                        if entry is None:
-                            continue
-                        expected = reader.block_table[entry.block_table_index].size
-                        if not 0 < expected <= MAX_ASSET_BYTES:
-                            continue
+            if not HAS_MPYQ:
+                continue
+            try:
+                with self.archive_lock:
+                    if archive not in self.archive_readers:
+                        opened = open_mpyq_archive(archive)
+                        try:
+                            self.archive_readers[archive] = opened, opened.__enter__()
+                        except (OSError, ValueError, RuntimeError, struct.error):
+                            self.archive_readers[archive] = None
+                    cached = self.archive_readers[archive]
+                    if cached is None:
+                        continue
+                    _, reader = cached
+                    entry = reader.get_hash_table_entry(internal)
+                    if entry is None:
+                        continue
+                    expected = reader.block_table[entry.block_table_index].size
+                    if not 0 < expected <= MAX_ASSET_BYTES:
+                        continue
+                    try:
                         data = reader.read_file(internal)
-                    if data is not None and len(data) == expected:
-                        return data, archive
-                    # Sector padding and unsupported compression can yield a partial stream.
-                except Exception:
-                    # Some MPQ compression or encryption still requires the installed extractor.
-                    pass
-            # Asset previews run once per model/texture. Do not fall back to
-            # MPQ.extract here: on Linux that starts MPQEditor through Wine for
-            # every missing asset and repeatedly flashes the emulated desktop.
-            # The native reader is the only permitted fallback in this path.
-            with tempfile.TemporaryDirectory(prefix="wc3_preview_") as tmp:
-                try:
-                    with MPQ(archive) as mpq:
-                        path = mpq._extract_via_mpyq(internal, Path(tmp), verbose=False)
-                    if path:
-                        return _read(path), archive
-                except (OSError, RuntimeError):
-                    continue
+                    except (OSError, ValueError, RuntimeError, struct.error, zlib.error):
+                        data = None
+                if data is not None and len(data) == expected:
+                    return data, archive
+            except (OSError, ValueError, RuntimeError, struct.error):
+                continue
+
+            # Ask the installed Windows extractor only for a known member
+            # whose compression or encryption the Python reader cannot handle.
+            if sys.platform == "win32" and not stop.is_set():
+                with tempfile.TemporaryDirectory(prefix="wc3_preview_") as tmp:
+                    try:
+                        path = MPQ(archive).extract(internal, Path(tmp), verbose=False)
+                        if path and path.stat().st_size == expected:
+                            return _read(path), archive
+                    except (OSError, RuntimeError):
+                        continue
         return None
 
     def model(self, value: str, stop: Event):
@@ -198,16 +221,23 @@ class _Assets:
         names = ([name] if suffix else []) + [
             name.with_suffix(ext) for ext in MODEL_EXTS if ext != suffix]
         roots = ([self.map_root] if self.map_root else []) + self.loose
-        for root in roots:
-            for candidate in names:
-                path = _under(root, candidate)
-                if path:
-                    return _read(path), path.parent, root, None
-        for candidate in names:
-            result = self._extract(candidate, self.archives, stop)
-            if result:
-                data, archive = result
-                return data, None, candidate.parent, archive
+        if len(name.parts) > 1 and name.parts[0].casefold() == "war3mapimported":
+            aliases = [PurePosixPath(*candidate.parts[1:]) for candidate in names]
+        elif len(name.parts) == 1:
+            aliases = [PurePosixPath("war3mapImported") / candidate for candidate in names]
+        else:
+            aliases = []
+        for group in (names, aliases):
+            for root in roots:
+                for candidate in group:
+                    path = _under(root, candidate)
+                    if path:
+                        return _read(path), path.parent, root, None
+            for candidate in group:
+                result = self._extract(candidate, self.archives, stop)
+                if result:
+                    data, archive = result
+                    return data, None, candidate.parent, archive
         raise FileNotFoundError
 
     def texture(self, value: str, source, stop: Event) -> bytes | None:
@@ -215,7 +245,7 @@ class _Assets:
         if name is None or (name.suffix and name.suffix.lower() not in TEXTURE_EXTS):
             return None
         folder, root, archive = source
-        archives = ([archive] if archive else []) + self.archives
+        archives = self.archives + ([archive] if archive else [])
         formats = [name]
         if name.suffix.lower() in ("", ".blp", ".dds", ".tga"):
             formats.extend(name.with_suffix(ext) for ext in (".blp", ".dds", ".tga")
@@ -224,7 +254,7 @@ class _Assets:
         for texture in formats:
             candidates = []
             if folder:
-                candidates.extend((folder, path) for path in (texture, PurePosixPath(texture.name)))
+                candidates.append((folder, texture))
             if isinstance(root, Path):
                 candidates.append((root, texture))
             if self.map_root:
@@ -234,18 +264,39 @@ class _Assets:
                 path = _under(directory, relative)
                 if path:
                     return _read(path)
-            imported = self._find_imported_texture(texture)
-            if imported:
-                return _read(imported)
             names = [texture]
             if archive and isinstance(root, PurePosixPath):
                 names.append(root / texture)
-                names.append(root / texture.name)
             for relative in dict.fromkeys(names):
                 result = self._extract(relative, dict.fromkeys(archives), stop)
                 if result:
                     return result[0]
+        for texture in formats:
+            imported = self._find_imported_texture(texture)
+            if imported:
+                return _read(imported)
         return None
+
+
+    def encode_texture(self, data, *, terrain=False):
+        # Distinct models and animation variants often use the same bitmap.
+        # Key decoded images by content so replaced imports refresh correctly.
+        key = hashlib.blake2b(data, digest_size=16).digest(), terrain
+        with self.preview_cache_lock:
+            cached = self.preview_cache.get(key)
+            if cached is not None:
+                self.preview_cache.move_to_end(key)
+                return cached
+        encoded = _texture_png(data, terrain=terrain)
+        with self.preview_cache_lock:
+            if key in self.preview_cache:
+                return self.preview_cache[key]
+            self.preview_cache[key] = encoded
+            self.preview_cache_bytes += len(encoded)
+            while self.preview_cache_bytes > 32 * 1024 * 1024:
+                _, expired = self.preview_cache.popitem(last=False)
+                self.preview_cache_bytes -= len(expired)
+        return encoded
 
 
 def _texture_png(data: bytes, *, terrain=False) -> str:
@@ -268,6 +319,7 @@ def _texture_png(data: bytes, *, terrain=False) -> str:
 class _Result(QObject):
     model = Signal(int, str, object, str)
     texture = Signal(int, str, str)
+    texture_issue = Signal(int, str, str)
 
 
 class _ModelLoad(QRunnable):
@@ -302,12 +354,20 @@ class _TextureLoad(QRunnable):
         for path in self.paths:
             if self.stop.is_set():
                 return
+            issue = ""
             try:
                 data = self.assets.texture(path, self.source, self.stop)
-                encoded = _texture_png(data, terrain=self.terrain) if data else ""
-            except Exception:
+                if data:
+                    encoded = self.assets.encode_texture(data, terrain=self.terrain)
+                else:
+                    encoded = ""
+                    issue = "файл не найден в карте или архивах"
+            except Exception as exc:
                 encoded = ""
+                issue = f"ошибка чтения или декодирования: {exc}"
             if not self.stop.is_set():
+                if issue:
+                    self.result.texture_issue.emit(self.generation, path, issue)
                 self.result.texture.emit(self.generation, path, encoded)
 
 

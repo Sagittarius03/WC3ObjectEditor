@@ -9,19 +9,20 @@ from time import monotonic
 import hashlib
 import json
 import math
+import sys
 import struct
 import zlib
 
 import numpy as np
 
 from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QItemSelectionModel,
-                            QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTimer, Slot)
+                            QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTime, QTimer, Slot)
 from PySide6.QtGui import QAction, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
 from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
     QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QInputDialog,
     QGridLayout, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QProgressBar, QPlainTextEdit,
     QScrollArea, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget, QListView, QListWidget, QListWidgetItem,
-    QToolBar, QSizePolicy)
+    QTimeEdit, QToolBar, QSizePolicy)
 from PySide6.QtWidgets import QRubberBand
 from PySide6.QtWidgets import QDockWidget, QMainWindow
 from PySide6.QtWidgets import QAbstractItemView
@@ -281,6 +282,16 @@ class TerrainSurface(QGraphicsPixmapItem):
                 painter.drawLine(QPointF(left,y), QPointF(right,y))
 
 
+def placement_scale_control(value=1.):
+    control = QDoubleSpinBox()
+    control.setRange(-100000., 100000.)
+    control.setDecimals(2)
+    control.setSingleStep(10.)
+    control.setSuffix(" %")
+    control.setValue(value * 100 if math.isfinite(value) else 100.)
+    return control
+
+
 class QuickObjectEditDialog(QDialog):
     """Fast numeric editor for one placement or a selected group."""
     def __init__(self, editor, entries):
@@ -300,7 +311,6 @@ class QuickObjectEditDialog(QDialog):
             ("y", "Y", y, (-100000, 100000), 1),
             ("z", "Высота Z", anchor.z, (-100000, 100000), 1),
             ("angle", "Угол", anchor.angle % 360, (0, 360), 1),
-            ("scale", "Масштаб", anchor.scale, (.1, 15), 2),
         ):
             control = QDoubleSpinBox()
             control.setRange(*limits)
@@ -308,6 +318,11 @@ class QuickObjectEditDialog(QDialog):
             control.setValue(value if math.isfinite(value) else 0.)
             self.fields[key] = control
             form.addRow(label, control)
+        for axis, value in zip("xyz", anchor.scales):
+            control = placement_scale_control(value)
+            control.setEnabled(not anchor.unit_file or axis == "x")
+            self.fields[f"scale_{axis}"] = control
+            form.addRow(f"Масштаб {axis.upper()}", control)
         self.owner = QComboBox()
         for index in range(editor.owner.count()):
             self.owner.addItem(editor.owner.itemText(index), editor.owner.itemData(index))
@@ -328,9 +343,11 @@ class QuickObjectEditDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
+        self.initial_values = self.values()
 
     def values(self):
-        return {key: (control.currentData() if key == "owner" else control.value())
+        return {key: (control.currentData() if key == "owner"
+                      else control.value() / 100 if key.startswith("scale_") else control.value())
                 for key, control in self.fields.items()}
 
 
@@ -570,7 +587,7 @@ class PlacedObjectListModel(QAbstractListModel):
 
 class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
-    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Ctrl+PgUp/PgDown — высота декораций"
+    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
 
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
         super().__init__(parent)
@@ -727,7 +744,8 @@ class TerrainEditorDialog(QDialog):
         self._finish_initial_loading()
 
     def _finish_initial_loading(self):
-        if not self._scene_ready or not self._overview_ready or self._loading_overlay.isHidden():
+        if (not self._scene_ready or (self.views.currentIndex() == 1 and not self._overview_ready)
+                or self._loading_overlay.isHidden()):
             return
         self._loading_bar.setValue(self._loading_bar.maximum())
         self._loading_overlay.hide()
@@ -880,6 +898,32 @@ class TerrainEditorDialog(QDialog):
             button.clicked.connect(lambda _checked=False, step=factor: self.minimap.zoom(step))
             camera_buttons.addWidget(button)
         minimap_layout.addLayout(camera_buttons)
+        time_layout = QHBoxLayout()
+        time_label = QLabel("Время суток")
+        self.preview_time = QTimeEdit(QTime(12, 0), self.minimap_panel)
+        self.preview_time.setDisplayFormat("HH:mm")
+        time_label.setBuddy(self.preview_time)
+        time_menu = QMenu(self.preview_time)
+        for label, hour in (("Рассвет", 6), ("Полдень", 12), ("Закат", 18), ("Полночь", 0)):
+            time_menu.addAction(label, lambda h=hour: self.preview_time.setTime(QTime(h, 0)))
+        presets = QToolButton()
+        presets.setText("▾")
+        presets.setToolTip("Выбрать время суток")
+        presets.setAccessibleName("Выбрать время суток")
+        presets.setMenu(time_menu)
+        presets.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        time_layout.addWidget(time_label)
+        time_layout.addWidget(self.preview_time, 1)
+        time_layout.addWidget(presets)
+        minimap_layout.addLayout(time_layout)
+        self.preview_time.timeChanged.connect(self.viewport3d.send_controls)
+
+        side_lists = QSplitter(Qt.Orientation.Vertical)
+        side_lists.setChildrenCollapsible(False)
+        self.placed_panel = QGroupBox("Объекты на карте")
+        placed_layout = QVBoxLayout(self.placed_panel)
+        placed_layout.setContentsMargins(6, 8, 6, 6)
+        side_lists.addWidget(self.placed_panel)
         self.mark_panel = QGroupBox("Метки карты")
         mark_layout = QVBoxLayout(self.mark_panel)
         mark_layout.setContentsMargins(6, 8, 6, 6)
@@ -902,9 +946,12 @@ class TerrainEditorDialog(QDialog):
         mark_buttons.addWidget(edit_mark_button)
         mark_buttons.addWidget(delete_mark_button)
         mark_layout.addLayout(mark_buttons)
-        minimap_layout.addWidget(self.mark_panel, 1)
+        side_lists.addWidget(self.mark_panel)
+        side_lists.setStretchFactor(0, 2)
+        side_lists.setStretchFactor(1, 1)
+        minimap_layout.addWidget(side_lists, 1)
         self._refresh_mark_list()
-        self.minimap_panel.setMaximumWidth(240)
+        self.minimap_panel.setMaximumWidth(270)
         workspace_layout.addWidget(self.minimap_panel)
         workspace_layout.addWidget(self.views, 1)
         self.panel_host.setCentralWidget(workspace)
@@ -1053,24 +1100,24 @@ class TerrainEditorDialog(QDialog):
         self.angle = QDoubleSpinBox()
         self.angle.setRange(0,360)
         object_form.addRow("Угол",self.angle)
-        self.scale_value = QDoubleSpinBox()
-        self.scale_value.setRange(.1,15)
-        self.scale_value.setSingleStep(.1)
-        self.scale_value.setValue(1.)
-        object_form.addRow("Масштаб",self.scale_value)
+        self.scale_values = tuple(placement_scale_control() for _ in "xyz")
+        for axis, control in zip("XYZ", self.scale_values):
+            control.editingFinished.connect(self.apply_scale_fields)
+            object_form.addRow(f"Масштаб {axis}", control)
+        self._update_owner_editability()
         self.variation_value = QSpinBox(); self.variation_value.setRange(0, 255)
         object_form.addRow("Вариация", self.variation_value)
         self.placed_filter = QLineEdit()
         self.placed_filter.setPlaceholderText("Найти размещённый объект по имени или ID…")
         self.placed_filter.setClearButtonEnabled(True)
-        object_form.addRow(self.placed_filter)
+        placed_layout.addWidget(self.placed_filter)
         self.placed_list = QListView()
         self.placed_list_model = PlacedObjectListModel(self)
         self.placed_list.setModel(self.placed_list_model)
         self.placed_list.setUniformItemSizes(True)
         self.placed_list.setMinimumHeight(92)
         self.placed_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        object_form.addRow("Объекты на карте", self.placed_list)
+        placed_layout.addWidget(self.placed_list, 1)
         self._placed_list_timer = QTimer(self)
         self._placed_list_timer.setSingleShot(True)
         self._placed_list_timer.setInterval(180)
@@ -1300,8 +1347,11 @@ class TerrainEditorDialog(QDialog):
         add("Alt+G", "Подогнать высоту декораций к рельефу", self.align_decorations_to_terrain)
         for keys, sign, axes in (("Num++", 1, (0, 1, 2)), ("Num+-", -1, (0, 1, 2)),
                                  ("Home", 1, (0, 1)), ("End", -1, (0, 1)),
-                                 ("PgUp", 1, (2,)), ("PgDown", -1, (2,))):
-            add(keys, "Изменить масштаб декораций / радиус метки",
+                                 ("PgUp", 1, (2,)), ("PgDown", -1, (2,)),
+                                 ("Shift+Home", 1, (0,)), ("Shift+End", -1, (0,)),
+                                 ("Alt+Home", 1, (1,)), ("Alt+End", -1, (1,))):
+            label = "/".join("XYZ"[axis] for axis in axes)
+            add(keys, f"{'Увеличить' if sign > 0 else 'Уменьшить'} масштаб {label} / радиус метки",
                 lambda _=False, step=sign, dimensions=axes:
                 self.scale_object(step*self.scale_step.value(), dimensions, decorations_only=True))
         add("Ctrl+A", "Выделить объекты активного типа",
@@ -1333,7 +1383,7 @@ class TerrainEditorDialog(QDialog):
         self.set_tool("select")
 
     def focus_placed_selection(self):
-        self._activate_object_layer(self.kind.currentData())
+        self.minimap_panel.show()
         self._schedule_placed_list_refresh()
         self.placed_list.setFocus()
 
@@ -1819,10 +1869,11 @@ class TerrainEditorDialog(QDialog):
         for entry in entries:
             values = list(entry.scales)
             for axis in axes:
-                values[axis] = max(.1, min(15., values[axis]+delta))
+                sign = -1 if values[axis] < 0 else 1
+                values[axis] = sign * max(.001, min(1000., abs(values[axis]) + delta))
             entry.scales = values
         self._sync_transform_properties()
-        self.refresh_placements(geometry=True)
+        self.refresh_placements(geometry=True, update_minimap=False, moving=entries)
 
     def begin_object_gesture(self, hit, *, rotate=False):
         if hit is not None and not any(hit is entry for entry in self.selection) and (not rotate or not self.selection):
@@ -1832,10 +1883,8 @@ class TerrainEditorDialog(QDialog):
             return None
         entries = [(entry, *entry.xy, entry.z, entry.angle) for entry in members]
         anchor = hit if hit is not None else self.selected
-        center = (sum(record[1] for record in entries)/len(entries),
-                  sum(record[2] for record in entries)/len(entries))
-        return {"entries": entries, "members": members, "anchor": anchor.xy,
-                "center": center, "rotate": rotate, "changed": False}
+        return {"entries": entries, "members": members, "anchor": anchor.xy if anchor else members[-1].xy,
+                "rotate": rotate, "changed": False}
 
     def update_object_gesture(self, gesture, delta, degrees):
         rotate = gesture["rotate"]
@@ -1852,16 +1901,9 @@ class TerrainEditorDialog(QDialog):
                 return
             self.checkpoint()
             gesture["changed"] = True
-        if rotate:
-            cx, cy = gesture["center"]
-            radians = math.radians(degrees)
-            cosine, sine = math.cos(radians), math.sin(radians)
         for entry, x, y, z, angle in gesture["entries"]:
             if rotate:
-                ox, oy = x-cx, y-cy
-                nx, ny = cx+ox*cosine-oy*sine, cy+ox*sine+oy*cosine
-                height = self.terrain.height_at(nx, ny)-self.terrain.height_at(x, y)
-                entry.set_transform(nx, ny, z+height, (angle+degrees) % 360)
+                entry.angle = (angle + degrees) % 360
             else:
                 nx, ny = x+dx, y+dy
                 height = self.terrain.height_at(nx, ny)-self.terrain.height_at(x, y)
@@ -1870,11 +1912,18 @@ class TerrainEditorDialog(QDialog):
 
     def face_object_gesture(self, gesture, target):
         x, y = self.world_point(target)
-        entries = gesture["entries"]
-        cx, cy = gesture["center"]
-        if math.hypot(x-cx, y-cy) > 1:
-            facing = math.degrees(math.atan2(y-cy, x-cx))
-            self.update_object_gesture(gesture, QPointF(), facing-entries[-1][4])
+        angles = []
+        for entry, px, py, _, angle in gesture["entries"]:
+            if math.hypot(x-px, y-py) > 1:
+                target_angle = math.degrees(math.atan2(y-py, x-px)) % 360
+                if abs((target_angle-angle+180) % 360-180) > 1e-5:
+                    angles.append((entry, target_angle))
+        if angles:
+            if not gesture["changed"]:
+                self.checkpoint()
+                gesture["changed"] = True
+            for entry, angle in angles:
+                entry.angle = angle
 
     def _sync_transform_properties(self):
         if self.selected is None:
@@ -1884,7 +1933,7 @@ class TerrainEditorDialog(QDialog):
         self.object_y.setValue(y)
         self.object_z.setValue(self.selected.z)
         self.angle.setValue(self.selected.angle % 360)
-        self.scale_value.setValue(self.selected.scale)
+        self._show_placement_scales(self.selected)
         self._capture_property_baseline()
 
     def finish_object_gesture(self, gesture):
@@ -1917,6 +1966,10 @@ class TerrainEditorDialog(QDialog):
             entries = self._editable_group() if hasattr(self, "selection") else []
             supported = any(entry.unit_file for entry in entries) if entries else True
         self.owner.setEnabled(supported)
+        if hasattr(self, "scale_values"):
+            for control in self.scale_values[1:]:
+                control.setEnabled(not supported)
+                control.setToolTip("Независимый масштаб декорации или разрушаемого объекта.")
         self.owner.setToolTip(
             "Владелец сохраняется для юнитов и предметов."
             if supported else "У декораций и разрушаемых объектов владелец не хранится в карте.")
@@ -1955,22 +2008,33 @@ class TerrainEditorDialog(QDialog):
             ("helpers", "Блокираторы", False, ""),
             ("water", "Вода", True, "W"),
             ("shadows", "Тени объектов", True, "S"),
-            ("lighting", "Освещение рельефа", True, "L"),
+            ("lighting", "Освещение сцены", True, "L"),
+            ("localLights", "Локальные источники света", True, ""),
             ("blight", "Порча", True, ""),
             ("boundary", "Границы", True, ""),
+            ("ramps", "Пандусы (W3E)", False, ""),
             ("grid", "Сетка", False, "G"),
+            ("compatible3d", "Совместимый вывод 3D (Windows)", False, ""),
         ):
             action = self.view_menu.addAction(label)
             action.setCheckable(True)
             action.setChecked(checked)
+            if key == "compatible3d":
+                action.setVisible(sys.platform == "win32")
             action.setShortcut(shortcut)
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             self.views.addAction(action)
             self.visibility[key] = action
-            action.toggled.connect(self.set_marks_visible if key == "marks" else self.update_view_options)
+            if key == "marks":
+                action.toggled.connect(self.set_marks_visible)
+            elif key in ("shadows", "localLights", "compatible3d"):
+                action.toggled.connect(self.viewport3d.send_controls)
+            else:
+                action.toggled.connect(self.update_view_options)
         self.view_menu.addSeparator()
-        path = self.view_menu.addAction("Проходимость")
+        path = self.view_menu.addAction("Карта путей (WPM)")
         path.setCheckable(True)
+        path.setToolTip("Красный — ходьба, синий — полёт, оранжевый — строительство")
         path.setShortcut("P")
         path.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         self.views.addAction(path)
@@ -2459,16 +2523,11 @@ class TerrainEditorDialog(QDialog):
             return
         dialog = QuickObjectEditDialog(self, entries)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._apply_quick_edit(entries, dialog.values())
+            self._apply_quick_edit(entries, dialog.values(), dialog.initial_values)
 
-    def _apply_quick_edit(self, entries, values):
+    def _apply_quick_edit(self, entries, values, baseline):
         anchor = self.selected if self.selected in entries else entries[0]
         x, y = anchor.xy
-        baseline = {
-            "x": round(x, 3), "y": round(y, 3), "z": round(anchor.z, 3),
-            "angle": round(anchor.angle % 360, 1), "scale": round(anchor.scale, 2),
-            "owner": anchor.owner, "variation": anchor.variation,
-        }
         changed = {key: values[key] != baseline[key] for key in baseline}
         if not any(changed.values()):
             return
@@ -2488,8 +2547,7 @@ class TerrainEditorDialog(QDialog):
             if changed["x"] or changed["y"]:
                 nz += self.terrain.height_at(nx, ny)-self.terrain.height_at(ex, ey)
             entry.set_transform(nx, ny, nz, values["angle"] if changed["angle"] else entry.angle)
-            if changed["scale"]:
-                entry.scales = (values["scale"],)*3
+            self._apply_placement_scales(entry, values, changed)
             if changed["owner"] and entry.unit_file:
                 entry.owner = values["owner"]
             if changed["variation"]:
@@ -2510,7 +2568,25 @@ class TerrainEditorDialog(QDialog):
     def show_location(self,point):
         self.last_location = point.x(), point.y()
         x,y = self.world_point(point)
-        self.status.setText(f"X {x:.0f} · Y {y:.0f} · высота {self.terrain.height_at(x,y):.0f}")
+        t = self.terrain
+        position = f"X {x:.0f} · Y {y:.0f} · высота {t.height_at(x,y):.0f}"
+        if self.visibility["ramps"].isChecked():
+            col = math.floor((x - t.x) / TILE_SIZE)
+            row = math.floor((y - t.y) / TILE_SIZE)
+            if 0 <= col < t.width - 1 and 0 <= row < t.height - 1:
+                corners = [t.offset(col + dx, row + dy) for dx, dy in
+                           ((0, 0), (1, 0), (0, 1), (1, 1))]
+                levels = " / ".join(str(t.points[p + 6] & 15) for p in corners)
+                ramp = "да" if any(t.points[p + 4] & 16 for p in corners) else "нет"
+                position += f" · пандус {ramp} · уровни углов ЮЗ / ЮВ / СЗ / СВ: {levels}"
+                sub_x = math.floor((x - t.x) * 4 / TILE_SIZE)
+                sub_y = math.floor((y - t.y) * 4 / TILE_SIZE)
+                flags = self.pathing.cells[sub_y * self.pathing.width + sub_x]
+                denied = ", ".join(name for bit, name in
+                                   ((PATH_WALK, "ходьба"), (PATH_FLY, "полёт"),
+                                    (PATH_BUILD, "строительство")) if flags & bit)
+                position += f" · WPM: {('запрет — ' + denied) if denied else 'без блокировок'}"
+        self.status.setText(position)
 
     def flags(self):
         return sum(flag for box, flag in ((self.walk,PATH_WALK),(self.fly,PATH_FLY),
@@ -2655,10 +2731,12 @@ class TerrainEditorDialog(QDialog):
         files = self.units if kind in ("unit","item") else self.decoration
         try:
             entry = files.add(raw,x,y,self.terrain.height_at(x,y),self.angle.value(),
-                              self.scale_value.value(),self.owner.currentData())
+                              self.scale_values[0].value() / 100,self.owner.currentData())
         except ValueError as exc:
             QMessageBox.warning(self,"Размещение",str(exc))
             return
+        if not files.unit_file:
+            entry.scales = tuple(control.value() / 100 for control in self.scale_values)
         entry.variation = self.variation_value.value()
         if files.unit_file and raw != "sloc":
             self.managed[entry.id] = kind
@@ -2736,7 +2814,7 @@ class TerrainEditorDialog(QDialog):
         if self.selected:
             e = self.selected
             self.angle.setValue(e.angle % 360)
-            self.scale_value.setValue(e.scale)
+            self._show_placement_scales(e)
             owner = self.owner.findData(e.owner)
             if owner >= 0:
                 self.owner.setCurrentIndex(owner)
@@ -2752,11 +2830,27 @@ class TerrainEditorDialog(QDialog):
         if sync_list:
             self._sync_placed_list_selection()
 
+    def _show_placement_scales(self, entry):
+        for control, value in zip(self.scale_values, entry.scales):
+            control.setValue(value * 100 if math.isfinite(value) else 100.)
+
+    @staticmethod
+    def _apply_placement_scales(entry, values, changed):
+        if entry.unit_file:
+            if changed["scale_x"]:
+                entry.scales = (values["scale_x"],) * 3
+            return
+        axes = ("scale_x", "scale_y", "scale_z")
+        if any(changed[axis] for axis in axes):
+            entry.scales = tuple(values[axis] if changed[axis] else previous
+                                 for axis, previous in zip(axes, entry.scales))
+
     def _property_values(self):
         return {
             "x": self.object_x.value(), "y": self.object_y.value(),
             "z": self.object_z.value(), "angle": self.angle.value(),
-            "scale": self.scale_value.value(), "owner": self.owner.currentData(),
+            **{f"scale_{axis}": control.value() / 100 for axis, control in zip("xyz", self.scale_values)},
+            "owner": self.owner.currentData(),
             "variation": self.variation_value.value(),
         }
 
@@ -2768,6 +2862,22 @@ class TerrainEditorDialog(QDialog):
 
     def _editable_group(self):
         return self.selection or ([self.selected] if self.selected is not None else [])
+
+    def apply_scale_fields(self):
+        entries = self._editable_group()
+        baseline = self._selection_baseline
+        if not entries or baseline is None:
+            return
+        values = {f"scale_{axis}": control.value() / 100
+                  for axis, control in zip("xyz", self.scale_values)}
+        changed = {key: value != baseline[key] for key, value in values.items()}
+        if not any(changed.values()):
+            return
+        self.checkpoint()
+        for entry in entries:
+            self._apply_placement_scales(entry, values, changed)
+        baseline.update(values)
+        self.refresh_placements(geometry=True, update_minimap=False, moving=entries)
 
     def apply_selection(self):
         entries = self._editable_group()
@@ -2796,8 +2906,7 @@ class TerrainEditorDialog(QDialog):
             if move_xy:
                 nz += self.terrain.height_at(nx, ny)-self.terrain.height_at(ex, ey)
             entry.set_transform(nx, ny, nz, current["angle"] if changed["angle"] else entry.angle)
-            if changed["scale"]:
-                entry.scales = (current["scale"],)*3
+            self._apply_placement_scales(entry, current, changed)
             if changed["owner"] and entry.unit_file:
                 entry.owner = current["owner"]
             if changed["variation"]:

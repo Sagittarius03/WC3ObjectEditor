@@ -576,5 +576,6 @@ def _icon(name: str) -> QIcon:
 
 
 def compose_loading_artwork(source: Image.Image, layout: dict,
-                            map_parameters: dict | None = None) -> Image.Image:
-    return render_loading_artwork(source, layout, map_parameters, include_text=True)
+                            map_parameters: dict | None = None, *,
+                            size: tuple[int, int] = CANVAS_SIZE) -> Image.Image:
+    return render_loading_artwork(source, layout, map_parameters, size=size)

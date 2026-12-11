@@ -1,128 +1,152 @@
-"""Create a system-only Warcraft map and an embedded .mix of its imports."""
+"""Build a reduced Warcraft map and a companion MIX with movable assets."""
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 from pathlib import Path
 
+from .map_to_db import WtsResolver, parse_w3i, parse_wts
 from .mix_archive import create_embedded_mix
-from .mpq import MPQ, SERVICE_FILES, _STANDARD_MAP_NAMES_LOWER, open_mpyq_archive
+from .mpq import MPQ, SERVICE_FILES, open_mpyq_archive
 from .mpq_writer import write_mpq
+from .release_optimizer import read_import_table, write_import_table
+
+_MOVABLE_ASSET_SUFFIXES = {".mdx", ".mdl", ".blp", ".dds", ".tga", ".png",
+                          ".jpg", ".jpeg", ".wav", ".mp3", ".ogg", ".flac"}
+_SERVICE_NAMES = {name.casefold() for name in SERVICE_FILES}
 
 
-_MAP_SYSTEM_NAMES = {
-    "war3map.w3i", "war3map.w3e", "war3map.wpm", "war3map.doo",
-    "war3mapunits.doo", "war3map.imp", "war3map.db", "war3map.j",
-    "war3map.wtg", "war3map.wct", "war3map.wts", "war3map.w3u",
-    "war3map.w3t", "war3map.w3b", "war3map.w3d", "war3map.w3a",
-    "war3map.w3h", "war3map.w3q", *_STANDARD_MAP_NAMES_LOWER,
-}
+def _screen_assets(files: dict[str, tuple[Path, str]]) -> set[str]:
+    from .loading_screen import _mdx_chunks, _texture_paths
 
-
-def _is_map_system_file(internal: str) -> bool:
-    normalized = internal.replace("/", "\\").lstrip("\\")
-    if normalized.casefold() in {s.casefold() for s in SERVICE_FILES}:
-        return True
-    if "\\" in normalized:
-        return False
-    return normalized.casefold() in _MAP_SYSTEM_NAMES
+    wts = parse_wts(files["war3map.wts"][0].read_bytes()) if "war3map.wts" in files else {}
+    info = parse_w3i(files["war3map.w3i"][0].read_bytes(), WtsResolver(wts))["info"]
+    kept = set()
+    for field in ("loading_screen_path", "prologue_path"):
+        model_name = (info.get(field) or "").replace("/", "\\").lstrip("\\").casefold()
+        if model_name not in files:
+            continue
+        kept.add(model_name)
+        model = files[model_name][0]
+        if model.suffix.casefold() == ".mdx":
+            try:
+                textures = _texture_paths(_mdx_chunks(model.read_bytes()))
+            except ValueError:
+                textures = []
+        else:
+            textures = []
+        if not textures:
+            # Keep textures local if the screen's dependencies cannot be inspected.
+            kept.update(name for name, (path, _) in files.items()
+                        if path.suffix.casefold() in {".blp", ".dds", ".tga", ".png", ".jpg", ".jpeg"})
+        for texture in textures:
+            normalized = texture.replace("/", "\\").lstrip("\\").casefold()
+            kept.add(normalized)
+            parent = model_name.rpartition("\\")[0]
+            if parent:
+                kept.add(parent + "\\" + normalized)
+    return kept
 
 
 def create_system_only_map(source_map: Path | str, extracted_dir: Path | str,
                            output_map: Path | str, output_mix: Path | str,
                            mix_template: Path | str, *,
-                           editor: Path | str | None = None) -> tuple[Path, Path]:
-    """Create a new map containing only engine/editor map files plus a .mix.
+                           editor: Path | str | None = None,
+                           header_source: Path | None = None,
+                           compress: bool = True, add_attributes: bool = True,
+                           sector_size: int | str | None = None,
+                           use_source_names: bool = True, include_listfile: bool = True) -> tuple[Path, Path]:
+    """Keep system files and screen dependencies local, and verify both archives."""
+    from .map_release import _wrap_war3_map
 
-    The source archive and its extracted working directory are read-only inputs.
-    All non-system files are copied into the MIX payload and removed from a
-    staged copy of the map. Both destination files must be new paths.
-    """
     source = Path(source_map).resolve()
     extracted = Path(extracted_dir).resolve()
     map_out = Path(output_map).resolve()
     mix_out = Path(output_mix).resolve()
     template = Path(mix_template).resolve()
-    if not source.is_file():
-        raise FileNotFoundError(f"Карта не найдена: {source}")
     if not extracted.is_dir():
         raise FileNotFoundError(f"Распакованная карта не найдена: {extracted}")
-    if map_out in (source, mix_out) or mix_out in (source, map_out):
-        raise ValueError("Исходная карта и выходные пути должны быть разными.")
+    if len({source, map_out, mix_out, template}) != 4:
+        raise ValueError("Исходная карта, шаблон и выходные пути должны быть разными.")
     if map_out.exists() or mix_out.exists():
         raise FileExistsError("Файл назначения уже существует; выберите новые имена.")
 
     map_out.parent.mkdir(parents=True, exist_ok=True)
     mix_out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="map_split_", dir=map_out.parent) as temp_name:
-        temp = Path(temp_name)
+    with (tempfile.TemporaryDirectory(prefix="map_split_", dir=map_out.parent) as map_dir,
+          tempfile.TemporaryDirectory(prefix="mix_split_", dir=mix_out.parent) as mix_dir):
+        temp = Path(map_dir)
         staged_map = temp / map_out.name
-        staged_mix = temp / mix_out.name
-        shutil.copy2(source, staged_map)
+        staged_mix = Path(mix_dir) / mix_out.name
+        files: dict[str, tuple[Path, str]] = {}
+        for path in extracted.rglob("*"):
+            if path.is_file():
+                name = path.relative_to(extracted).as_posix().replace("/", "\\")
+                if name.casefold() not in _SERVICE_NAMES:
+                    files[name.casefold()] = (path, name)
 
-        # Start with all files known to the open editor session, then union the
-        # archive's listfile so resources the UI did not materialize are kept.
-        local_files: dict[str, tuple[Path, str]] = {}
-        for item in extracted.rglob("*"):
-            if item.is_file():
-                rel = item.relative_to(extracted).as_posix().replace("/", "\\")
-                if rel.casefold() not in {s.casefold() for s in SERVICE_FILES}:
-                    local_files[rel.casefold()] = (item, rel)
-
-        source_mpq = MPQ(source, editor=editor)
-        archive_names = source_mpq.listfile(refresh=True, verbose=False)
-        known = set(local_files)
+        archive_names = []
+        if use_source_names:
+            source_mpq = MPQ(source, editor=editor)
+            archive_names = source_mpq.listfile(refresh=True, verbose=False)
         for name in archive_names:
             normalized = name.replace("/", "\\").lstrip("\\")
-            if normalized.casefold() in known or normalized in SERVICE_FILES:
+            key = normalized.casefold()
+            if key in _SERVICE_NAMES:
                 continue
-            if _is_map_system_file(normalized):
+            if key in files:
+                files[key] = (files[key][0], normalized)
                 continue
-            extracted_file = source_mpq._extract_file_robust(
-                name, temp / "recovered", verbose=False)
-            if extracted_file and extracted_file.is_file():
-                local_files[normalized.casefold()] = (extracted_file, normalized)
+            path = source_mpq._extract_file_robust(name, temp / "recovered", verbose=False)
+            if path is None:
+                raise RuntimeError(f"Не удалось извлечь файл карты: {name}")
+            files[key] = (path, normalized)
 
-        move_entries = [
-            (path, name)
-            for path, name in local_files.values()
-            if not _is_map_system_file(name)
-        ]
-        # Preserve the original archive spelling when it is available.
-        original_names = {n.replace("/", "\\").casefold(): n.replace("/", "\\")
-                          for n in archive_names}
-        move_entries = [(path, original_names.get(name.casefold(), name))
-                        for path, name in move_entries]
+        retained = _screen_assets(files)
+        prefixes = ("war3map.", "war3mapimported\\wc3objecteditor\\loadingscreen\\", "scripts\\", "ui\\", "units\\", "doodads\\",
+                    "terrainart\\", "replaceabletextures\\teamcolor\\",
+                    "replaceabletextures\\teamglow\\")
+        retained.update({"war3mapmap.blp", "war3mapmapsh.blp", "war3mapmapdisable.blp",
+                         "war3mappreview.tga", "war3mappath.tga"})
+        moved = {
+            key for key, (path, _) in files.items()
+            if key not in retained and not key.startswith(prefixes)
+            and not {"commandbuttons", "commandbuttonsdisabled"}.intersection(key.split("\\"))
+            and path.suffix.casefold() in _MOVABLE_ASSET_SUFFIXES
+        }
+        imp = files.get("war3map.imp")
+        if imp:
+            version, entries = read_import_table(imp[0])
+            filtered = [(flags, name) for flags, name in entries
+                        if name.replace("/", "\\").casefold() not in moved
+                        and not (flags in (5, 8)
+                                 and ("war3mapimported\\" + name.replace("/", "\\")).casefold()
+                                 in moved)]
+            new_imp = temp / "imports.imp"
+            write_import_table(new_imp, version, filtered)
+            files["war3map.imp"] = (new_imp, imp[1])
 
-        create_embedded_mix(template, staged_mix, move_entries, editor=editor)
+        system_files = [(name, path) for key, (path, name) in files.items() if key not in moved]
+        write_mpq(system_files, staged_map, compress=compress, add_attributes=add_attributes,
+                  sector_size=sector_size, include_listfile=include_listfile)
+        wts_path = files.get("war3map.wts", (temp / "war3map.wts", ""))[0]
+        _wrap_war3_map(staged_map, header_source or source, files["war3map.w3i"][0], wts_path)
+        with open_mpyq_archive(staged_map, listfile=include_listfile) as archive:
+            if include_listfile and set(archive.files) != {name.encode("utf-8") for name, _ in system_files}:
+                raise RuntimeError("Не прошла проверка списка файлов системной карты.")
+            if not include_listfile and archive.read_file("(listfile)") is not None:
+                raise RuntimeError("В защищённой карте остался список файлов MPQ.")
+            for name, path in system_files:
+                if archive.read_file(name) != path.read_bytes():
+                    raise RuntimeError(f"Файл в системной карте отличается: {name}")
 
-        # Rebuild the system map instead of deleting entries in-place. This
-        # drops obsolete CRC metadata from removed assets and writes a fresh
-        # (attributes) table for the retained files.
-        empty_imp = temp / "war3map.imp"
-        empty_imp.write_bytes(b"\x01\x00\x00\x00\x00\x00\x00\x00")
-        system_files = [
-            (name, path) for path, name in local_files.values()
-            if _is_map_system_file(name)
-            and name.casefold() != "war3map.imp"
-        ]
-        system_files.append(("war3map.imp", empty_imp))
-        write_mpq(system_files, staged_map, compress=True, add_attributes=True)
-        with open_mpyq_archive(staged_map, listfile=True) as archive:
-            if archive.read_file("war3map.imp") != empty_imp.read_bytes():
-                raise RuntimeError("В системной карте не очищен war3map.imp.")
-            system_names = {name.casefold() for name, _ in system_files}
-            actual = {name.decode("utf-8", "replace") if isinstance(name, bytes)
-                      else str(name) for name in archive.files or []}
-            if not system_names.issubset({name.casefold() for name in actual}):
-                raise RuntimeError("В системной карте отсутствуют системные файлы.")
-
-        # Outputs are committed only after both staged artifacts pass checks.
-        os.replace(staged_map, map_out)
+        create_embedded_mix(template, staged_mix,
+                            (entry for key, entry in files.items() if key in moved),
+                            editor=editor)
+        os.replace(staged_mix, mix_out)
         try:
-            os.replace(staged_mix, mix_out)
+            os.replace(staged_map, map_out)
         except Exception:
-            map_out.unlink(missing_ok=True)
+            mix_out.unlink(missing_ok=True)
             raise
     return map_out, mix_out

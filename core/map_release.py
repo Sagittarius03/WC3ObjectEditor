@@ -10,12 +10,13 @@ import struct
 import tempfile
 from pathlib import Path
 
-from .mpq import MPQ
+from .mpq import MPQ, open_mpyq_archive
 from .release_optimizer import (
     EDITOR_ONLY_FILES, EDITOR_ONLY_SUFFIXES,
-    read_import_table, transform_release_files, verify_extraction,
+    read_import_table, transform_release_files, verify_extraction, write_import_table,
 )
 from .mpq_writer import write_mpq
+from .trigger_project import verify_game_script
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +63,16 @@ def _war3_map_header(source_map: Path, w3i_path: Path, wts_path: Path) -> bytes:
 
 def _wrap_war3_map(output_map: Path, source_map: Path,
                    w3i_path: Path, wts_path: Path) -> None:
-    """Prepend the required HM3W container header to an internal MPQ output."""
+    """Write the Warcraft header before the MPQ payload."""
     header = _war3_map_header(source_map, w3i_path, wts_path)
     wrapped = output_map.with_name(f".{output_map.name}.container.tmp")
     try:
         with output_map.open("rb") as source, wrapped.open("wb") as destination:
+            magic = source.read(4)
+            source.seek(_WAR3_MAP_HEADER_SIZE if magic == _WAR3_MAP_MAGIC else 0)
+            if source.read(4) != b"MPQ\x1a":
+                raise RuntimeError("Не найден MPQ в контейнере карты.")
+            source.seek(-4, os.SEEK_CUR)
             destination.write(header)
             shutil.copyfileobj(source, destination, 1024 * 1024)
             destination.flush()
@@ -83,7 +89,8 @@ _MAP_STANDARD_FILES = {
     "war3mapmapdisable.blp", "war3mappreview.tga", "war3mappath.tga",
     "war3mapmisc.txt", "war3mapskin.txt", "war3mapextra.txt", "war3map.mmp",
     "war3map.imp", "war3map.wtg", "war3map.wct", "war3map.j",
-    "war3map.ai", "war3map.pld", "war3map.db",
+    "war3map.ai", "war3map.pld", "war3map.db", "war3map.lua",
+    "Scripts\\war3map.j", "Scripts\\war3map.lua",
 }
 
 
@@ -149,7 +156,6 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
             missing.append((flags, normalized, target))
 
         if missing:
-            from .mpq import open_mpyq_archive
             fallback_root = work / "recovered_imports_fallback"
             with open_mpyq_archive(source) as reader:
                 for _, name, target in missing:
@@ -185,7 +191,6 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
 
     # Read back every packed member and compare uncompressed bytes before it
     # can be used as the source for any release transformations.
-    from .mpq import open_mpyq_archive
     with open_mpyq_archive(output, listfile=True) as archive:
         expected = {name.replace("/", "\\").casefold(): (name, path)
                     for name, path in pack_files}
@@ -204,7 +209,7 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
     return staging
 
 
-def _apply_release_info(archive_path: Path, db_path: Path,
+def _apply_release_info(db_path: Path,
                        values: dict[str, str], work: Path) -> bytes:
     """Write the quick-edit strings into a private w3i for this output only."""
     release_db_path = work / "release-info.sqlite"
@@ -221,7 +226,7 @@ def _apply_release_info(archive_path: Path, db_path: Path,
              values["recommended_players"],
              (0xFFFFFFFF if values.get("loading_screen_background") == -1
               else (values.get("loading_screen_background")
-                    if values.get("loading_screen_background") not in (None, 0) else 1)),
+                    if values.get("loading_screen_background") is not None else 1)),
              values.get("loading_screen_path", ""),
              values.get("loading_screen_title", ""),
              values.get("loading_screen_subtitle", ""),
@@ -237,17 +242,6 @@ def _apply_release_info(archive_path: Path, db_path: Path,
     w3i_file = work / "war3map.w3i"
     w3i_file.write_bytes(w3i)
     return w3i
-
-
-def _write_import_table(path: Path, version: int,
-                        entries: list[tuple[int, str]]) -> None:
-    import struct
-    result = bytearray(struct.pack("<II", version, len(entries)))
-    for flags, name in entries:
-        result.append(flags)
-        result.extend(name.encode("utf-8"))
-        result.append(0)
-    path.write_bytes(result)
 
 
 def _normalize_loading_screen_asset_paths(staging: Path) -> int:
@@ -276,6 +270,7 @@ def _normalize_loading_screen_asset_paths(staging: Path) -> int:
     if restored_model != model_bytes:
         model.write_bytes(restored_model)
     moved = 0
+    changed = restored_model != model_bytes
     for texture in _texture_paths(_mdx_chunks(model.read_bytes())):
         parts = texture.replace("/", "\\").lstrip("\\").split("\\")
         if any(part in ("", ".", "..") for part in parts):
@@ -286,6 +281,7 @@ def _normalize_loading_screen_asset_paths(staging: Path) -> int:
             normalized_texture = _normalize_generated_blp(texture_bytes, texture)
             if normalized_texture != texture_bytes:
                 target.write_bytes(normalized_texture)
+                changed = True
             continue
         if not parts or parts[0].casefold() != "war3mapimported":
             continue
@@ -302,7 +298,7 @@ def _normalize_loading_screen_asset_paths(staging: Path) -> int:
         from .mpq import _write_imp
         _write_imp(staging)
         logger.info("Repaired %d flattened loading-screen texture paths", moved)
-    return moved
+    return moved or int(changed)
 
 
 def _verify_loading_screen_assets(staging: Path) -> None:
@@ -378,7 +374,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
     if options.get("pack_mix") and not mix_template:
-        raise FileNotFoundError("Не найден шаблон samples/new.mix для создания MIX.")
+        mix_template = Path(__file__).resolve().parent.parent / "advanced.mix"
 
     logger.info("Map release started: source=%s output=%s mix=%s",
                 source_map, map_out, mix_out)
@@ -414,7 +410,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             # Protected maps may deliberately have no (listfile), which makes
             # their original MPQ unwritable in common editors. Rebuild from
             # war3map.imp plus the documented Warcraft map members instead.
-            _rebuild_unlisted_snapshot(session, snapshot, work, only)
+            rebuilt_staging = _rebuild_unlisted_snapshot(session, snapshot, work, only)
         logger.info("Created release snapshot: %s (%d bytes)", snapshot, snapshot.stat().st_size)
 
         info = options.get("info", {})
@@ -435,11 +431,14 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         staging = work / "internal_release_files"
         source_mpq = MPQ(snapshot)
         source_entries = source_mpq.listfile(refresh=True, verbose=False)
-        if source_entries:
+        if not source_names:
+            staging = rebuilt_staging
+        elif source_entries:
             staging.mkdir(parents=True, exist_ok=True)
-            from .mpq import open_mpyq_archive
             with open_mpyq_archive(snapshot) as reader:
                 for internal_name in source_entries:
+                    if internal_name.casefold() in {"(listfile)", "(attributes)", "(signature)"}:
+                        continue
                     normalized = internal_name.replace("/", "\\").lstrip("\\")
                     if any(part in ("", ".", "..") for part in normalized.split("\\")):
                         raise RuntimeError(f"Недопустимое имя файла в MPQ: {internal_name}")
@@ -462,46 +461,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                     shutil.copy2(extracted, target)
             verify_extraction(source_entries, staging)
         else:
-            shutil.copytree(Path(session.extracted_dir), staging, dirs_exist_ok=True)
-            for required in ("war3map.w3i", "war3map.w3e"):
-                target = staging / required
-                if not target.is_file():
-                    extracted = source_mpq._extract_file_robust(
-                        required, work / "known_files", verbose=False)
-                    if not extracted:
-                        raise RuntimeError(f"Не удалось извлечь {required} из карты.")
-                    shutil.copy2(extracted, target)
-            imp = staging / "war3map.imp"
-            if not imp.is_file():
-                extracted = source_mpq._extract_file_robust(
-                    "war3map.imp", work / "known_files", verbose=False)
-                if extracted:
-                    shutil.copy2(extracted, imp)
-            if imp.is_file():
-                _, imports = read_import_table(imp)
-                from .mpq import open_mpyq_archive
-                with open_mpyq_archive(snapshot) as reader:
-                    for _, internal_name in imports:
-                        normalized = internal_name.replace("/", "\\").lstrip("\\")
-                        if any(part in ("", ".", "..") for part in normalized.split("\\")):
-                            raise RuntimeError(f"Недопустимый импорт: {internal_name}")
-                        target = staging.joinpath(*normalized.split("\\"))
-                        if target.is_file():
-                            continue
-                        data = reader.read_file(normalized)
-                        if data is None:
-                            raise RuntimeError(f"Не удалось извлечь импорт {normalized}.")
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_bytes(data)
+            raise RuntimeError("Не удалось прочитать список файлов снимка карты.")
 
-        before_paths = {
-            item.relative_to(staging).as_posix().replace("/", "\\").casefold():
-            item.relative_to(staging).as_posix().replace("/", "\\")
-            for item in staging.rglob("*") if item.is_file()
-        }
-        hidden_assets: dict[str, str] = {}
-        if any(value is not None for value in info.values()):
-            w3i = _apply_release_info(snapshot, Path(session.db_path), info, work)
+        include_listfile = not options.get("protect_scripts_and_names")
+        changed_info = any(value is not None for value in info.values())
+        if changed_info:
+            w3i = _apply_release_info(Path(session.db_path), info, work)
             (staging / "war3map.w3i").write_bytes(w3i)
 
         image_path = options.get("loading_screen_image")
@@ -552,12 +517,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                            not in removed_generated_assets]
             seen = {name.replace("/", "\\").casefold() for _, name in imports}
             imports.extend((0x0D, name) for name in assets if name.replace("/", "\\").casefold() not in seen)
-            _write_import_table(imp, version, imports)
+            write_import_table(imp, version, imports)
 
-        _normalize_loading_screen_asset_paths(staging)
+        repaired_loading_screen = _normalize_loading_screen_asset_paths(staging)
 
         if should_transform:
-            changed, hidden_assets = transform_release_files(
+            transform_release_files(
                 staging,
                 optimize_scripts=bool(options.get("optimize_scripts")),
                 optimize_other_scripts=bool(options.get("optimize_other_scripts")),
@@ -570,145 +535,59 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 protect_editor_data=bool(options.get("protect_editor_data")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         _verify_loading_screen_assets(staging)
-        after_paths = {
-            item.relative_to(staging).as_posix().replace("/", "\\").casefold()
-            for item in staging.rglob("*") if item.is_file()
-        }
-        removed_paths = [name for key, name in before_paths.items() if key not in after_paths]
-        pack_files = []
-        for item in staging.rglob("*"):
-            if item.is_file():
-                internal = item.relative_to(staging).as_posix().replace("/", "\\")
-                if internal.casefold() not in {"(listfile)", "(attributes)", "(signature)"}:
-                    pack_files.append((internal, item))
-        if not pack_files:
-            raise RuntimeError("Не удалось собрать содержимое карты для релиза.")
-        write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
-                  add_attributes=bool(options.get("add_attributes", False)),
-                  sector_size=options.get("mpq_sector_size", "auto"))
-        final_stage = edited
-        if not final_stage.is_file() or final_stage.stat().st_size == 0:
-            raise RuntimeError("Внутренняя обработка не создала релизную карту.")
-
-        with MPQ(final_stage) as archive:
-            for required in ("war3map.w3i", "war3map.w3e"):
-                extracted = archive.extract(required, work / "verify_required", verbose=False)
-                if not extracted or not extracted.is_file():
-                    stage = "после внутренней обработки" if should_transform else "в снимке карты"
-                    raise RuntimeError(f"{stage.capitalize()} отсутствует обязательный файл {required}.")
-                logger.info("Verified %s in release stage %s", required, final_stage)
-
-        if options.get("pack_mix"):
-            extracted_dir = work / "optimized_contents"
-            if not MPQ(final_stage).extract_all(extracted_dir, verbose=False):
-                raise RuntimeError("Не удалось прочитать содержимое карты перед упаковкой MIX.")
-            from .map_split import create_system_only_map
-            create_system_only_map(final_stage, extracted_dir, map_out, mix_out,
-                                   mix_template)
-        else:
-            shutil.copy2(final_stage, map_out)
-        _wrap_war3_map(map_out, source_map,
-                       staging / "war3map.w3i", staging / "war3map.wts")
-        # A readable MPQ is not enough: Warcraft expects the map-container
-        # prefix before that MPQ. Verify both the signature/offset and the
-        # critical members through an independent archive reader.
-        with map_out.open("rb") as stream:
-            container = stream.read(_WAR3_MAP_HEADER_SIZE + 4)
-        if (len(container) != _WAR3_MAP_HEADER_SIZE + 4
-                or container[:4] != _WAR3_MAP_MAGIC
-                or container[_WAR3_MAP_HEADER_SIZE:] != b"MPQ\x1a"):
-            map_out.unlink(missing_ok=True)
-            if mix_out:
-                mix_out.unlink(missing_ok=True)
-            raise RuntimeError("Итоговая карта не имеет корректного контейнера HM3W/MPQ.")
-        from .mpq import open_mpyq_archive
-        with open_mpyq_archive(map_out) as reader:
-            for required in ("war3map.w3i", "war3map.w3e"):
-                if reader.read_file(required) is None:
-                    map_out.unlink(missing_ok=True)
-                    if mix_out:
-                        mix_out.unlink(missing_ok=True)
-                    raise RuntimeError(
-                        f"В итоговом контейнере Warcraft отсутствует {required}.")
-        final_mpq = MPQ(map_out)
+        pack_files = [
+            (item.relative_to(staging).as_posix().replace("/", "\\"), item)
+            for item in staging.rglob("*")
+            if item.is_file() and item.name.casefold() not in {
+                "(listfile)", "(attributes)", "(signature)"}
+        ]
+        expected = {name.casefold(): path for name, path in pack_files}
         for required in ("war3map.w3i", "war3map.w3e"):
-            extracted = final_mpq.extract(required, work / "verify_final", verbose=False)
-            if not extracted or not extracted.is_file():
-                map_out.unlink(missing_ok=True)
-                if mix_out:
-                    mix_out.unlink(missing_ok=True)
-                raise RuntimeError(f"В итоговом релизе отсутствует {required}.")
-        if not mix_out:
-            # Open the final archive once: opening it for each of thousands of
-            # renamed imports repeats hash-table initialization and dominates
-            # release time on large maps.
-            from .mpq import open_mpyq_archive
-            with open_mpyq_archive(map_out) as final_reader:
-                missing_hidden = next((internal_name
-                    for internal_name in hidden_assets.values()
-                    if final_reader.read_file(internal_name) is None), None)
-            if missing_hidden:
-                map_out.unlink(missing_ok=True)
-                if mix_out:
-                    mix_out.unlink(missing_ok=True)
-                raise RuntimeError(
-                    f"Не прошла проверка скрытого ресурса {missing_hidden}.")
-        final_names = final_mpq.listfile(refresh=True, verbose=False)
-        initial_archive_names = MPQ(snapshot).listfile(refresh=True, verbose=False)
-        if not final_names and initial_archive_names:
-            map_out.unlink(missing_ok=True)
-            if mix_out:
-                mix_out.unlink(missing_ok=True)
-            raise RuntimeError("Не прошла проверка состава MPQ релизной карты.")
+            if required not in expected:
+                raise RuntimeError(f"В итоговой карте отсутствует {required}.")
+
+        scripts = {"war3map.j", "scripts\\war3map.j", "war3map.lua", "scripts\\war3map.lua"}
+        if not scripts.intersection(expected):
+            raise RuntimeError("В итоговой карте отсутствует скрипт Warcraft III.")
+        if "war3map.j" in expected:
+            verify_game_script(staging, None, {})
+        elif "scripts\\war3map.j" in expected:
+            verify_game_script(expected["scripts\\war3map.j"].parent, None, {})
         if options.get("protect_editor_data"):
-            remaining_editor_data = {
-                name.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
-                for name in final_names
-                if name.replace("/", "\\").rsplit("\\", 1)[-1].casefold()
-                in EDITOR_ONLY_FILES
-                or Path(name).suffix.casefold() in EDITOR_ONLY_SUFFIXES
-            }
-            if remaining_editor_data:
-                map_out.unlink(missing_ok=True)
-                if mix_out:
-                    mix_out.unlink(missing_ok=True)
-                raise RuntimeError(
-                    "В защищённой карте остались данные редактора: "
-                    + ", ".join(sorted(remaining_editor_data)))
-            if not final_names and should_transform:
-                output_mpq = MPQ(map_out)
-                known_editor_files = {
-                    name for name in removed_paths
-                    if "\\" not in name and name.casefold() in EDITOR_ONLY_FILES
-                    or Path(name).suffix.casefold() in EDITOR_ONLY_SUFFIXES
-                }
-                still_present = [name for name in known_editor_files
-                                 if output_mpq._extract_file_robust(
-                                     name, work / "verify_removed_editor",
-                                     verbose=False)]
-                if still_present:
-                    map_out.unlink(missing_ok=True)
-                    if mix_out:
-                        mix_out.unlink(missing_ok=True)
-                    raise RuntimeError(
-                        "В карте без listfile остались данные редактора: "
-                        + ", ".join(sorted(still_present)))
-        if options.get("protect_scripts_and_names"):
-            final_names_lower = {name.replace("/", "\\").casefold()
-                                 for name in final_names}
-            original_hidden = {name.replace("/", "\\").casefold()
-                               for name in hidden_assets}
-            old_names_remain = bool(final_names_lower.intersection(original_hidden))
-            if not final_names and hidden_assets:
-                for old_name in hidden_assets:
-                    stale = final_mpq._extract_file_robust(
-                        old_name, work / "verify_old_imports", verbose=False)
-                    if stale:
-                        old_names_remain = True
-                        break
-            if old_names_remain:
-                map_out.unlink(missing_ok=True)
-                if mix_out:
-                    mix_out.unlink(missing_ok=True)
-                raise RuntimeError("Часть исходных имён ресурсов осталась в списке MPQ.")
+            if any(name in EDITOR_ONLY_FILES or path.suffix.casefold() in EDITOR_ONLY_SUFFIXES
+                   for name, path in expected.items()):
+                raise RuntimeError("В защищённой карте остались данные редактора.")
+        if mix_out:
+            from .map_split import create_system_only_map
+            create_system_only_map(
+                snapshot, staging, map_out, mix_out, mix_template,
+                header_source=source_map,
+                add_attributes=bool(options.get("add_attributes")),
+                sector_size=(options.get("mpq_sector_size", "auto")
+                             if options.get("optimize_map") else 4096),
+                use_source_names=False, include_listfile=include_listfile)
+        else:
+            repack = (should_transform or changed_info or image_path or repaired_loading_screen
+                      or not source_names or options.get("optimize_map")
+                      or options.get("add_attributes"))
+            if repack:
+                write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
+                          add_attributes=bool(options.get("add_attributes")),
+                          include_listfile=include_listfile,
+                          sector_size=options.get("mpq_sector_size", "auto"))
+            else:
+                shutil.copy2(snapshot, edited)
+            _wrap_war3_map(edited, source_map,
+                           staging / "war3map.w3i", staging / "war3map.wts")
+            if repack:
+                with open_mpyq_archive(edited, listfile=include_listfile) as archive:
+                    if include_listfile and set(archive.files) != {
+                            name.encode("utf-8") for name, _ in pack_files}:
+                        raise RuntimeError("Не прошла проверка списка файлов релизной карты.")
+                    if not include_listfile and archive.read_file("(listfile)") is not None:
+                        raise RuntimeError("В защищённой карте остался список файлов MPQ.")
+                    for name, path in pack_files:
+                        if archive.read_file(name) != path.read_bytes():
+                            raise RuntimeError(f"Файл в релизной карте отличается: {name}")
+            os.replace(edited, map_out)
     return map_out, mix_out, []

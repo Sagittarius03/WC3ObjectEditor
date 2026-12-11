@@ -16,7 +16,6 @@ _HASH_ENTRY = struct.Struct("<IIHHI")
 _BLOCK_ENTRY = struct.Struct("<IIII")
 _MPQ_SIGNATURE = b"MPQ\x1a"
 _MPQ_FILE_EXISTS = 0x80000000
-_MPQ_FILE_SINGLE_UNIT = 0x01000000
 _MPQ_FILE_COMPRESS = 0x00000200
 _MPQ_COMPRESSION_ZLIB = 0x02
 _EMPTY_HASH = 0xFFFFFFFF
@@ -69,39 +68,33 @@ def _encrypt_words(payload: bytes, key: int) -> bytes:
     return bytes(result)
 
 
-def _packed_data(raw: bytes, compress: bool, *, sector_size: int | None = None
+def _packed_data(raw: bytes, compress: bool, *, sector_size: int
                  ) -> tuple[bytes, int]:
-    if compress and raw:
-        if sector_size and len(raw) >= sector_size:
-            sectors = [raw[offset:offset + sector_size]
-                       for offset in range(0, len(raw), sector_size)]
-            packed_sectors: list[bytes] = []
-            for sector in sectors:
-                candidate = bytes((_MPQ_COMPRESSION_ZLIB,)) + zlib.compress(sector, 9)
-                packed_sectors.append(candidate if len(candidate) < len(sector)
-                                      else sector)
-            table_size = 4 * (len(sectors) + 1)
-            offsets = [table_size]
-            for packed in packed_sectors:
-                offsets.append(offsets[-1] + len(packed))
-            payload = (struct.pack(f"<{len(offsets)}I", *offsets)
-                       + b"".join(packed_sectors))
-            if len(payload) < len(raw):
-                return payload, _MPQ_FILE_COMPRESS
-        compressed = bytes((_MPQ_COMPRESSION_ZLIB,)) + zlib.compress(raw, 9)
-        if len(compressed) < len(raw):
-            return compressed, _MPQ_FILE_COMPRESS | _MPQ_FILE_SINGLE_UNIT
-    return raw, _MPQ_FILE_SINGLE_UNIT
+    if not compress or not raw:
+        return raw, 0
+
+    offsets = [4 * ((len(raw) + sector_size - 1) // sector_size + 1)]
+    packed_sectors = []
+    for offset in range(0, len(raw), sector_size):
+        sector = raw[offset:offset + sector_size]
+        candidate = bytes((_MPQ_COMPRESSION_ZLIB,)) + zlib.compress(sector, 9)
+        stored = candidate if len(candidate) < len(sector) else sector
+        packed_sectors.append(stored)
+        offsets.append(offsets[-1] + len(stored))
+    if offsets[-1] >= len(raw):
+        return raw, 0
+    return (struct.pack(f"<{len(offsets)}I", *offsets) + b"".join(packed_sectors),
+            _MPQ_FILE_COMPRESS)
 
 
 def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
               compress: bool = True, hash_table_size: int | None = None,
-              add_attributes: bool = False,
+              add_attributes: bool = False, include_listfile: bool = True,
               sector_size: int | str | None = None) -> Path:
     """Write an unencrypted MPQ v0 containing the given files.
 
-    The output is committed atomically. File names are stored in (listfile),
-    and file bytes are copied without changing their uncompressed content.
+    The output is committed atomically and preserves uncompressed member bytes.
+    Omitting (listfile) leaves name-based lookups through the MPQ hash table intact.
     """
     output = Path(output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -136,13 +129,16 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
         sector_shift = 3
     normalized.sort(key=lambda item: item[0].casefold())
     listfile = ("\r\n".join(name for name, _ in normalized) + "\r\n").encode("utf-8")
-    entries: list[tuple[str, bytes | Path]] = [*normalized, ("(listfile)", listfile)]
+    entries: list[tuple[str, bytes | Path]] = list(normalized)
+    if include_listfile:
+        entries.append(("(listfile)", listfile))
     if add_attributes:
         # MPQ attributes v1: version 100, CRC32 flag, then one checksum per
         # block-table entry. The reserved checksum for (attributes) itself is 0.
         checksums = [zlib.crc32(path.read_bytes()) & 0xFFFFFFFF
                      for _, path in normalized]
-        checksums.append(zlib.crc32(listfile) & 0xFFFFFFFF)
+        if include_listfile:
+            checksums.append(zlib.crc32(listfile) & 0xFFFFFFFF)
         checksums.append(0)
         attributes = struct.pack("<II", 100, 1) + struct.pack(
             f"<{len(checksums)}I", *checksums)
@@ -163,6 +159,7 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
             sector_size = 4096
         sector_shift = sector_size.bit_length() - 10
         logger.info("Automatically selected MPQ sector size: %d bytes", sector_size)
+    sector_size = 512 << sector_shift
     table_size = hash_table_size or max(1024, 1 << math.ceil(math.log2(max(2, len(entries) * 2))))
     if table_size < len(entries) or table_size & (table_size - 1):
         raise ValueError("Размер hash table должен быть степенью двойки и вмещать все файлы.")

@@ -5,6 +5,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 root = Path(SPECPATH)
 datas = [
     (str(root / "icon.ico"), "."),
+    (str(root / "advanced.mix"), "."),
     (str(root / "wc3_metadata.db"), "."),
     (str(root / "ui" / "model_preview_assets"), "ui/model_preview_assets"),
     (str(root / "assets" / "about"), "assets/about"),

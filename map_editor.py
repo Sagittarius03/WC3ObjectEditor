@@ -810,10 +810,8 @@ class _TerrainPreloadTask(QRunnable):
     def __init__(self, session, game_archives):
         super().__init__()
         self.session = session
-        priority = {"war3xlocal.mpq": 0, "war3local.mpq": 1,
-                    "war3patch.mpq": 2, "war3x.mpq": 3, "war3.mpq": 4}
-        self.game_archives = sorted((Path(path) for path in game_archives),
-                                    key=lambda path: priority.get(path.name.lower(), 4))
+        from ui.model_preview import archive_priority
+        self.game_archives = sorted(map(Path, game_archives), key=archive_priority)
         self.signals = _TerrainPreloadSignals()
 
     def run(self):
@@ -3468,7 +3466,7 @@ class MainWindow(QMainWindow):
                     self, tr("Релиз карты"),
                     tr("Выберите новый путь для MIX, отличный от карты и исходника."))
                 return
-            mix_template = Path(__file__).resolve().parent / "samples" / "new.mix"
+            mix_template = Path(__file__).resolve().parent / "advanced.mix"
             if not mix_template.is_file():
                 selected, _ = QFileDialog.getOpenFileName(
                     self, tr("Выбрать шаблон MIX"), str(source.parent),
@@ -3742,7 +3740,7 @@ class MainWindow(QMainWindow):
                 tr("Файл назначения уже существует. Выберите новые имена, чтобы сохранить его."))
             return
 
-        template = Path(__file__).resolve().parent / "samples" / "new.mix"
+        template = Path(__file__).resolve().parent / "advanced.mix"
         if not template.is_file():
             selected, _ = QFileDialog.getOpenFileName(
                 self, tr("Выбрать шаблон MIX"), str(source.parent),
@@ -4072,7 +4070,7 @@ class MainWindow(QMainWindow):
             self._open_regions_after_terrain = False
             QTimer.singleShot(0, dialog.open_regions)
 
-    def _terrain_archives(self):
+    def _terrain_archives(self, session=None):
         archives = self.app_settings.discovered_game_mpqs()
         if not archives:
             fallback = Path(r"D:\Games\Warcraft III")
@@ -4080,12 +4078,25 @@ class MainWindow(QMainWindow):
                         ("war3xlocal.mpq", "war3local.mpq", "war3patch.mpq",
                          "war3x.mpq", "war3.mpq")
                         if (fallback / name).is_file()]
-        return archives
+        game_roots = dict.fromkeys(Path(archive).parent for archive in archives)
+        mixes = []
+        map_archives = []
+        current = session or self.session
+        if current is not None:
+            source = Path(getattr(current, "_source_snapshot", current.map_path))
+            if source.is_file():
+                map_archives.append(source)
+            companion = Path(current.map_path).with_suffix(".mix")
+            if companion.is_file():
+                mixes.append(companion)
+        for root in game_roots:
+            mixes.extend(sorted(root.glob("*.mix"), key=lambda path: path.name.casefold()))
+        return list(dict.fromkeys([*map(str, map_archives), *map(str, mixes), *archives]))
 
     def _start_terrain_preload(self, session):
         self._terrain_preload_session = session
         self.status.showMessage("Подготовка ландшафта в фоне…")
-        task = _TerrainPreloadTask(session, self._terrain_archives())
+        task = _TerrainPreloadTask(session, self._terrain_archives(session))
         self._terrain_preload_task = task
         task.signals.finished.connect(self._on_terrain_preloaded)
         self._terrain_preload_pool.start(task)
