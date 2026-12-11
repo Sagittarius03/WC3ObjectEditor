@@ -18,8 +18,12 @@ let active = false, mode = "pan", brushSize = 1, square = false, hover;
 let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
+<<<<<<< HEAD
 let lastAnimationUpdate = 0, needsAnimationFrame = false, animationTimer = 0;
 let lightCacheKey;
+=======
+let lastAnimationUpdate = 0, needsAnimationFrame = false;
+>>>>>>> origin/main
 let interactiveUntil = 0, settleTimer;
 let places = [];
 let placesByKey = new Map();
@@ -128,7 +132,11 @@ function initGround() {
         uniform vec2 pointer;
         uniform vec4 playable;
         uniform float radius;
+<<<<<<< HEAD
         uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary, showRamps, showPaths;
+=======
+        uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary;
+>>>>>>> origin/main
         out vec4 outputColor;
         vec4 atlasColor(int layer, int mask, int variation, vec2 uv) {
             bool extended = (wideAtlases & (1 << layer)) != 0;
@@ -213,6 +221,7 @@ function initGround() {
             color *= clamp(illumination + local * (waterLayer ? .20 : 1.),0.,1.);
             if (!waterLayer) {
                 uint terrainFlags = tileAt(cell).b;
+<<<<<<< HEAD
                 uint corners = terrainFlags | tileAt(cell+ivec2(1,0)).b
                     | tileAt(cell+ivec2(0,1)).b | tileAt(cell+ivec2(1,1)).b;
                 if (showRamps && (corners & 16u) != 0u)
@@ -221,6 +230,11 @@ function initGround() {
                 if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
                 ivec2 subcell = clamp(ivec2(floor(p*4.)), ivec2(0), dimensions*4-1);
                 uint mask = showPaths ? texelFetch(pathData, subcell, 0).r : 0u;
+=======
+                if (showBlight && (terrainFlags & 32u) != 0u) color = mix(color, vec3(.48,.18,.58), .42);
+                if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
+                uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
+>>>>>>> origin/main
                 if ((mask & 2u) != 0u) color = mix(color, vec3(.96,.17,.31), .37);
                 if ((mask & 4u) != 0u) color = mix(color, vec3(.25,.69,.94), .34);
                 if ((mask & 8u) != 0u) color = mix(color, vec3(1.,.66,.19), .34);
@@ -238,8 +252,12 @@ function initGround() {
             if (radius > 0.0) color = mix(color, vec3(1.,.81,.37), ring*.92);
             float waterOpacity = mix(.48,.92,smoothstep(.015,.46,wetness));
             outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
+<<<<<<< HEAD
         }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","showRamps","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt","pathData","showPaths","sceneTint","sunDirection","daylight","hasLightProfile","skyAmbient","skySun",
             "lightCount","lightPosition","lightColor","lightAmbient","lightDirection"]);
+=======
+        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
+>>>>>>> origin/main
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.art);
@@ -771,7 +789,10 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.gridLines,layers.grid);
     gl.uniform1i(u.showBlight,layers.blight !== false);
     gl.uniform1i(u.showBoundary,layers.boundary !== false);
+<<<<<<< HEAD
     gl.uniform1i(u.showRamps,!!layers.ramps);
+=======
+>>>>>>> origin/main
     gl.uniform4f(u.playable,...grid.playable);
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
@@ -983,15 +1004,21 @@ function drawObjects(interacting) {
     // Blend far models before near ones.
     visible.sort((a,b)=>a[1]-b[1]);
     const animationTargets = new Map();
+<<<<<<< HEAD
     for (const [entry,,,preserve,model] of visible) {
         if (model?.readySent && detailed(entry,preserve) && !animationTargets.has(model))
             animationTargets.set(model, String(entry[15] || ""));
+=======
+    for (const [entry,,,,model] of visible) {
+        if (model?.readySent && !animationTargets.has(model)) animationTargets.set(model, String(entry[15] || ""));
+>>>>>>> origin/main
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
     lastAnimationUpdate = animationNow;
     needsAnimationFrame = false;
     for (const [model, tags] of animationTargets) {
+<<<<<<< HEAD
         const sequences = model.renderer.model.Sequences;
         let changed = false;
         if (model.sequence === undefined || model.sequenceTags !== tags) {
@@ -1004,6 +1031,20 @@ function drawObjects(interacting) {
         }
         if (changed || model.animated) model.renderer.update(model.animated ? delta : 0);
         needsAnimationFrame ||= model.animated;
+=======
+        const tokens = tags.toLowerCase().match(/[a-z0-9]+/g) || [];
+        const sequences = model.renderer.model.Sequences;
+        let sequence = tokens.length ? sequences.findIndex(item => tokens.every(token => item.Name.toLowerCase().includes(token))) : -1;
+        if (sequence < 0) sequence = sequences.findIndex(item => /^stand(?:\s+\d+)?$/i.test(item.Name.trim()));
+        if (sequence < 0) sequence = 0;
+        if (model.sequence !== sequence) {
+            model.renderer.setSequence(sequence);
+            model.sequence = sequence;
+        }
+        model.renderer.update(delta);
+        const interval = sequences[sequence]?.Interval || [0,0];
+        needsAnimationFrame ||= interval[1] > interval[0] || model.renderer.model.ParticleEmitters2?.length > 0 || model.renderer.model.Ribbons?.length > 0;
+>>>>>>> origin/main
     }
     for (let index=visible.length-1; index>=0; index--) {
         const [entry,,diameter,preserve,model,shape] = visible[index];
@@ -1033,6 +1074,7 @@ function drawObjects(interacting) {
             const {scale,radians,cos,sin}=shape;
             const dx=camera.eye[0]-x,dy=camera.eye[1]-y;
             renderer.setTeamColor(color);
+<<<<<<< HEAD
             const [sx,sy,sz]=scale.map(value=>value || 1e-8);
             renderer.setCamera([(dx*cos+dy*sin)/sx,(-dx*sin+dy*cos)/sy,
                 (camera.eye[2]-z)/sz],camera.quaternion);
@@ -1055,6 +1097,12 @@ function drawObjects(interacting) {
             } finally {
                 if (mirrored) gl.frontFace(gl.CCW);
             }
+=======
+            renderer.setCamera([(dx*cos+dy*sin)/scale[0],(-dx*sin+dy*cos)/scale[1],
+                (camera.eye[2]-z)/scale[2]],camera.quaternion);
+            renderer.setLightColor(selected ? [1.05,.98,.82] : [.86,.86,.86]);
+            renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,{});
+>>>>>>> origin/main
             if (model.renderIssue) {
                 model.renderIssue=false;
                 bridge.modelRenderRecovered(key);
@@ -1308,12 +1356,22 @@ function draw() {
     if (layers.water) drawTerrain(true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+<<<<<<< HEAD
     if (directOutput) display.clearRect(0,0,width,height);
     else display.drawImage(renderCanvas,0,0);
     drawRegionOverlays();
     drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
     if (needsAnimationFrame) scheduleAnimation();
+=======
+    // Present through the regular page surface. Qt on Windows can retain a
+    // black or edit-window-sized WebGL layer after the loading cover is removed.
+    display.drawImage(renderCanvas,0,0);
+    drawRegionOverlays();
+    drawMarkOverlays();
+    if (selected.length) drawSelectionRings(selected);
+    if (needsAnimationFrame) schedule();
+>>>>>>> origin/main
     if (initialRenderRequested) {
         initialRenderRequested=false;
         initialFrameComplete=true;

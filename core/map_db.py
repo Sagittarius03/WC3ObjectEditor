@@ -625,6 +625,7 @@ class MapSession:
         stage_target.parent.mkdir(parents=True, exist_ok=True)
         stage_target.unlink(missing_ok=True)
         archive_source = self._source_snapshot
+<<<<<<< HEAD
         try:
             repack(archive_source, self.extracted_dir, stage_target,
                    also_add=also_add, verbose=True,
@@ -636,6 +637,10 @@ class MapSession:
             if not in_place:
                 stage_target.unlink(missing_ok=True)
             raise
+=======
+        repack(archive_source, self.extracted_dir, stage_target,
+               also_add=also_add, verbose=True)
+>>>>>>> origin/main
         self.log(f"  repack завершён → {stage_target}")
 
         try:
@@ -673,6 +678,32 @@ class MapSession:
         except Exception as e:
             self.log(f"  ! проверка extract не удалась: {e}")
             raise RuntimeError(f"Не удалось проверить собранный MPQ-файл: {e}") from e
+<<<<<<< HEAD
+=======
+
+        if in_place:
+            try:
+                if self._archive_signature(self.map_path) != self._source_signature:
+                    raise RuntimeError(
+                        "Исходный MPQ-файл изменился во время сохранения. "
+                        "Готовая версия оставлена в рабочей папке; исходная карта "
+                        "не заменена. Сохраните работу как отдельный файл.")
+                backup = self.map_path.with_name(self.map_path.name + ".bak")
+                backup_stage = self.work_dir / "_save_stage" / (self.map_path.name + ".bak")
+                shutil.copy2(self.map_path, backup_stage)
+                os.replace(backup_stage, backup)
+                os.replace(stage_target, self.map_path)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"Не удалось безопасно заменить исходный MPQ-файл: {exc}. "
+                    "Готовая версия сохранена в рабочей папке; исходная карта "
+                    "не повреждена. Сохраните работу как отдельный файл.") from exc
+            self._source_signature = self._archive_signature(self.map_path)
+            shutil.copy2(self.map_path, self._source_snapshot)
+            target = self.map_path
+        else:
+            target = stage_target
+>>>>>>> origin/main
 
         if in_place:
             try:

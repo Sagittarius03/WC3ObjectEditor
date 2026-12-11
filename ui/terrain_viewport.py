@@ -847,6 +847,7 @@ class TerrainViewport(QWidget):
     def send_ground_payload(self, area, *, full):
         editor = self.editor
         terrain = editor.terrain
+<<<<<<< HEAD
         pathing = editor.pathing
         self.ground_token += 1
         job = _GroundPayload(
@@ -869,6 +870,31 @@ class TerrainViewport(QWidget):
             self.fail(f"Не удалось подготовить поверхность: {encoded[1:]}")
             return
         (self.bridge.grid if full else self.bridge.gridPatch).emit(encoded)
+=======
+        x, y, right, top = area
+        w, h = right-x+1, top-y+1
+        all_points = np.frombuffer(terrain.points, dtype=np.uint8).reshape(terrain.height, terrain.width, 7)
+        points = all_points[y:top+1, x:right+1]
+        elevation = tile_heights(points).astype("<f4")
+        water = ((points[..., 2].astype(np.int32) + 256 * points[..., 3].astype(np.int32))
+                 & 0x3fff) - 8192
+        water = (water / (4 * TILE_SIZE) + editor.water_offset).astype("<f4")
+        cells = np.zeros((h, w, 4), dtype=np.uint8)
+        cells[..., 0] = points[..., 4] & 15
+        cells[..., 1] = points[..., 5] >> 3
+        cells[..., 2] = points[..., 4] & 0xF0
+        if editor.path_overlay.isChecked():
+            path = np.frombuffer(editor.pathing.cells, dtype=np.uint8).reshape(
+                terrain.height-1, 4, terrain.width-1, 4)[y:top+1, :, x:right+1, :]
+            if path.shape[0] and path.shape[2]:
+                flags = np.bitwise_or.reduce(np.bitwise_or.reduce(path, axis=3), axis=1)
+                cells[:flags.shape[0], :flags.shape[1], 3] = flags
+        return {
+            "x": x, "y": y, "w": w, "h": h,
+            "elevation": packed(elevation.tobytes()), "water": packed(water.tobytes()),
+            "cells": packed(cells.tobytes()),
+        }
+>>>>>>> origin/main
 
     def send_ground(self):
         editor = self.editor
@@ -919,10 +945,14 @@ class TerrainViewport(QWidget):
             variations = 0
             if obj is not None:
                 path = db.preview_model_paths([obj]).get((obj.kind, raw), "")
+<<<<<<< HEAD
                 # Multiply each placement axis by the model's base scale.
                 # Destructable bmis/bmas only constrain placement sizes.
                 if obj.kind in ("doodad", "unit", "item"):
                     scale = db.preview_object_scale(obj.kind, raw)
+=======
+                scale = db.preview_object_scale(obj.kind, raw)
+>>>>>>> origin/main
                 if obj.kind == "unit":
                     animation = str(db.effective_value("unit", raw, "uani") or "").strip()
                 label = obj.display_name or raw
@@ -941,12 +971,18 @@ class TerrainViewport(QWidget):
                     variations = int(db.effective_value(obj.kind, raw, count_field) or 0) if count_field else 0
                 except (ValueError, TypeError):
                     variations = 0
+<<<<<<< HEAD
             self.descriptions[identity] = path, label, scale, replacement, variations, animation, (obj.kind if obj else None)
         path, label, scale, replacement, variations, animation, kind = self.descriptions[identity]
+=======
+            self.descriptions[identity] = path, label, scale, replacement, variations, animation
+        path, label, scale, replacement, variations, animation = self.descriptions[identity]
+>>>>>>> origin/main
         if variations > 1 and path and not entry.unit_file:
             model = PureWindowsPath(path)
             path = str(model.with_name(
                 f"{model.stem}{variant % variations}{model.suffix or '.mdx'}")) + "|" + path
+<<<<<<< HEAD
         fields = {
             "unit": ("uclr", "uclg", "uclb"), "item": ("iclr", "iclg", "iclb"),
             "doodad": ("dvr1", "dvg1", "dvb1"), "destructable": ("bvcr", "bvcg", "bvcb"),
@@ -972,6 +1008,9 @@ class TerrainViewport(QWidget):
                 except (TypeError, ValueError):
                     pass
         result = path, label, scale, replacement, animation, tint, team
+=======
+        result = path, label, scale, replacement, animation
+>>>>>>> origin/main
         self.description_variants[variant_key] = result
         return result
 
@@ -1030,6 +1069,7 @@ class TerrainViewport(QWidget):
             if not show_helpers and self.is_helper(entry, path):
                 continue
             visible.append((px, py, key, entry, description))
+<<<<<<< HEAD
         selected_entries = {id(entry) for entry in self.editor.selection}
         # Admit models around the camera, with selected entries first. Distant
         # entries continue to show their placement marker until approached.
@@ -1049,6 +1089,44 @@ class TerrainViewport(QWidget):
                       for identity, selected in keep.items()}
         manifest = []
         for px, py, key, entry, (path, name, scale, replacement, animation, tint, team) in visible:
+=======
+        if self.asset_identities is None:
+            self.asset_identities = {}
+            for bucket in buckets.values():
+                for _, _, _, entry in bucket:
+                    if entry.rawcode == "sloc":
+                        continue
+                    path, _, _, replacement, animation = self.describe(entry)
+                    path = path.casefold()
+                    if not show_helpers and self.is_helper(entry, path):
+                        continue
+                    if path:
+                        self.asset_identities[(path, replacement, animation)] = None
+                    else:
+                        self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
+        keep = self.asset_identities
+        retired = []
+        for identity in list(self.models):
+            if identity not in keep:
+                old_key = self.models.pop(identity)
+                self.model_entries.pop(old_key, None)
+                self.model_paths.pop(old_key, None)
+                self.model_stops.pop(old_key).set()
+                self.sources.pop(old_key, None)
+                self.model_fallbacks.pop(old_key, None)
+                self.render_issues.pop(old_key, None)
+                retired.append(old_key)
+        if retired:
+            self.bridge.retire.emit(json.dumps(retired))
+            if self.initial_announced:
+                self._update_asset_status()
+        manifest = []
+        selected_entries = {id(entry) for entry in self.editor.selection}
+        initial_model_keys = []
+        if not self.initial_batch_sealed:
+            initial_model_keys = [self.queue_model(identity) for identity in keep]
+        for px, py, key, entry, (path, name, scale, replacement, animation) in visible:
+>>>>>>> origin/main
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
             identity = path.casefold(), replacement, animation
@@ -1059,7 +1137,11 @@ class TerrainViewport(QWidget):
                 entry.angle if math.isfinite(entry.angle) else 0.,
                 self.scene_scales(entry, scale),
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
+<<<<<<< HEAD
                 None, None, animation, tint, team, self.ground_decal(entry),
+=======
+                animation,
+>>>>>>> origin/main
             ])
         editor = self.editor
         if editor.marks_visible:
