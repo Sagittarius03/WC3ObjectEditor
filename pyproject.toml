@@ -4,7 +4,9 @@ version = "26.0.0"
 description = "Warcraft III map object editor"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-  "PySide6>=6.7,<7",
+  # Qt WebEngine 6.140 (PySide6 6.12) crashes in the Windows terrain viewport.
+  "PySide6>=6.11.3,<6.12; sys_platform == 'win32'",
+  "PySide6>=6.7,<7; sys_platform != 'win32'",
   "Pillow>=10",
   "numpy>=1.26",
   "texture2ddecoder>=1.0.6",
