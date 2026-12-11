@@ -6,7 +6,7 @@ import json
 import math
 import os
 import re
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import sys
 import struct
 from collections import defaultdict
@@ -14,12 +14,12 @@ from itertools import count
 from threading import Event
 
 import numpy as np
-from PySide6.QtCore import QObject, QPointF, QThreadPool, QTimer, Signal, Slot, Qt
+from PySide6.QtCore import QObject, QPointF, QRunnable, QThreadPool, QTimer, Signal, Slot, Qt
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QPlainTextEdit,
                                QVBoxLayout, QWidget)
 
 from core.terrain import TILE_SIZE
-from ui.model_preview import _ModelLoad, _TextureLoad, local_model_view
+from ui.model_preview import _under, _ModelLoad, _TextureLoad, local_model_view
 
 
 def packed(data):
@@ -56,12 +56,151 @@ def tile_heights(points):
     return (encoded - 8192 + (cliffs - 2) * 512) / (4 * TILE_SIZE)
 
 
+class _GroundSignals(QObject):
+    finished = Signal(int, str, bool)
+
+
+class _GroundPayload(QRunnable):
+    """Build and base64-encode a terrain region away from the UI thread."""
+
+    def __init__(self, token, points, path_cells, width, height, path_width, path_height,
+                 area, water_offset, full, bounds=None, playable=None):
+        super().__init__()
+        self.token = token
+        self.points = points
+        self.path_cells = path_cells
+        self.width, self.height = width, height
+        self.path_width, self.path_height = path_width, path_height
+        self.area, self.water_offset = area, water_offset
+        self.full, self.bounds, self.playable = full, bounds, playable
+        self.signals = _GroundSignals()
+
+    def run(self):
+        try:
+            x, y, right, top = self.area
+            w, h = right-x+1, top-y+1
+            all_points = np.frombuffer(self.points, dtype=np.uint8).reshape(
+                self.height, self.width, 7)
+            points = all_points[y:top+1, x:right+1]
+            elevation = tile_heights(points).astype("<f4")
+            water = ((points[..., 2].astype(np.int32) +
+                      256 * points[..., 3].astype(np.int32)) & 0x3fff) - 8192
+            water = (water / (4 * TILE_SIZE) + self.water_offset).astype("<f4")
+            cells = np.zeros((h, w, 4), dtype=np.uint8)
+            cells[..., 0] = points[..., 4] & 15
+            cells[..., 1] = points[..., 5] & 31
+            cells[..., 2] = points[..., 4] & 0xF0
+            paths = ""
+            if self.path_cells is not None:
+                source = np.frombuffer(self.path_cells, dtype=np.uint8).reshape(
+                    self.path_height, self.path_width)
+                local = source[y*4:(top+1)*4, x*4:(right+1)*4]
+                padded = np.zeros((h*4, w*4), dtype=np.uint8)
+                padded[:local.shape[0], :local.shape[1]] = local
+                paths = packed(padded.tobytes())
+            result = {
+                "x": x, "y": y, "w": w, "h": h,
+                "elevation": packed(elevation.tobytes()),
+                "water": packed(water.tobytes()),
+                "cells": packed(cells.tobytes()), "paths": paths,
+            }
+            if self.full:
+                result.update(bounds=self.bounds, playable=self.playable)
+            self.signals.finished.emit(self.token, json.dumps(
+                result, separators=(",", ":")), self.full)
+        except Exception as error:
+            self.signals.finished.emit(self.token, "!" + str(error), self.full)
+
+
+class _LightProfilesSignals(QObject):
+    finished = Signal(object, object)
+
+
+class _LightProfilesLoad(QRunnable):
+    """Read optional day/night model profiles without blocking the UI."""
+
+    def __init__(self, assets, root, tileset, environment, stop):
+        super().__init__()
+        self.assets, self.root = assets, root
+        self.tileset, self.environment, self.stop = tileset, environment, stop
+        self.signals = _LightProfilesSignals()
+
+    def run(self):
+        try:
+            table = (Path(__file__).resolve().parent.parent / "assets" / "warcraft3" /
+                     "WorldEditData.txt").read_text(encoding="utf-8-sig", errors="replace")
+            script = ""
+            for relative in ("war3map.j", "Scripts/war3map.j"):
+                path = self.root / relative
+                if path.is_file():
+                    script = path.read_text(encoding="utf-8-sig", errors="replace")
+                    break
+            paths = map_light_paths(table, self.tileset, self.environment, script)
+            models = []
+            for name in paths:
+                if self.stop.is_set() or not name:
+                    models.append("")
+                    continue
+                try:
+                    models.append(packed(self.assets.model(name, self.stop)[0]))
+                except (OSError, ValueError, RuntimeError):
+                    models.append("")
+            self.signals.finished.emit(paths, models)
+        except (OSError, ValueError, RuntimeError):
+            self.signals.finished.emit(("", ""), ("", ""))
+
+
+class _SplatSignals(QObject):
+    table = Signal(object)
+
+
+class _SplatCatalog(QRunnable):
+    def __init__(self, assets, stop):
+        super().__init__()
+        self.assets, self.stop = assets, stop
+        self.signals = _SplatSignals()
+
+    def run(self):
+        name = PurePosixPath("Splats/UberSplatData.slk")
+        roots = [self.assets.map_root, *self.assets.loose]
+        loose = next((p for root in roots if root and (p := _under(root,name))),None)
+        data = loose.read_bytes() if loose else (self.assets._extract(
+            name,self.assets.archives,self.stop) or (b"",))[0]
+        # Classic SLKs omit X for successive cells. Formatting records can
+        # reposition the cursor before the next value.
+        rows = {}
+        x,y = 0,1
+        for line in data.decode("latin1").splitlines():
+            if not line.startswith(("F;","C;")):
+                continue
+            col = re.search(r";X(\d+)",line)
+            row = re.search(r";Y(\d+)",line)
+            if row:
+                y = int(row[1])
+            if col:
+                x = int(col[1])
+            value = re.search(r';K(".*"|[^;]*)$',line)
+            if line.startswith("C;") and value:
+                rows.setdefault(y,{})[x] = value[1].strip('"')
+        catalog = {}
+        for row in rows.values():
+            try:
+                radius = float(row[6])/TILE_SIZE
+                if radius>0:
+                    catalog[row[1]] = (row[3]+"/"+row[4]+".blp",radius)
+            except (KeyError,ValueError):
+                continue
+        self.signals.table.emit(catalog)
+
+
 class TerrainBridge(QObject):
     grid = Signal(str)
     gridPatch = Signal(str)
+    placementPreview = Signal(str)
     placements = Signal(str)
     placementTransforms = Signal(str)
     tile = Signal(int, str, str, bool)
+    groundDecal = Signal(str, str)
     waterArt = Signal(int, int, str)
     lightProfiles = Signal(str, str)
     model = Signal(int, str, int, str)
@@ -186,7 +325,10 @@ class TerrainBridge(QObject):
     @Slot(float, float)
     def hoverTerrain(self, x, y):
         editor = self.viewport.editor
-        editor.show_location(QPointF(x, editor.terrain.height - 1 - y))
+        point = QPointF(x, editor.terrain.height - 1 - y)
+        editor.show_location(point)
+        if editor.mode.currentData() == "place":
+            self.viewport.preview_at(x, y, point)
 
     @Slot(float, float, bool)
     def editTerrain(self, x, y, begin):
@@ -202,7 +344,7 @@ class TerrainBridge(QObject):
                 QTimer.singleShot(0, editor, lambda: editor.click_map(point))
             return
         if mode in ("select", "move", "place"):
-            if begin and mode != "select":
+            if begin and mode == "move":
                 editor.checkpoint()
             editor.click_map(point)
             return
@@ -329,8 +471,14 @@ class TerrainViewport(QWidget):
         self.bridge = TerrainBridge(self)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(max(2, min(4, (os.cpu_count() or 4) - 1)))
+        self.ground_pool = QThreadPool(self)
+        self.ground_pool.setMaxThreadCount(1)
+        self.ground_token = 0
         self.stop = Event()
         self.keys = count()
+        self.splat_catalog = {}
+        self.splat_ids = {}
+        self.splat_requested = set()
         self.descriptions = {}
         self.description_variants = {}
         self.models = {}
@@ -377,6 +525,10 @@ class TerrainViewport(QWidget):
         self.model_timer = QTimer(self)
         self.model_timer.setInterval(16)
         self.model_timer.timeout.connect(self.dispatch_models)
+        self.startup_timer = QTimer(self)
+        self.startup_timer.setSingleShot(True)
+        self.startup_timer.setInterval(30000)
+        self.startup_timer.timeout.connect(self.scene_start_timeout)
         self.view = None
 
     def activate(self, active):
@@ -420,6 +572,7 @@ class TerrainViewport(QWidget):
         if self._failed or self.stop.is_set():
             return
         self._failed = True
+        self.startup_timer.stop()
         self.ready = False
         self.status.show()
         self.status.setText(f"3D-сцена недоступна. {reason}")
@@ -430,8 +583,12 @@ class TerrainViewport(QWidget):
         if self.stop.is_set():
             return
         self.ready = True
+        self.startup_timer.start()
         self.status.setText("Ожидание данных ландшафта…")
         self.status.show()
+        splats = _SplatCatalog(self.editor.assets,self.stop)
+        splats.signals.table.connect(self._splats_loaded)
+        self.pool.start(splats)
         self.send_light_profiles()
         self.send_controls()
         water = self.editor.water_art
@@ -440,33 +597,59 @@ class TerrainViewport(QWidget):
         self.navigate(*(self.focus or self.default_focus()))
         self.bridge.visible.emit(self.isVisible())
 
+    @Slot(object)
+    def _splats_loaded(self, catalog):
+        self.splat_catalog = catalog
+        self.invalidate(objects=True)
+
+    def ground_decal(self, entry):
+        if not entry.unit_file or not self.splat_catalog:
+            return None
+        raw = entry.rawcode
+        if raw not in self.splat_ids:
+            self.splat_ids[raw] = self.editor.db.effective_value("unit",raw,"uubs")
+        decal = self.splat_catalog.get(self.splat_ids[raw])
+        if decal and decal[0] not in self.splat_requested:
+            path = decal[0]
+            self.splat_requested.add(path)
+            job = _TextureLoad(self.editor.assets,[path],(None,None,None),0,self.stop)
+            job.result.texture.connect(self._decal_loaded)
+            self.pool.start(job)
+        return decal
+
+    @Slot(int,str,str)
+    def _decal_loaded(self, _, path, encoded):
+        if encoded and not self.stop.is_set():
+            self.bridge.groundDecal.emit(path,encoded)
+
     def send_light_profiles(self):
         editor = self.editor
-        table = (Path(__file__).resolve().parent.parent / "assets" / "warcraft3" /
-                 "WorldEditData.txt").read_text(encoding="utf-8-sig", errors="replace")
-        script = ""
-        for relative in ("war3map.j", "Scripts/war3map.j"):
-            path = Path(editor.root) / relative
-            if path.is_file():
-                script = path.read_text(encoding="utf-8-sig", errors="replace")
-                break
         info = editor.db.get_map_info() or {}
-        paths = map_light_paths(table, editor.terrain.main.decode("ascii", errors="replace"),
-                                info.get("light_environment"), script)
-        models = []
-        for name in paths:
-            try:
-                models.append(packed(editor.assets.model(name, self.stop)[0]) if name else "")
-            except (OSError, ValueError, RuntimeError):
-                models.append("")
+        job = _LightProfilesLoad(
+            editor.assets, Path(editor.root),
+            editor.terrain.main.decode("ascii", errors="replace"),
+            info.get("light_environment"), self.stop)
+        job.signals.finished.connect(self.light_profiles_loaded)
+        self.pool.start(job)
+
+    @Slot(object, object)
+    def light_profiles_loaded(self, paths, models):
+        if self.stop.is_set() or not self.ready:
+            return
+        editor = self.editor
         self.bridge.lightProfiles.emit(*models)
         editor.preview_time.setToolTip("\n".join(
             path if data else f"{path or 'Профиль не задан'} · резервное освещение"
             for path, data in zip(paths, models)))
 
     def scene_ready(self):
+        self.startup_timer.stop()
         self.grid_loaded = True
         self._check_initial_ready()
+
+    def scene_start_timeout(self):
+        if not self.grid_loaded and not self.stop.is_set():
+            self.fail("3D-сцена не ответила за 30 секунд; открыт 2D-обзор карты.")
 
     def first_frame(self):
         if self.initial_render_requested and not self.initial_announced and not self._failed:
@@ -625,7 +808,7 @@ class TerrainViewport(QWidget):
             l, b, r, t = self.area
             area = max(l,x), max(b,y), min(r,right), min(t,top)
             if area[0] <= area[2] and area[1] <= area[3]:
-                self.bridge.gridPatch.emit(json.dumps(self.ground_payload(area), separators=(",", ":")))
+                self.send_ground_payload(area, full=False)
         if self.need_objects:
             self.need_objects = self.need_transforms = False
             self.send_placements()
@@ -661,34 +844,31 @@ class TerrainViewport(QWidget):
             z = self.editor.terrain.height_at(*entry.xy)
         return z / TILE_SIZE
 
-    def ground_payload(self, area):
+    def send_ground_payload(self, area, *, full):
         editor = self.editor
         terrain = editor.terrain
-        x, y, right, top = area
-        w, h = right-x+1, top-y+1
-        all_points = np.frombuffer(terrain.points, dtype=np.uint8).reshape(terrain.height, terrain.width, 7)
-        points = all_points[y:top+1, x:right+1]
-        elevation = tile_heights(points).astype("<f4")
-        water = ((points[..., 2].astype(np.int32) + 256 * points[..., 3].astype(np.int32))
-                 & 0x3fff) - 8192
-        water = (water / (4 * TILE_SIZE) + editor.water_offset).astype("<f4")
-        cells = np.zeros((h, w, 4), dtype=np.uint8)
-        cells[..., 0] = points[..., 4] & 15
-        cells[..., 1] = points[..., 5] >> 3
-        cells[..., 2] = points[..., 4] & 0xF0
-        path_data = ""
-        if editor.path_overlay.isChecked():
-            paths = np.zeros((h*4, w*4), dtype=np.uint8)
-            grid = np.frombuffer(editor.pathing.cells, dtype=np.uint8).reshape(
-                editor.pathing.height, editor.pathing.width)
-            local = grid[y*4:(top+1)*4, x*4:(right+1)*4]
-            paths[:local.shape[0], :local.shape[1]] = local
-            path_data = packed(paths.tobytes())
-        return {
-            "x": x, "y": y, "w": w, "h": h,
-            "elevation": packed(elevation.tobytes()), "water": packed(water.tobytes()),
-            "cells": packed(cells.tobytes()), "paths": path_data,
-        }
+        pathing = editor.pathing
+        self.ground_token += 1
+        job = _GroundPayload(
+            self.ground_token, bytes(terrain.points),
+            editor.display_pathing() if editor.path_overlay.isChecked() else None,
+            terrain.width, terrain.height, pathing.width, pathing.height,
+            area, editor.water_offset, full,
+            [terrain.width-1, terrain.height-1] if full else None,
+            [editor.playable_margins[0], editor.playable_margins[2],
+             terrain.width-1-editor.playable_margins[1],
+             terrain.height-1-editor.playable_margins[3]] if full else None)
+        job.signals.finished.connect(self.ground_payload_ready)
+        self.ground_pool.start(job)
+
+    @Slot(int, str, bool)
+    def ground_payload_ready(self, token, encoded, full):
+        if token != self.ground_token or self.stop.is_set():
+            return
+        if encoded.startswith("!"):
+            self.fail(f"Не удалось подготовить поверхность: {encoded[1:]}")
+            return
+        (self.bridge.grid if full else self.bridge.gridPatch).emit(encoded)
 
     def send_ground(self):
         editor = self.editor
@@ -703,15 +883,7 @@ class TerrainViewport(QWidget):
             art = packed(bytes(atlas.constBits())) if atlas is not None else ""
             self.bridge.tile.emit(index, color.name(), art, wide)
 
-        self.bridge.grid.emit(json.dumps({
-            **self.ground_payload(self.area),
-            "bounds": [terrain.width - 1, terrain.height - 1],
-            "playable": [
-                editor.playable_margins[0], editor.playable_margins[2],
-                terrain.width-1-editor.playable_margins[1],
-                terrain.height-1-editor.playable_margins[3],
-            ],
-        }, separators=(",", ":")))
+        self.send_ground_payload(self.area, full=True)
 
     def location_buckets(self):
         if self.buckets is None:
@@ -731,9 +903,9 @@ class TerrainViewport(QWidget):
                     self.buckets[math.floor(x/12), math.floor(y/12)].append((x, y, key, entry))
         return self.buckets
 
-    def describe(self, entry):
+    def describe(self, entry, kind_hint=None):
         raw = entry.rawcode
-        identity = (entry.unit_file, raw, self.editor.managed.get(entry.id) if entry.unit_file else None)
+        identity = (entry.unit_file, raw, (kind_hint or self.editor.managed.get(entry.id)) if entry.unit_file else None)
         variant = struct.unpack_from("<I", entry.raw, 4)[0] if not entry.unit_file else 0
         variant_key = identity, variant
         if variant_key in self.description_variants:
@@ -741,13 +913,15 @@ class TerrainViewport(QWidget):
         db = self.editor.db
         if identity not in self.descriptions:
             categories = (("item", "unit") if identity[2] == "item" else ("unit", "item")) \
-                if entry.unit_file else ("doodad", "destructable")
+                if entry.unit_file else ("destructable", "doodad")
             obj = next((row for category in categories if (row := db.get_object(category, raw))), None)
             path, label, scale, replacement, animation = "", raw, 1., (0, ""), ""
             variations = 0
             if obj is not None:
                 path = db.preview_model_paths([obj]).get((obj.kind, raw), "")
-                if entry.unit_file:
+                # Multiply each placement axis by the model's base scale.
+                # Destructable bmis/bmas only constrain placement sizes.
+                if obj.kind in ("doodad", "unit", "item"):
                     scale = db.preview_object_scale(obj.kind, raw)
                 if obj.kind == "unit":
                     animation = str(db.effective_value("unit", raw, "uani") or "").strip()
@@ -806,6 +980,29 @@ class TerrainViewport(QWidget):
         return any(
             token in path for token in ("losblocker", "pathblocker", "camerablocker"))
 
+    def preview_at(self, x, y, point):
+        from core.terrain import Placement
+        editor = self.editor
+        kind, raw = editor.kind.currentData(), editor.rawcode.text().strip()
+        if kind not in ("unit","item","doodad","destructable") or not re.fullmatch("[A-Za-z0-9_]{4}",raw):
+            self.bridge.placementPreview.emit("null")
+            return
+        unit = kind in ("unit","item")
+        entry = Placement(bytearray(64), unit)
+        entry.raw[:4] = raw.encode("ascii")
+        entry.variation = editor.variation_value.value()
+        entry.scales = tuple(c.value()/100 for c in editor.scale_values)
+        if unit:
+            entry.scales = (entry.scales[0],)*3
+        path,name,scale,replacement,animation,_,team = self.describe(entry,kind)
+        key = self.queue_model((path.casefold(),replacement,animation),selected=True) if path else -1
+        valid = editor.placement_allowed(point)
+        color = [.35,1,.35] if valid else [1,.18,.16]
+        z = editor.terrain.height_at(*editor.world_point(point))/TILE_SIZE
+        self.bridge.placementPreview.emit(json.dumps([
+            x,y,z,key,"preview",name,editor.owner.currentData(),editor.angle.value(),
+            self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team]))
+
     def send_placements(self):
         x, y, right, top = self.area
         buckets = self.location_buckets()
@@ -862,7 +1059,7 @@ class TerrainViewport(QWidget):
                 entry.angle if math.isfinite(entry.angle) else 0.,
                 self.scene_scales(entry, scale),
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
-                None, None, animation, tint, team,
+                None, None, animation, tint, team, self.ground_decal(entry),
             ])
         editor = self.editor
         if editor.marks_visible:

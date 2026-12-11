@@ -95,10 +95,13 @@ function initGround() {
     const result = program(`#version 300 es
         layout(location=0) in vec3 point;
         layout(location=1) in float opacity;
+        layout(location=2) in vec2 gradient;
+        out vec3 surfaceNormal;
         uniform mat4 view, projection;
         out vec3 world;
         out float wetness;
         void main() {
+            surfaceNormal = vec3(-gradient, 1.0);
             world = point;
             wetness = opacity;
             gl_Position = projection * view * vec4(point, 1.0);
@@ -109,6 +112,7 @@ function initGround() {
         precision highp usampler2D;
         in vec3 world;
         in float wetness;
+        in vec3 surfaceNormal;
         uniform sampler2DArray art;
         uniform sampler2D waterArt;
         uniform bool hasWaterArt;
@@ -133,7 +137,7 @@ function initGround() {
             if (mask == 15 && extended && variation < 16) {
                 slot = variation;
                 halfOffset = 4;
-            } else if (mask == 15 && extended && variation > 16) {
+            } else if (mask == 15 && ((extended && variation > 16) || (!extended && variation == 0))) {
                 slot = 0;
             }
             vec2 atlasCell = vec2(float(slot % 4 + halfOffset), float(slot / 4));
@@ -153,12 +157,12 @@ function initGround() {
             vec3 color = atlasColor(base,15,int(sw.g),uv).rgb;
             for (int layer = base+1; layer <= max(max(nw,ne),max(south,se)); layer++) {
                 if (layer != nw && layer != ne && layer != south && layer != se) continue;
-                int mask = (nw >= layer ? 8 : 0) + (ne >= layer ? 4 : 0)
-                         + (south >= layer ? 2 : 0) + (se >= layer ? 1 : 0);
+                int mask = (nw == layer ? 8 : 0) + (ne == layer ? 4 : 0)
+                         + (south == layer ? 2 : 0) + (se == layer ? 1 : 0);
                 vec4 over = atlasColor(layer,mask,int(sw.g),uv);
                 if ((missingAtlases & (1 << layer)) != 0) {
-                    over.a = mix(mix(south >= layer ? 1. : 0.,se >= layer ? 1. : 0.,position.x),
-                                 mix(nw >= layer ? 1. : 0.,ne >= layer ? 1. : 0.,position.x),position.y);
+                    over.a = mix(mix(south == layer ? 1. : 0.,se == layer ? 1. : 0.,position.x),
+                                 mix(nw == layer ? 1. : 0.,ne == layer ? 1. : 0.,position.x),position.y);
                 }
                 color = mix(color,over.rgb,over.a);
             }
@@ -168,7 +172,7 @@ function initGround() {
             vec2 p = world.xy - vec2(origin);
             ivec2 cell = ivec2(floor(p));
             vec3 color = waterLayer ? vec3(0.) : groundColor(cell,fract(p));
-            vec3 normal = normalize(cross(dFdx(world), dFdy(world)));
+            vec3 normal = normalize(surfaceNormal);
             if (lighting && !hasLightProfile) {
                 float diffuse = max(0.0, dot(normal, sunDirection));
                 color *= .68 + .32 * diffuse;
@@ -271,6 +275,8 @@ function initGround() {
         bindFloats(mesh.vao, mesh.buffer, 0, 3, 16, 0);
         bindFloats(mesh.vao, mesh.buffer, 1, 1, 16, 12);
     }
+    result.ground.gradients = gl.createBuffer();
+    bindFloats(result.ground.vao, result.ground.gradients, 2, 2, 8, 0);
     result.ground.indices = gl.createBuffer();
     gl.bindVertexArray(result.ground.vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,result.ground.indices);
@@ -346,6 +352,27 @@ function uploadTile(index, color, encoded, extended) {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, index, 512, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
     floor.refreshMipmaps = true;
     schedule();
+}
+
+// Central differences give neighbouring triangles a shared normal at each vertex.
+function uploadGradients(left, bottom, width, height, full=false) {
+    const {w,h,elevation}=grid;
+    const values=new Float32Array(width*height*2);
+    let i=0;
+    for (let y=bottom;y<bottom+height;y++) {
+        const south=Math.max(0,y-1), north=Math.min(h-1,y+1);
+        for (let x=left;x<left+width;x++) {
+            const west=Math.max(0,x-1), east=Math.min(w-1,x+1);
+            values[i++]=(elevation[y*w+east]-elevation[y*w+west])/Math.max(1,east-west);
+            values[i++]=(elevation[north*w+x]-elevation[south*w+x])/Math.max(1,north-south);
+        }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,floor.ground.gradients);
+    if (full) gl.bufferData(gl.ARRAY_BUFFER,values,gl.DYNAMIC_DRAW);
+    else for (let row=0;row<height;row++) {
+        gl.bufferSubData(gl.ARRAY_BUFFER,((bottom+row)*w+left)*8,
+            values,row*width*2,width*2);
+    }
 }
 
 function uploadGroundMesh() {
@@ -443,6 +470,7 @@ function loadGrid(json) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, data.paths ? grid.w*4 : 1,
                   data.paths ? grid.h*4 : 1, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE,
                   data.paths ? from64(data.paths) : new Uint8Array(1));
+    uploadGradients(0,0,grid.w,grid.h,true);
     uploadGroundMesh();
     uploadWaterMesh();
     schedule();
@@ -481,6 +509,9 @@ function loadGridPatch(json) {
     if (data.paths && grid.paths)
         gl.texSubImage2D(gl.TEXTURE_2D, 0, left*4, bottom*4, data.w*4, data.h*4,
                          gl.RED_INTEGER, gl.UNSIGNED_BYTE, from64(data.paths));
+    const x0=Math.max(0,left-1), y0=Math.max(0,bottom-1);
+    uploadGradients(x0,y0,Math.min(grid.w,left+data.w+1)-x0,
+        Math.min(grid.h,bottom+data.h+1)-y0);
     if (waterChanged) uploadWaterMesh();
     schedule();
 }
@@ -658,6 +689,73 @@ function idleSequence(sequences, tags) {
     }
     return candidates.find(({tokens})=>tokens[0]==="stand" && tokens.slice(1).every(t=>/^\d+$/.test(t)))?.index
         ?? candidates.find(({tokens})=>tokens[0]==="stand")?.index ?? 0;
+}
+
+const decalTextures = new Map();
+let decalProgram;
+
+function uploadDecal(path, encoded) {
+    const image = new Image();
+    image.onload = ()=>{
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        decalTextures.set(path,texture);
+        schedule();
+    };
+    image.src="data:image/png;base64,"+encoded;
+}
+
+function drawGroundDecals() {
+    if (!decalTextures.size || grid.paths) return;
+    if (!decalProgram) decalProgram = program(`#version 300 es
+        layout(location=0) in vec3 point;
+        uniform mat4 view, projection;
+        uniform vec3 footprint;
+        out vec2 uv;
+        void main() {
+            uv = (point.xy-footprint.xy)/(2.*footprint.z)+.5;
+            gl_Position = projection*view*vec4(point,1.);
+        }`, `#version 300 es
+        precision highp float;
+        uniform sampler2D decal;
+        in vec2 uv;
+        out vec4 pixel;
+        void main() {
+            if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) discard;
+            pixel=texture(decal,vec2(uv.x,1.-uv.y));
+        }`,["view","projection","footprint","decal"]);
+    const u=decalProgram.uniforms;
+    gl.useProgram(decalProgram.program);
+    gl.uniformMatrix4fv(u.view,false,viewMatrix());
+    gl.uniformMatrix4fv(u.projection,false,camera.projection);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.decal,0);
+    gl.bindVertexArray(floor.ground.vao);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1,-1);
+    gl.depthMask(false);
+    for (const entry of places) {
+        if (!entry[18] || !visibleObject(entry)) continue;
+        const [path,radius]=entry[18], texture=decalTextures.get(path);
+        if (!texture) continue;
+        const x=entry[0]-grid.x, y=entry[1]-grid.y;
+        const left=Math.max(0,Math.floor(x-radius)), right=Math.min(grid.w-1,Math.ceil(x+radius));
+        if (right<=left) continue;
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.uniform3f(u.footprint,entry[0],entry[1],radius);
+        const top=Math.min(grid.h-1,Math.ceil(y+radius));
+        for (let row=Math.max(0,Math.floor(y-radius));row<top;row++)
+            gl.drawElements(gl.TRIANGLES,(right-left)*6,gl.UNSIGNED_INT,(row*(grid.w-1)+left)*24);
+    }
+    gl.depthMask(true);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(null);
 }
 
 function drawTerrain(waterLayer) {
@@ -838,15 +936,18 @@ function placementShape(entry, model) {
     return shape;
 }
 
+let placementPreview;
+
 function drawObjects(interacting) {
     const markers=[];
     const visible = [];
     const now=performance.now();
     const halfX=camera.aspect/camera.f, halfY=1/camera.f;
     const boundX=Math.hypot(1,halfX), boundY=Math.hypot(1,halfY);
-    for (const entry of places) {
+    const preview = mode==="place" && hover && placementPreview;
+    for (const entry of preview ? [...places, preview] : places) {
         const [x,y,z,key,,,,,,selected,kind]=entry;
-        if (!visibleObject(entry)) continue;
+        if (entry!==preview && !visibleObject(entry)) continue;
         const model=models.get(key), shape=placementShape(entry,model);
         const {radius}=shape;
         const dx=x+shape.x-camera.eye[0], dy=y+shape.y-camera.eye[1], dz=z+shape.z-camera.eye[2];
@@ -857,7 +958,7 @@ function drawObjects(interacting) {
         if (Math.abs(horizontal)>depth*halfX+radius*boundX ||
             Math.abs(vertical)>depth*halfY+radius*boundY) continue;
         const diameter=radius*camera.f*renderCanvas.height/Math.max(.06,depth);
-        const preserve=selected || kind==="unit" || kind==="item";
+        const preserve=entry===preview || selected || kind==="unit" || kind==="item";
         visible.push([entry,depth,diameter,preserve,model,shape]);
     }
     const movingDetail = interacting && visible.length>110
@@ -1199,7 +1300,7 @@ function draw() {
         lightCacheKey=lightKey;
     }
     localLights=lighting && layers.localLights!==false ? collectLocalLights() : [];
-    if (layers.terrain) drawTerrain(false);
+    if (layers.terrain) {drawTerrain(false); drawGroundDecals();}
     const selected=drawObjects(interacting);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -1710,6 +1811,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             schedule();
         });
         bridge.tile.connect(uploadTile);
+        bridge.groundDecal.connect(uploadDecal);
         bridge.waterArt.connect(uploadWater);
         bridge.placements.connect(json=>{
             places=JSON.parse(json);
@@ -1726,7 +1828,9 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             }
             schedule();
         });
+        bridge.placementPreview.connect(json=>{placementPreview=JSON.parse(json);schedule();});
         bridge.controls.connect((tool,radius,isSquare)=>{
+            if (mode!==tool) placementPreview=null;
             mode=tool; brushSize=radius; square=isSquare;
             canvas.style.cursor=mode==="pan" ? "grab" : "crosshair";
             schedule();

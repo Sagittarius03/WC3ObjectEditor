@@ -11,6 +11,7 @@ import hashlib
 import math
 import os
 import re
+import shlex
 import shutil
 import sys
 import threading
@@ -2610,6 +2611,8 @@ class MainWindow(QMainWindow):
         self._terrain_progress_dialog = None
         self._terrain_progress_label = None
         self._terrain_progress_bar = None
+        self._terrain_build_dialog = None
+        self._terrain_build_pending = False
         self._open_regions_after_terrain = False
         self._save_callback = None
         self._graph_dialog = None
@@ -4052,11 +4055,44 @@ class MainWindow(QMainWindow):
     def _show_terrain_editor(self):
         if self.session is None or self.db is None:
             return
+        if self._terrain_build_pending:
+            if self._terrain_build_dialog is not None:
+                self._terrain_build_dialog.raise_()
+            return
+        self._terrain_build_pending = True
+        build_session = self.session
+        progress = QDialog(self)
+        progress.setWindowTitle(tr("Загрузка ландшафта"))
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        layout = QVBoxLayout(progress)
+        layout.addWidget(QLabel(tr("Создание редактора ландшафта…"), progress))
+        bar = QProgressBar(progress)
+        bar.setRange(0, 0)
+        layout.addWidget(bar)
+        progress.resize(390, 90)
+        self._terrain_build_dialog = progress
+        progress.show()
+        # Let Qt paint the progress window before constructing the editor and
+        # initializing its WebEngine view on the GUI thread.
+        QTimer.singleShot(0, lambda: self._construct_terrain_editor(build_session))
+
+    def _construct_terrain_editor(self, build_session):
+        progress, self._terrain_build_dialog = self._terrain_build_dialog, None
+        self._terrain_build_pending = False
+        if build_session is not self.session or self.db is None:
+            if progress is not None:
+                progress.close()
+                progress.deleteLater()
+            return
         try:
             from ui.terrain_editor import TerrainEditorDialog
             dialog = TerrainEditorDialog(
                 self.session, self.db, self._terrain_archives(), self, icon_cache=self.icons)
-        except (ImportError, OSError, ValueError) as exc:
+        except Exception as exc:
+            if progress is not None:
+                progress.close()
+                progress.deleteLater()
             QMessageBox.critical(self, tr("Ландшафт"), str(exc))
             return
 
@@ -4066,6 +4102,9 @@ class MainWindow(QMainWindow):
 
         dialog.changesApplied.connect(applied)
         self._show_tool("terrain", dialog)
+        if progress is not None:
+            progress.close()
+            progress.deleteLater()
         if self._open_regions_after_terrain:
             self._open_regions_after_terrain = False
             QTimer.singleShot(0, dialog.open_regions)
@@ -6585,6 +6624,35 @@ def main() -> None:
         flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
         if "--disable-gpu-compositing" not in flags.split():
             os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (flags + " --disable-gpu-compositing").strip()
+    elif sys.platform.startswith("linux") and Path("/proc/driver/nvidia/gpus").is_dir():
+        # On Linux/NVIDIA, Chromium cannot import GBM buffers and switches to
+        # Vulkan. Keep both Qt RHI and ANGLE on Vulkan; ANGLE's default OpenGL
+        # renderer cannot create a backing context on this driver setup.
+        backend = os.environ.get("QSG_RHI_BACKEND")
+        if backend is None:
+            os.environ["QSG_RHI_BACKEND"] = "vulkan"
+            backend = "vulkan"
+        if backend.casefold() == "vulkan":
+            # This optional override can request device extensions that the
+            # installed Vulkan ICD does not expose (reported by the user's log).
+            os.environ.pop("QT_VULKAN_DEVICE_EXTENSIONS", None)
+            flags = shlex.split(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
+            if not any(flag.startswith("--use-gl=") for flag in flags):
+                flags.append("--use-gl=angle")
+            if not any(flag.startswith("--use-angle=") for flag in flags):
+                flags.append("--use-angle=vulkan")
+            if not any(flag.startswith("--use-vulkan=") for flag in flags):
+                flags.append("--use-vulkan=native")
+            feature_flag = next((i for i, flag in enumerate(flags)
+                                 if flag.startswith("--enable-features=")), None)
+            if feature_flag is None:
+                flags.append("--enable-features=Vulkan")
+            else:
+                features = flags[feature_flag].partition("=")[2].split(",")
+                if "Vulkan" not in features:
+                    features.append("Vulkan")
+                    flags[feature_flag] = "--enable-features=" + ",".join(features)
+            os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(flags)
     app = QApplication(sys.argv)
     icon_path = Path(__file__).resolve().with_name("icon.ico")
     if icon_path.is_file():

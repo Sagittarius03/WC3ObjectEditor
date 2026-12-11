@@ -219,6 +219,74 @@ class Placement:
     def scales(self, value):
         struct.pack_into("<3f", self.raw, 24, *value)
 
+    def _unit_stats_offset(self):
+        offset = 59
+        for _ in range(struct.unpack_from("<I", self.raw, 55)[0]):
+            offset += 4 + 8 * struct.unpack_from("<I", self.raw, offset)[0]
+        return offset
+
+    def drop_settings(self):
+        offset = 51 if self.unit_file else 38
+        table, count = struct.unpack_from("<iI", self.raw, offset)
+        offset += 8
+        groups = []
+        for _ in range(count):
+            size, = struct.unpack_from("<I", self.raw, offset)
+            offset += 4
+            groups.append(list(struct.iter_unpack("<4si", self.raw[offset:offset+size*8])))
+            offset += size*8
+        return table, groups, offset
+
+    def set_drops(self, table, groups):
+        end = self.drop_settings()[2]
+        data = bytearray(struct.pack("<iI", table, len(groups)))
+        for group in groups:
+            data.extend(struct.pack("<I", len(group)))
+            for item, chance in group:
+                data.extend(struct.pack("<4si", item, chance))
+        self.raw[51 if self.unit_file else 38:end] = data
+
+    def unit_list(self, abilities=False):
+        start = self._unit_stats_offset()+24
+        if abilities:
+            start += 4+8*struct.unpack_from("<I", self.raw, start)[0]
+        fmt = "<4sii" if abilities else "<i4s"
+        end = start+4+struct.calcsize(fmt)*struct.unpack_from("<I", self.raw, start)[0]
+        return list(struct.iter_unpack(fmt, self.raw[start+4:end])), start, end
+
+    def set_unit_row(self, key, value, abilities=False):
+        rows, start, end = self.unit_list(abilities)
+        rows = [row for row in rows if row[0] != key]
+        if value is not None:
+            rows.append((key,*value))
+        fmt = "<4sii" if abilities else "<i4s"
+        self.raw[start:end] = struct.pack("<I",len(rows))+b"".join(
+            struct.pack(fmt,*row) for row in rows)
+
+    def quick_properties(self, kind):
+        if kind == "destructable":
+            return {"life": ("Прочность, %", 0, 255, self.raw[37])}
+        if kind != "unit":
+            return {}
+        base = self._unit_stats_offset()
+        fields = {"hp": ("Здоровье, % (−1 по умолчанию)", -1, 100, 43),
+                  "mana": ("Мана (−1 по умолчанию)", -1, 1000000, 47)}
+        if self.rawcode[0].isupper():
+            for i, (key, label) in enumerate((("level", "Уровень"), ("str", "Сила"),
+                                              ("agi", "Ловкость"), ("int", "Разум"))):
+                fields[key] = (label, int(i == 0), 1000000, base+8+4*i)
+        return {key: (label, lo, hi, struct.unpack_from("<i", self.raw, offset)[0])
+                for key, (label, lo, hi, offset) in fields.items()}
+
+    def set_quick_property(self, key, value):
+        if key == "life":
+            self.raw[37] = value
+            return
+        offset = {"hp": 43, "mana": 47}.get(key)
+        if offset is None:
+            offset = self._unit_stats_offset()+8+4*("level","str","agi","int").index(key)
+        struct.pack_into("<i", self.raw, offset, value)
+
     def set_transform(self, x, y, z, angle):
         struct.pack_into("<4f", self.raw, 8, x, y, z, math.radians(angle))
 
