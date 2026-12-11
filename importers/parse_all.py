@@ -1,15 +1,4 @@
-from pathlib import Path
-# parse_all.py
 """
-
-
-def _find_project_data(sub: str) -> Path:
-    """Ищет data/<sub> или <sub> относительно корня проекта."""
-    base = Path(__file__).resolve().parent.parent
-    for cand in (base / "data" / sub, base / sub):
-        if cand.exists():
-            return cand
-    return base / "data" / sub
 parse_all.py — заливает metadata из meta/*.slk.
 
 ВАЖНО (исправление):
@@ -24,6 +13,16 @@ parse_all.py — заливает metadata из meta/*.slk.
 import argparse
 import sqlite3
 from pathlib import Path
+
+
+def _find_project_data(sub: str) -> Path:
+    """Ищет data/<sub> или <sub> относительно корня проекта."""
+    base = Path(__file__).resolve().parent.parent
+    for cand in (base / "data" / sub, base / sub):
+        if cand.exists():
+            return cand
+    return base / "data" / sub
+
 
 HERE = Path(__file__).resolve().parent
 FOLDER = _find_project_data("meta")

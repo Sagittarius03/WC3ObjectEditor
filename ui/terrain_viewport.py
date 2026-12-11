@@ -923,7 +923,6 @@ class TerrainViewport(QWidget):
                 # Destructable bmis/bmas only constrain placement sizes.
                 if obj.kind in ("doodad", "unit", "item"):
                     scale = db.preview_object_scale(obj.kind, raw)
-
                 if obj.kind == "unit":
                     animation = str(db.effective_value("unit", raw, "uani") or "").strip()
                 label = obj.display_name or raw
@@ -944,10 +943,6 @@ class TerrainViewport(QWidget):
                     variations = 0
             self.descriptions[identity] = path, label, scale, replacement, variations, animation, (obj.kind if obj else None)
         path, label, scale, replacement, variations, animation, kind = self.descriptions[identity]
-
-            self.descriptions[identity] = path, label, scale, replacement, variations, animation
-        path, label, scale, replacement, variations, animation = self.descriptions[identity]
-
         if variations > 1 and path and not entry.unit_file:
             model = PureWindowsPath(path)
             path = str(model.with_name(
@@ -977,9 +972,6 @@ class TerrainViewport(QWidget):
                 except (TypeError, ValueError):
                     pass
         result = path, label, scale, replacement, animation, tint, team
-
-        result = path, label, scale, replacement, animation
-
         self.description_variants[variant_key] = result
         return result
 
@@ -1057,7 +1049,6 @@ class TerrainViewport(QWidget):
                       for identity, selected in keep.items()}
         manifest = []
         for px, py, key, entry, (path, name, scale, replacement, animation, tint, team) in visible:
-
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
             identity = path.casefold(), replacement, animation
@@ -1069,8 +1060,6 @@ class TerrainViewport(QWidget):
                 self.scene_scales(entry, scale),
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
                 None, None, animation, tint, team, self.ground_decal(entry),
-
-                animation,
             ])
         editor = self.editor
         if editor.marks_visible:

@@ -729,8 +729,6 @@ class _MapSaveSignals(QObject):
 class _MapSaveTask(QRunnable):
     def __init__(self, session, *, in_place, out_path, only,
                  offer_save_as=False, adopt_out_path=False, is_autosave=False):
-    def __init__(self, session, *, in_place, out_path, only,
-                 offer_save_as=False, adopt_out_path=False, is_autosave=False):
         super().__init__()
         self.session = session
         self.in_place = in_place
@@ -3383,9 +3381,6 @@ class MainWindow(QMainWindow):
                                 out_path=out_path, only=only,
                                 offer_save_as=not save_as,
                                 adopt_out_path=save_as)
-                                out_path=out_path, only=only,
-                                offer_save_as=not save_as,
-                                adopt_out_path=save_as)
             task.signals.finished.connect(self._on_map_save_finished)
             self._save_task = task
             self._save_callback = on_saved
@@ -3633,8 +3628,6 @@ class MainWindow(QMainWindow):
             self.db.commit()
             task = _MapSaveTask(
                 self.session, in_place=True, out_path=None,
-                only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"},
-                offer_save_as=True, is_autosave=True)
                 only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"},
                 offer_save_as=True, is_autosave=True)
             task.signals.finished.connect(self._on_map_save_finished)

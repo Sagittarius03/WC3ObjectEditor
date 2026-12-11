@@ -20,9 +20,6 @@ let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
 let lastAnimationUpdate = 0, needsAnimationFrame = false, animationTimer = 0;
 let lightCacheKey;
-=======
-let lastAnimationUpdate = 0, needsAnimationFrame = false;
-
 let interactiveUntil = 0, settleTimer;
 let places = [];
 let placesByKey = new Map();
@@ -132,9 +129,6 @@ function initGround() {
         uniform vec4 playable;
         uniform float radius;
         uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary, showRamps, showPaths;
-=======
-        uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary;
-
         out vec4 outputColor;
         vec4 atlasColor(int layer, int mask, int variation, vec2 uv) {
             bool extended = (wideAtlases & (1 << layer)) != 0;
@@ -227,10 +221,6 @@ function initGround() {
                 if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
                 ivec2 subcell = clamp(ivec2(floor(p*4.)), ivec2(0), dimensions*4-1);
                 uint mask = showPaths ? texelFetch(pathData, subcell, 0).r : 0u;
-                if (showBlight && (terrainFlags & 32u) != 0u) color = mix(color, vec3(.48,.18,.58), .42);
-                if (showBoundary && (terrainFlags & 128u) != 0u) color = mix(color, vec3(1.,.25,.08), .76);
-                uint mask = texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0).a;
-
                 if ((mask & 2u) != 0u) color = mix(color, vec3(.96,.17,.31), .37);
                 if ((mask & 4u) != 0u) color = mix(color, vec3(.25,.69,.94), .34);
                 if ((mask & 8u) != 0u) color = mix(color, vec3(1.,.66,.19), .34);
@@ -250,9 +240,6 @@ function initGround() {
             outputColor = vec4(color, waterLayer ? waterOpacity : 1.);
         }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","showRamps","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt","pathData","showPaths","sceneTint","sunDirection","daylight","hasLightProfile","skyAmbient","skySun",
             "lightCount","lightPosition","lightColor","lightAmbient","lightDirection"]);
-=======
-        }`, ["view","projection","art","tileData","origin","dimensions","pointer","radius","square","waterLayer","lighting","gridLines","showBlight","showBoundary","wideAtlases","missingAtlases","playable","waterArt","hasWaterArt"]);
-
     result.art = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, result.art);
@@ -785,7 +772,6 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.showBlight,layers.blight !== false);
     gl.uniform1i(u.showBoundary,layers.boundary !== false);
     gl.uniform1i(u.showRamps,!!layers.ramps);
-=======
     gl.uniform4f(u.playable,...grid.playable);
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
@@ -1000,10 +986,6 @@ function drawObjects(interacting) {
     for (const [entry,,,preserve,model] of visible) {
         if (model?.readySent && detailed(entry,preserve) && !animationTargets.has(model))
             animationTargets.set(model, String(entry[15] || ""));
-=======
-    for (const [entry,,,,model] of visible) {
-        if (model?.readySent && !animationTargets.has(model)) animationTargets.set(model, String(entry[15] || ""));
-
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
@@ -1022,19 +1004,6 @@ function drawObjects(interacting) {
         }
         if (changed || model.animated) model.renderer.update(model.animated ? delta : 0);
         needsAnimationFrame ||= model.animated;
-        const tokens = tags.toLowerCase().match(/[a-z0-9]+/g) || [];
-        const sequences = model.renderer.model.Sequences;
-        let sequence = tokens.length ? sequences.findIndex(item => tokens.every(token => item.Name.toLowerCase().includes(token))) : -1;
-        if (sequence < 0) sequence = sequences.findIndex(item => /^stand(?:\s+\d+)?$/i.test(item.Name.trim()));
-        if (sequence < 0) sequence = 0;
-        if (model.sequence !== sequence) {
-            model.renderer.setSequence(sequence);
-            model.sequence = sequence;
-        }
-        model.renderer.update(delta);
-        const interval = sequences[sequence]?.Interval || [0,0];
-        needsAnimationFrame ||= interval[1] > interval[0] || model.renderer.model.ParticleEmitters2?.length > 0 || model.renderer.model.Ribbons?.length > 0;
-
     }
     for (let index=visible.length-1; index>=0; index--) {
         const [entry,,diameter,preserve,model,shape] = visible[index];
@@ -1345,7 +1314,6 @@ function draw() {
     drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
     if (needsAnimationFrame) scheduleAnimation();
-
     if (initialRenderRequested) {
         initialRenderRequested=false;
         initialFrameComplete=true;

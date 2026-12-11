@@ -748,9 +748,6 @@ class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
     CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
 
-    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Ctrl+PgUp/PgDown — высота декораций"
-
-
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
         super().__init__(parent)
         self._path_files = {}
@@ -1093,7 +1090,6 @@ class TerrainEditorDialog(QDialog):
         placed_layout = QVBoxLayout(self.placed_panel)
         placed_layout.setContentsMargins(6, 8, 6, 6)
         side_lists.addWidget(self.placed_panel)
-
         self.mark_panel = QGroupBox("Метки карты")
         mark_layout = QVBoxLayout(self.mark_panel)
         mark_layout.setContentsMargins(6, 8, 6, 6)
@@ -1122,10 +1118,6 @@ class TerrainEditorDialog(QDialog):
         minimap_layout.addWidget(side_lists, 1)
         self._refresh_mark_list()
         self.minimap_panel.setMaximumWidth(270)
-        minimap_layout.addWidget(self.mark_panel, 1)
-        self._refresh_mark_list()
-        self.minimap_panel.setMaximumWidth(240)
-
         workspace_layout.addWidget(self.minimap_panel)
         workspace_layout.addWidget(self.views, 1)
         self.panel_host.setCentralWidget(workspace)
@@ -1535,7 +1527,6 @@ class TerrainEditorDialog(QDialog):
                                  ("Alt+Home", 1, (1,)), ("Alt+End", -1, (1,))):
             label = "/".join("XYZ"[axis] for axis in axes)
             add(keys, f"{'Увеличить' if sign > 0 else 'Уменьшить'} масштаб {label} / радиус метки",
-
                 lambda _=False, step=sign, dimensions=axes:
                 self.scale_object(step*self.scale_step.value(), dimensions, decorations_only=True))
         add("Ctrl+A", "Выделить объекты активного типа",
@@ -2197,7 +2188,6 @@ class TerrainEditorDialog(QDialog):
             ("blight", "Порча", True, ""),
             ("boundary", "Границы", True, ""),
             ("ramps", "Пандусы (W3E)", False, ""),
-
             ("grid", "Сетка", False, "G"),
             ("compatible3d", "Совместимый вывод 3D (Windows)", False, ""),
         ):
@@ -2216,9 +2206,6 @@ class TerrainEditorDialog(QDialog):
                 action.toggled.connect(self.viewport3d.send_controls)
             else:
                 action.toggled.connect(self.update_view_options)
-
-            action.toggled.connect(self.set_marks_visible if key == "marks" else self.update_view_options)
-
         self.view_menu.addSeparator()
         path = self.view_menu.addAction("Карта путей (WPM)")
         path.setCheckable(True)

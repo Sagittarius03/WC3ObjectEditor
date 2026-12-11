@@ -13,8 +13,6 @@ datas = [
     (str(root / "assets" / "icons" / "loading"), "assets/icons/loading"),
     (str(root / "assets" / "warcraft3" / "WorldEditData.txt"),
      "assets/warcraft3"),
-=======
-
 ]
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]

@@ -636,10 +636,6 @@ class MapSession:
             if not in_place:
                 stage_target.unlink(missing_ok=True)
             raise
-=======
-        repack(archive_source, self.extracted_dir, stage_target,
-               also_add=also_add, verbose=True)
-
         self.log(f"  repack завершён → {stage_target}")
 
         try:
@@ -677,8 +673,6 @@ class MapSession:
         except Exception as e:
             self.log(f"  ! проверка extract не удалась: {e}")
             raise RuntimeError(f"Не удалось проверить собранный MPQ-файл: {e}") from e
-=======
-
 
         if in_place:
             try:

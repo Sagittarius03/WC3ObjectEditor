@@ -22,7 +22,14 @@ jobs:
       - name: Install Python
         run: uv python install 3.12
       - name: Install dependencies
-        run: uv sync --extra build
+        run: uv sync --locked --extra build
+      - name: Check source syntax
+        run: |
+          uv run --no-sync python -m compileall -q map_editor.py launcher.py build.py reorganize.py core ui utils importers
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --no-sync python -c "import ast; from pathlib import Path; ast.parse(Path('WC3ObjectEditor.spec').read_bytes())"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check ui/model_preview_assets/terrain.js
       - name: Verify MPQEditor dependency
         run: |
           if (!(Test-Path -LiteralPath MPQEditor.exe)) {
