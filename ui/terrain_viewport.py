@@ -753,8 +753,14 @@ class TerrainViewport(QWidget):
         if self.editor.minimap is not None:
             self.editor.minimap.update()
         # Keep the same uploaded grid through small camera moves.
+        if self.area is not None:
+            left, bottom, right, top = self.area
+            if (max(right-left, top-bottom) <= 2*(radius+48)
+                    and left <= max(0, x-radius) and right >= min(terrain.width-1, x+radius)
+                    and bottom <= max(0, y-radius) and top >= min(terrain.height-1, y+radius)):
+                return
         cx, cy = round(x/16)*16, round(y/16)*16
-        radius = max(40, min(200, math.ceil(radius)+8))
+        radius = max(40, min(200, math.ceil(radius)+24))
         area = (max(0, cx-radius), max(0, cy-radius),
                 min(terrain.width-1, cx+radius), min(terrain.height-1, cy+radius))
         if self.area != area:
@@ -859,6 +865,9 @@ class TerrainViewport(QWidget):
              terrain.width-1-editor.playable_margins[1],
              terrain.height-1-editor.playable_margins[3]] if full else None)
         job.signals.finished.connect(self.ground_payload_ready)
+        if full:
+            # This complete region supersedes every ground job still waiting to run.
+            self.ground_pool.clear()
         self.ground_pool.start(job)
 
     @Slot(int, str, bool)

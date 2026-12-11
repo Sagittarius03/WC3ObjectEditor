@@ -15,10 +15,10 @@ import zlib
 
 import numpy as np
 
-from PySide6.QtCore import (QAbstractListModel, QByteArray, QItemSelection, QItemSelectionModel,
+from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QItemSelection, QItemSelectionModel,
                             QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTime, QTimer, Slot)
 from PySide6.QtGui import QAction, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
-from PySide6.QtWidgets import (QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
     QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QInputDialog,
     QGridLayout, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QProgressBar, QPlainTextEdit,
     QScrollArea, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget, QListView, QListWidget, QListWidgetItem,
@@ -622,6 +622,11 @@ class MiniMap(QWidget):
         self.setMinimumSize(180, 170)
         self.setMaximumHeight(260)
         self.setMouseTracking(True)
+        self._drag_position = None
+        self._drag_timer = QTimer(self)
+        self._drag_timer.setSingleShot(True)
+        self._drag_timer.setInterval(33)
+        self._drag_timer.timeout.connect(self._flush_drag)
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("#101821"))
@@ -682,7 +687,20 @@ class MiniMap(QWidget):
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.MouseButton.LeftButton:
-            self._navigate(event.position())
+            self._drag_position = event.position()
+            if not self._drag_timer.isActive():
+                self._drag_timer.start()
+
+    def _flush_drag(self):
+        if self._drag_position is not None:
+            self._navigate(self._drag_position)
+            self._drag_position = None
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_position is not None:
+            self._drag_timer.stop()
+            self._drag_position = event.position()
+            self._flush_drag()
 
     def wheelEvent(self, event):
         if event.angleDelta().y():
@@ -1001,6 +1019,7 @@ class TerrainEditorDialog(QDialog):
             lambda: self.canvas.setDragMode(QGraphicsView.DragMode.ScrollHandDrag
                 if self.mode.currentData() == "pan" else QGraphicsView.DragMode.NoDrag))
         self.mode.hide()
+        self.mode.currentIndexChanged.connect(self._watch_placement_escape)
         for tool, label in (("pan", "Навигация"), ("select", "Выбор")):
             action = add_action(label, tool, lambda key=tool: self.set_tool(key))
             action.setCheckable(True)
@@ -2125,6 +2144,23 @@ class TerrainEditorDialog(QDialog):
         else:
             self._was_maximized = self.isMaximized()
             self.showFullScreen()
+
+    def _watch_placement_escape(self):
+        app = QApplication.instance()
+        if self.mode.currentData() == "place":
+            app.installEventFilter(self)
+        else:
+            app.removeEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and event.key() == Qt.Key.Key_Escape and isinstance(watched, QWidget)
+                and watched.window() is self and self.mode.currentData() == "place"):
+            event.accept()
+            if event.type() == QEvent.Type.KeyPress:
+                self.set_tool("select")
+            return True
+        return super().eventFilter(watched, event)
 
     def set_tool(self, key, button=None):
         self.mode.setCurrentIndex(self.mode.findData(key))

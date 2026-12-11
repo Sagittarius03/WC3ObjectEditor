@@ -958,14 +958,15 @@ function drawObjects(interacting) {
         if (Math.abs(horizontal)>depth*halfX+radius*boundX ||
             Math.abs(vertical)>depth*halfY+radius*boundY) continue;
         const diameter=radius*camera.f*renderCanvas.height/Math.max(.06,depth);
-        const preserve=entry===preview || selected || kind==="unit" || kind==="item";
+        const preserve=entry===preview || selected || (!layers.windows && (kind==="unit" || kind==="item"));
         visible.push([entry,depth,diameter,preserve,model,shape]);
     }
-    const movingDetail = interacting && visible.length>110
-        ? new Set(visible.filter(row=>!row[3]).sort((a,b)=>a[1]-b[1] || b[2]-a[2]).slice(0,48).map(([entry])=>entry))
+    visible.sort((a,b)=>a[1]-b[1]);
+    const movingDetail = interacting && visible.length>64
+        ? new Set(visible.slice(0,48).map(([entry])=>entry))
         : null;
     const detailed = (entry,preserve)=>!movingDetail || preserve || movingDetail.has(entry);
-    if (layers.shadows && layers.terrain) {
+    if (layers.shadows && layers.terrain && !(interacting && layers.windows)) {
         const shadows=[];
         for (const [entry,depth,,preserve,model,shape] of visible) {
             const [x,y]=entry;
@@ -981,7 +982,6 @@ function drawObjects(interacting) {
         drawPoints(shadows,true);
     }
     // Blend far models before near ones.
-    visible.sort((a,b)=>a[1]-b[1]);
     const animationTargets = new Map();
     for (const [entry,,,preserve,model] of visible) {
         if (model?.readySent && detailed(entry,preserve) && !animationTargets.has(model))
@@ -1788,6 +1788,15 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         });
         bridge.camera.connect((x,y,z,resetZoom)=>{
             cx=x; cy=y; cz=z; hover=undefined;
+            if (!resetZoom) {
+                extendInteraction();
+                // Present the camera immediately and stream the final region after a minimap drag.
+                clearTimeout(requestTimer);
+                requestTimer=setTimeout(()=>{
+                    requestTimer=null;
+                    schedule();
+                },90);
+            }
             if (resetZoom) {
                 clearTimeout(requestTimer);
                 requestTimer=null;
