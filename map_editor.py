@@ -5,6 +5,7 @@ Qt-редактор карты WC3 (v26).
 from __future__ import annotations
 from utils.i18n import install_qt_translation, tr
 from utils.app_logging import configure_logging, install_exception_logger, log_directory
+from collections import OrderedDict
 import json
 import logging
 import hashlib
@@ -716,7 +717,7 @@ class _MapOpenTask(QRunnable):
     def run(self):
         try:
             session = MapSession(self.path)
-            session.open(force_reimport=True)
+            session.open(use_cache=True)
             self.signals.finished.emit(session, None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
@@ -814,6 +815,7 @@ class _TerrainPreloadTask(QRunnable):
     def __init__(self, session, game_archives):
         super().__init__()
         self.session = session
+        self.asset_revision = getattr(session, "_asset_revision", 0)
         from ui.model_preview import archive_priority
         self.game_archives = sorted(map(Path, game_archives), key=archive_priority)
         self.signals = _TerrainPreloadSignals()
@@ -825,13 +827,14 @@ class _TerrainPreloadTask(QRunnable):
             from core.terrain import FILES, Pathing, Placements, Terrain, read_tile_catalog
             from importers.assemble_slk import parse_slk
             from ui.model_preview import _Assets
-            from utils.blp import decode_blp
+            from core.terrain_texture_cache import decode_terrain_texture
             root = self.session.extracted_dir
             self.signals.progress.emit(self.session, "Чтение файлов ландшафта карты…", 5)
             raw = {name: (root / name).read_bytes() for name in FILES}
             self.signals.progress.emit(self.session, "Разбор рельефа, проходимости и объектов…", 20)
             terrain = Terrain(raw[FILES[0]])
             prepared = {
+                "asset_revision": self.asset_revision,
                 "terrain": (raw, terrain, Pathing(raw[FILES[1]], terrain),
                             Placements(raw[FILES[2]], False), Placements(raw[FILES[3]], True)),
                 "catalog": {},
@@ -901,7 +904,7 @@ class _TerrainPreloadTask(QRunnable):
                         water_path = water_art if water_art.lower().endswith(".blp") else water_art+"00.blp"
                         data = assets.texture(water_path, (None, None, None), threading.Event())
                         if data:
-                            prepared["water_art"] = decode_blp(data)
+                            prepared["water_art"] = decode_terrain_texture(data)
                     except (OSError, ValueError, RuntimeError):
                         pass
                 self.signals.progress.emit(self.session, "Декодирование текстур ландшафта…", 72)
@@ -913,7 +916,7 @@ class _TerrainPreloadTask(QRunnable):
                     try:
                         data = assets.texture(spec[1], (None, None, None), threading.Event())
                         if data and data[:4] in (b"BLP1", b"BLP2"):
-                            prepared["tile_decodes"][rawcode] = decode_blp(data)
+                            prepared["tile_decodes"][rawcode] = decode_terrain_texture(data)
                     except (OSError, ValueError, RuntimeError):
                         continue
             self.signals.progress.emit(self.session, "Завершение подготовки ландшафта…", 96)
@@ -1502,6 +1505,8 @@ class FieldTreeModel(QAbstractItemModel):
 
     def set_db(self, db):
         self._db = db
+        self._field_cache = OrderedDict()
+        self._field_revision = None
 
     def set_edit_callback(self, cb):
         self._edit_cb = cb
@@ -1514,14 +1519,25 @@ class FieldTreeModel(QAbstractItemModel):
         self.endResetModel()
 
     def set_object(self, db, kind, oid, include_empty: bool = False):
+        if db is not self._db or not hasattr(self, "_field_cache"):
+            self.set_db(db)
+        revision = db.revision()
+        if revision != self._field_revision:
+            self._field_cache.clear()
+            self._field_revision = revision
+        key = kind, oid, include_empty
+        if key not in self._field_cache:
+            self._field_cache[key] = db.list_object_fields_bulk(kind, oid, include_empty=include_empty)
+            if len(self._field_cache) > 32:
+                self._field_cache.popitem(last=False)
+        else:
+            self._field_cache.move_to_end(key)
+        hidden = {field_id for field_id, _ in db.hidden_fields(kind)}
+        fields = [fv for fv in self._field_cache[key] if fv.field_id not in hidden]
         self.beginResetModel()
         self._db = db
         self._kind = kind
         self._oid = oid
-        fields = db.list_object_fields_bulk(kind, oid,
-                                            include_empty=include_empty)
-        fields = [fv for fv in fields
-                  if not db.is_field_hidden(kind, fv.field_id)]
         self._build(fields)
         self.endResetModel()
 
@@ -3358,7 +3374,7 @@ class MainWindow(QMainWindow):
     def save_map(self, save_as=False, on_saved=None) -> bool:
         if self.session is None:
             return False
-        if self._save_task is not None:
+        if self._save_task is not None or self._file_import_busy():
             return False
         trigger = self._tool_windows.get("triggers")
         if trigger is not None and trigger.is_compiling:
@@ -3431,7 +3447,7 @@ class MainWindow(QMainWindow):
         if self.session is None or self.db is None:
             QMessageBox.information(self, tr("Релиз карты"), tr("Сначала откройте карту."))
             return
-        if self._save_task is not None or self._open_task is not None:
+        if self._save_task is not None or self._open_task is not None or self._file_import_busy():
             QMessageBox.information(
                 self, tr("Релиз карты"), tr("Дождитесь завершения текущей операции."))
             return
@@ -3554,7 +3570,7 @@ class MainWindow(QMainWindow):
         if self.session is None:
             QMessageBox.information(self, tr("Тест карты"), tr("Сначала откройте карту."))
             return
-        if self._save_task is not None or self._open_task is not None:
+        if self._save_task is not None or self._open_task is not None or self._file_import_busy():
             QMessageBox.information(self, tr("Тест карты"), tr("Дождитесь завершения текущей операции."))
             return
         executable = self.app_settings.wc3_executable()
@@ -3647,7 +3663,7 @@ class MainWindow(QMainWindow):
         if (not self.app_settings.autosave_enabled() or not self._dirty
                 or self.session is None or self.db is None
                 or self._save_task is not None or self._open_task is not None
-                or "triggers" in self._tool_windows):
+                or "triggers" in self._tool_windows or self._file_import_busy()):
             return
         try:
             self._flush_notes()
@@ -3913,16 +3929,35 @@ class MainWindow(QMainWindow):
 
     # ═══ меню / действия ═════════════════════════════════
 
+    def _file_import_busy(self):
+        dialog = self._tool_windows.get("files")
+        if dialog is not None and dialog.is_importing:
+            self.status.showMessage("Дождитесь завершения импорта файлов карты.", 5000)
+            return True
+        return False
+
     def _open_files(self):
         if self.session is None or self._raise_tool("files"):
             return
-        dlg = FileBrowserDialog(self.session.extracted_dir, self)
+        dlg = FileBrowserDialog(self.session.extracted_dir, self,
+                                can_import=lambda: self._save_task is None and self._open_task is None)
+
+        def files_changed():
+            self.session._asset_revision = getattr(self.session, "_asset_revision", 0) + 1
+            self.session._terrain_preloaded = None
+            self._dirty = True
+            self._update_title()
+
+        def assets_changed(changes):
+            self.session.register_imports(changes.added, changes.removed)
+            files_changed()
+
+        dlg.assets_changed.connect(assets_changed)
 
         def finished(_result):
             if not dlg.modified:
                 return
-            self._dirty = True
-            self._update_title()
+            files_changed()
             self.icons = IconCache(
                 self.session.extracted_dir,
                 self.app_settings.discovered_game_mpqs())
@@ -4084,6 +4119,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, tr("Ландшафт"),
                                  tr("Не удалось подготовить ландшафт карты:\n{error}", error=result))
             return
+        if result["asset_revision"] != getattr(session, "_asset_revision", 0):
+            self._open_terrain()
+            return
         session._terrain_preloaded = result
         self._show_terrain_editor()
 
@@ -4212,6 +4250,8 @@ class MainWindow(QMainWindow):
             return
         if isinstance(result, Exception):
             self.status.showMessage(f"Не удалось предзагрузить ландшафт: {result}", 7000)
+            return
+        if result["asset_revision"] != getattr(session, "_asset_revision", 0):
             return
         session._terrain_preloaded = result
         self.status.showMessage("Ландшафт подготовлен в фоне", 5000)
@@ -6449,7 +6489,7 @@ class MainWindow(QMainWindow):
         session = self.session
         # Let readers release SQLite/asset handles before removing the
         # extracted tree. All of these pools may have work tied to this map.
-        for pool_name in ("_data_pool", "_source_open_pool"):
+        for pool_name in ("_data_pool", "_source_open_pool", "_terrain_preload_pool"):
             pool = getattr(self, pool_name, None)
             if pool is not None:
                 pool.waitForDone()
@@ -6470,7 +6510,10 @@ class MainWindow(QMainWindow):
         self.session = None
         if session is not None:
             try:
-                session.cleanup()
+                if isinstance(session, MapSession):
+                    session.cleanup(keep_extracted=not self._dirty)
+                else:
+                    session.cleanup()
             except OSError as exc:
                 self.status.showMessage(f"Не удалось удалить рабочую папку: {exc}", 10000)
         self._selection = None

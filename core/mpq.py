@@ -848,7 +848,7 @@ class MPQ:
 
 # ─────────────────────── _write_imp ───────────────────────
 
-def _write_imp(tmp_dir: Path) -> None:
+def _write_imp(tmp_dir: Path, *, destination: Path | None = None) -> None:
     """
     Собирает war3map.imp: список ИМПОРТИРОВАННЫХ пользователем файлов.
 
@@ -895,7 +895,7 @@ def _write_imp(tmp_dir: Path) -> None:
     for rel in files:
         buf += b"\x0D"
         buf += rel.encode("utf-8") + b"\x00"
-    (tmp_dir / "war3map.imp").write_bytes(bytes(buf))
+    (destination if destination is not None else tmp_dir / "war3map.imp").write_bytes(bytes(buf))
 
 
 # ─────────────────────── helpers ───────────────────────
@@ -1016,16 +1016,30 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
         # from an unextracted archive member. Preserve all unknown members.
         drop_missing = False
         update_imp = False
-        # A protected map may not have a (listfile), but the editor knows the
-        # exact names recorded in its old import table. Delete only those
-        # explicitly named entries when the user replaced generated assets.
-        for internal_name in also_delete or ():
-            normalized = str(internal_name).replace("/", "\\").lstrip("\\")
-            if any(part in ("", ".", "..") for part in normalized.split("\\")):
-                raise ValueError(f"Недопустимый путь MPQ для удаления: {internal_name}")
-            if not mpq.delete(normalized, verbose=verbose):
-                raise RuntimeError(
-                    f"Не удалось удалить заменяемый ресурс из MPQ: {normalized}")
+    requested_removals = set()
+    for internal_name in also_delete or ():
+        normalized = str(internal_name).replace("/", "\\").lstrip("\\")
+        if any(part in ("", ".", "..") for part in normalized.split("\\")):
+            raise ValueError(f"Недопустимый путь MPQ для удаления: {internal_name}")
+        requested_removals.add(_norm_rel(normalized))
+    if unlisted_archive and requested_removals:
+        # New files can also be deleted in the browser before the first save.
+        # Check the hash table for exact names without relying on a listfile.
+        pending = requested_removals
+        if HAS_MPYQ:
+            with open_mpyq_archive(dst) as archive:
+                pending = {name for name in pending if archive.get_hash_table_entry(name) is not None}
+        if pending:
+            archive_arg = mpq._script_quote(mpq._convert(str(dst)))
+            if HAS_MPYQ:
+                mpq.run_script([
+                    f"delete {archive_arg} {mpq._script_quote(name)}" for name in sorted(pending)
+                ])
+                with open_mpyq_archive(dst) as archive:
+                    pending = {name for name in pending if archive.get_hash_table_entry(name) is not None}
+            for name in sorted(pending):
+                if not mpq.delete(name, verbose=verbose):
+                    raise RuntimeError(f"Не удалось удалить ресурс из MPQ: {name}")
     if verbose:
         print(f"      → архив: {len(existing)} файлов")
 
@@ -1053,9 +1067,9 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
             and n not in MAP_REQUIRED
         ]
         to_delete = [n for n in candidates
-                     if not _is_protected_from_delete(n)]
+                     if not _is_protected_from_delete(n) or _norm_rel(n) in requested_removals]
         protected_missing = [n for n in candidates
-                             if _is_protected_from_delete(n)]
+                             if _is_protected_from_delete(n) and _norm_rel(n) not in requested_removals]
 
         if to_delete:
             if verbose:

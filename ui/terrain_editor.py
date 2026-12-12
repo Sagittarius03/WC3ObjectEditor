@@ -38,6 +38,7 @@ from importers.assemble_slk import parse_slk
 from ui.model_preview import _Assets
 from ui.terrain_viewport import TerrainViewport, tile_heights
 from utils.blp import decode_blp
+from core.terrain_texture_cache import decode_terrain_texture
 
 
 TILE_RULES = "evialTerrainRules.json"
@@ -2447,7 +2448,7 @@ class TerrainEditorDialog(QDialog):
             data = Path(name).read_bytes()
             if not data.startswith(b"BLP1"):
                 raise ValueError("Для Warcraft III 1.26 нужен атлас BLP1.")
-            image = decode_blp(data)
+            image = decode_terrain_texture(data)
             if (image.width,image.height) not in ((256,256),(512,256),(512,512),(1024,512)):
                 raise ValueError("Выберите атлас покрытия с переходами, а не отдельную текстуру.")
         except (OSError, ValueError) as exc:
@@ -2480,7 +2481,7 @@ class TerrainEditorDialog(QDialog):
             if raw not in self._preloaded_tile_decodes:
                 data = self.pending_assets.get(path) or self.assets.texture(path, (None,None,None), Event())
                 try:
-                    texture = decode_blp(data) if data else None
+                    texture = decode_terrain_texture(data) if data else None
                 except (ValueError, OSError):
                     texture = None
             if texture:

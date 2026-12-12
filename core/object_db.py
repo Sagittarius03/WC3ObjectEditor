@@ -282,6 +282,12 @@ class ObjectDB:
         if self._db is not None:
             self._db.commit()
 
+    def revision(self):
+        """Changes made by this connection and commits from other connections."""
+        self.connect()
+        return (self._db.total_changes, self._db.in_transaction,
+                self._db.execute("PRAGMA data_version").fetchone()[0])
+
     def _ensure_compatible_schema(self) -> None:
         if self._db is None:
             return

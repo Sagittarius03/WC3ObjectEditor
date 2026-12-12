@@ -1,69 +1,38 @@
 # file_browser.py
-"""Обозреватель файлов карты.
-
-Возможности:
-  • Навигация: [⌂ Корень] [↑ Вверх] + breadcrumb + Backspace/Alt+↑;
-  • Двойной клик по папке (в дереве или списке) — переход внутрь;
-    одиночный клик — только выделение (чтобы можно было перетащить);
-  • Групповые операции: Копировать / Вырезать / Вставить / Удалить /
-    Переименовать / Переместить в папку...;
-  • Drag & Drop между папками (в списке и на дерево слева) — Qt
-    использует Qt.MoveAction по умолчанию;
-  • Автопересборка war3map.imp после ЛЮБОЙ операции (debounce 200 мс);
-  • Защита war3map.* / war3map.db от удаления/перемещения/переименования.
-
-Все операции работают на extracted_dir. При следующем Save из редактора
-repack синхронизирует изменения с MPQ: drop_missing удалит из архива
-то, чего нет в extracted_dir; add добавит новое.
-"""
+"""Browse and edit files in an extracted Warcraft III map."""
 from __future__ import annotations
 
 from utils.i18n import tr
-import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import (
-    Qt, QModelIndex, QDir, QSize, QTimer, QSortFilterProxyModel,
-    QItemSelectionModel,
+    Qt, QEvent, QModelIndex, QDir, QSize, QSortFilterProxyModel,
+    QItemSelectionModel, QObject, QRunnable, QThreadPool, Signal,
 )
-from PySide6.QtGui import QAction, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QKeySequence, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeView, QListView,
     QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox,
-    QDialogButtonBox, QFileSystemModel, QAbstractItemView, QSplitter,
-    QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea,
+    QDialogButtonBox, QFileIconProvider, QFileSystemModel, QAbstractItemView, QSplitter,
+    QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea, QProgressBar,
 )
 
 from core.mpq import _write_imp
+from core.map_file_import import (
+    AssetChanges, ImportCancelled, asset_name, import_assets, is_protected_asset,
+    update_asset_manifest,
+)
+from utils.blp import decode_blp_file
 
 
 # ─────────────────────────── helpers ───────────────────────────
-
-def _is_protected_name(name: str) -> bool:
-    """Файлы, которые нельзя удалять/перемещать/переименовывать."""
-    lower = name.casefold()
-    if lower == "war3map.db":
-        return True
-    if lower.startswith("war3map.") and lower != "war3map.imp":
-        return True
-    return False
-
 
 def _is_system_map_file(name: str) -> bool:
     lower = name.casefold()
     return (lower.startswith("war3map") or lower.startswith("war3campaign")
             or lower in {"(listfile)", "(attributes)", "(signature)"})
-
-
-def _resolve_conflict(dst: Path) -> Path:
-    if not dst.exists():
-        return dst
-    i = 1
-    while True:
-        cand = dst.parent / f"{dst.stem}_{i}{dst.suffix}"
-        if not cand.exists():
-            return cand
-        i += 1
 
 
 def _is_inside(child: Path, parent: Path) -> bool:
@@ -76,24 +45,141 @@ def _is_inside(child: Path, parent: Path) -> bool:
 
 # ─────────────────────────── model ───────────────────────────
 
+_MODEL_EXTENSIONS = {".mdx", ".mdl"}
+_IMAGE_EXTENSIONS = {".blp", ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds", ".gif", ".webp"}
+_TEXT_EXTENSIONS = {
+    ".txt", ".j", ".ai", ".pld", ".lua", ".ini", ".slk",
+    ".fdf", ".toc", ".xml", ".json", ".wts", ".cfg", ".md",
+}
+_AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".flac", ".mid"}
+
+
+class MapFileIconProvider(QFileIconProvider):
+    def __init__(self):
+        super().__init__()
+        directory = Path(__file__).resolve().parents[1] / "assets" / "icons" / "map-files"
+        self.icons = {path.stem: QIcon(str(path)) for path in directory.glob("*.svg")}
+
+    def icon(self, info):
+        category = "file"
+        if isinstance(info, QFileIconProvider.IconType):
+            if info == QFileIconProvider.Folder:
+                category = "folder"
+        else:
+            name = info.fileName()
+            suffix = Path(name).suffix.casefold()
+            if info.isDir():
+                category = "folder"
+            elif _is_system_map_file(name):
+                category = "system"
+            elif "btn" in name.casefold():
+                category = "button"
+            elif suffix in _MODEL_EXTENSIONS:
+                category = "model"
+            elif suffix in _IMAGE_EXTENSIONS:
+                category = "image"
+            elif suffix in _AUDIO_EXTENSIONS:
+                category = "audio"
+            elif suffix in _TEXT_EXTENSIONS:
+                category = "text"
+        return self.icons.get(category, QIcon())
+
+
 class W3MapFileSystemModel(QFileSystemModel):
+    transfer_requested = Signal(object, object, bool)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFilter(QDir.AllDirs | QDir.Files | QDir.NoDotAndDotDot)
-        self.setReadOnly(False)
+        self._file_icons = MapFileIconProvider()
+        self.setIconProvider(self._file_icons)
 
     def flags(self, index):
         flags = super().flags(index)
-        if index.isValid() and _is_protected_name(self.fileName(index)):
-            flags &= ~Qt.ItemIsEditable
-            flags &= ~Qt.ItemIsDragEnabled
-            flags &= ~Qt.ItemIsDropEnabled
+        if not index.isValid():
+            return flags
+        path = Path(self.filePath(index))
+        if not is_protected_asset(path, Path(self.rootPath())):
+            flags |= Qt.ItemIsDragEnabled
+        if self.isDir(index):
+            flags |= Qt.ItemIsDropEnabled
         return flags
+
+    def supportedDropActions(self):
+        return Qt.CopyAction | Qt.MoveAction
+
+    def canDropMimeData(self, data, action, row, column, parent):
+        return parent.isValid() and data.hasUrls()
+
+    def dropMimeData(self, data, action, row, column, parent):
+        if action == Qt.IgnoreAction:
+            return True
+        if not self.canDropMimeData(data, action, row, column, parent):
+            return False
+        destination = Path(self.filePath(parent))
+        if not destination.is_dir():
+            destination = destination.parent
+        root = Path(self.rootPath())
+        paths = [Path(url.toLocalFile()) for url in data.urls() if url.isLocalFile()]
+        if len(paths) != len(data.urls()) or not _is_inside(destination, root):
+            return False
+        internal = [_is_inside(path, root) for path in paths]
+        if any(internal) and not all(internal):
+            return False
+        self.transfer_requested.emit(paths, destination, all(internal) and action == Qt.MoveAction)
+        # The worker owns the operation. Qt and Explorer must keep their sources.
+        return False
+
+
+class _AssetImportSignals(QObject):
+    progress = Signal(str, object, object)
+    conflict = Signal(object, object, bool)
+    finished = Signal(object, object)
+
+
+class _AssetImport(QRunnable):
+    def __init__(self, root, destination, sources, move):
+        super().__init__()
+        self.root, self.destination, self.sources = root, destination, sources
+        self.move = move
+        self.cancelled = Event()
+        self.signals = _AssetImportSignals()
+        self._answered = Event()
+        self._answer = None
+        self._apply_to_all = None
+
+    def resolve_conflict(self, source, target, can_replace):
+        if self._apply_to_all and (can_replace or self._apply_to_all != "replace"):
+            return self._apply_to_all
+        self._answered.clear()
+        self.signals.conflict.emit(source, target, can_replace)
+        while not self._answered.wait(.1):
+            if self.cancelled.is_set():
+                raise ImportCancelled()
+        return self._answer
+
+    def answer(self, decision, apply_to_all):
+        self._answer = decision
+        if apply_to_all:
+            self._apply_to_all = decision
+        self._answered.set()
+
+    def run(self):
+        try:
+            changes = import_assets(
+                self.root, self.destination, self.sources, self.cancelled,
+                self.signals.progress.emit, self.resolve_conflict, move=self.move,
+            )
+        except Exception as exc:
+            self.signals.finished.emit(None, exc)
+        else:
+            self.signals.finished.emit(changes, None)
 
 
 class W3MapFileFilterProxy(QSortFilterProxyModel):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, folders_only=False):
         super().__init__(parent)
+        self.folders_only = folders_only
         self.show_system_files = False
         self.setDynamicSortFilter(True)
         self.setRecursiveFilteringEnabled(True)
@@ -103,7 +189,11 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
         index = model.index(source_row, 0, source_parent)
         if not index.isValid():
             return False
-        if model.isDir(index) or self.show_system_files:
+        if model.isDir(index):
+            return True
+        if self.folders_only:
+            return False
+        if self.show_system_files:
             return True
         return not _is_system_map_file(model.fileName(index))
 
@@ -111,7 +201,9 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
 # ─────────────────────────── dialog ───────────────────────────
 
 class FileBrowserDialog(QDialog):
-    def __init__(self, extracted_dir: Path, parent=None):
+    assets_changed = Signal(object)
+
+    def __init__(self, extracted_dir: Path, parent=None, *, can_import=lambda: True):
         super().__init__(parent)
         self.setWindowTitle(tr("Файлы карты"))
         self.resize(1100, 750)
@@ -121,18 +213,22 @@ class FileBrowserDialog(QDialog):
         self._current_dir = self._root
         self._clipboard: list[Path] = []
         self._clipboard_is_cut = False
+        self._import_task = None
+        self._can_import = can_import
 
         # Модель
         self.model = W3MapFileSystemModel(self)
         self.model.setRootPath(str(self._root))
-        self.model.fileRenamed.connect(self._on_file_renamed)
+        self.model.transfer_requested.connect(self._start_import)
         self.proxy = W3MapFileFilterProxy(self)
         self.proxy.setSourceModel(self.model)
 
         # Левый tree
         self.tree = QTreeView()
-        self.tree.setModel(self.proxy)
-        self.tree.setRootIndex(self.proxy.mapFromSource(self.model.index(str(self._root))))
+        self.tree_proxy = W3MapFileFilterProxy(self, folders_only=True)
+        self.tree_proxy.setSourceModel(self.model)
+        self.tree.setModel(self.tree_proxy)
+        self.tree.setRootIndex(self.tree_proxy.mapFromSource(self.model.index(str(self._root))))
         self.tree.setColumnHidden(1, True)
         self.tree.setColumnHidden(2, True)
         self.tree.setColumnHidden(3, True)
@@ -142,9 +238,11 @@ class FileBrowserDialog(QDialog):
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
-        # Двойной клик в дереве — навигация. Одиночный клик — только
-        # выделение (чтобы можно было перетащить папку в корень).
-        self.tree.doubleClicked.connect(self._on_tree_double_click)
+        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tree.clicked.connect(lambda index: self._navigate_to(self._path(index)))
+        self.tree.doubleClicked.connect(lambda index: self._rename_selected([self._path(index)]))
+        self.tree.selectionModel().selectionChanged.connect(self._on_list_selection_changed)
 
         # Правый list
         self.list_view = QListView()
@@ -156,6 +254,7 @@ class FileBrowserDialog(QDialog):
         self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
         self.list_view.setDefaultDropAction(Qt.MoveAction)
         self.list_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.list_view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list_view.customContextMenuRequested.connect(self._list_menu)
         self.list_view.doubleClicked.connect(self._on_double_click)
@@ -185,6 +284,7 @@ class FileBrowserDialog(QDialog):
 
         # Splitter
         splitter = QSplitter(Qt.Horizontal)
+        self._browser_pane = splitter
         splitter.addWidget(self.tree)
 
         right_w = QWidget()
@@ -198,7 +298,7 @@ class FileBrowserDialog(QDialog):
         splitter.setStretchFactor(1, 3)
 
         # Кнопки
-        self.add_file_btn = QPushButton("Добавить файл...")
+        self.add_file_btn = QPushButton("Добавить файлы...")
         self.add_folder_btn = QPushButton("Добавить папку...")
         self.mkdir_btn = QPushButton("Создать папку...")
         self.move_to_btn = QPushButton("Переместить в...")
@@ -208,7 +308,9 @@ class FileBrowserDialog(QDialog):
         self.show_system_files.setChecked(False)
         self.show_system_files.toggled.connect(self._set_show_system_files)
 
-        row = QHBoxLayout()
+        self._tools = QWidget()
+        row = QHBoxLayout(self._tools)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.add_file_btn)
         row.addWidget(self.add_folder_btn)
         row.addWidget(self.mkdir_btn)
@@ -220,58 +322,69 @@ class FileBrowserDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
+        self._close_buttons = buttons
+
+        self._import_status = QLabel()
+        self._import_status.setTextFormat(Qt.PlainText)
+        self._import_status.setWordWrap(True)
+        self._import_progress = QProgressBar()
+        self._cancel_import_btn = QPushButton(tr("Отменить"))
+        self._cancel_import_btn.clicked.connect(self._cancel_import)
+        self._import_panel = QWidget()
+        import_layout = QVBoxLayout(self._import_panel)
+        import_layout.setContentsMargins(0, 0, 0, 0)
+        import_layout.addWidget(self._import_status)
+        progress_row = QHBoxLayout()
+        progress_row.addWidget(self._import_progress, 1)
+        progress_row.addWidget(self._cancel_import_btn)
+        import_layout.addLayout(progress_row)
+        self._import_panel.hide()
 
         lay = QVBoxLayout(self)
-        lay.addLayout(row)
+        lay.addWidget(self._tools)
         lay.addWidget(splitter, 1)
+        lay.addWidget(self._import_panel)
         lay.addWidget(buttons)
 
         self.add_file_btn.clicked.connect(self._add_file)
         self.add_folder_btn.clicked.connect(self._add_folder)
-        self.mkdir_btn.clicked.connect(self._mkdir)
-        self.move_to_btn.clicked.connect(self._move_to_dialog)
-        self.delete_btn.clicked.connect(self._delete)
+        self.mkdir_btn.clicked.connect(lambda: self._mkdir())
+        self.move_to_btn.clicked.connect(lambda: self._move_to_dialog(self._active_selection()))
+        self.delete_btn.clicked.connect(lambda: self._delete(self._active_selection()))
         self.rebuild_imp_btn.clicked.connect(self._rebuild_imp)
 
         self.list_view.selectionModel().selectionChanged.connect(
             self._on_list_selection_changed)
 
-        # Debounce imp
-        self._imp_timer = QTimer(self)
-        self._imp_timer.setSingleShot(True)
-        self._imp_timer.setInterval(200)
-        self._imp_timer.timeout.connect(self._rebuild_imp)
-
+        self._active_view = self.list_view
+        for view in (self.tree, self.list_view):
+            view.installEventFilter(self)
         self._setup_actions()
         self._navigate_to(self._root)
 
     # ─────────── shortcuts ───────────
 
     def _setup_actions(self):
-        def mk(shortcut, slot):
-            a = QAction(self.list_view)
-            if isinstance(shortcut, (list, tuple)):
-                a.setShortcuts([QKeySequence(s) for s in shortcut])
-            else:
-                a.setShortcut(QKeySequence(shortcut))
-            a.setShortcutContext(Qt.WidgetWithChildrenShortcut)
-            a.triggered.connect(slot)
-            self.list_view.addAction(a)
-            return a
+        for view in (self.tree, self.list_view):
+            def add_action(shortcuts, slot):
+                action = QAction(view)
+                action.setShortcuts(shortcuts)
+                action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+                action.triggered.connect(slot)
+                view.addAction(action)
 
-        self.act_copy = mk(QKeySequence.Copy, self._copy_selection)
-        self.act_cut = mk(QKeySequence.Cut, self._cut_selection)
-        self.act_paste = mk(QKeySequence.Paste, self._paste)
-        self.act_delete = mk(QKeySequence.Delete, self._delete)
-        self.act_rename = mk(Qt.Key_F2, self._rename_selected)
-        self.act_up = mk([Qt.Key_Backspace, "Alt+Up"], self._navigate_up)
+            add_action(QKeySequence.Copy, lambda _checked=False, v=view: self._copy_selection(self._selected_paths(v)))
+            add_action(QKeySequence.Cut, lambda _checked=False, v=view: self._cut_selection(self._selected_paths(v)))
+            add_action(QKeySequence.Paste, lambda: self._paste(self._current_dir))
+            add_action(QKeySequence.Delete, lambda _checked=False, v=view: self._delete(self._selected_paths(v)))
+            add_action([QKeySequence(Qt.Key_F2)],
+                       lambda _checked=False, v=view: self._rename_selected(self._selected_paths(v)))
+            add_action([QKeySequence(Qt.Key_Backspace), QKeySequence("Alt+Up")], self._navigate_up)
 
     # ─────────── навигация ───────────
 
     def _source_index(self, index: QModelIndex) -> QModelIndex:
-        if index.isValid() and index.model() is self.proxy:
-            return self.proxy.mapToSource(index)
-        return index
+        return index.model().mapToSource(index) if index.isValid() else index
 
     def _path(self, index: QModelIndex) -> Path:
         source_index = self._source_index(index)
@@ -294,16 +407,23 @@ class FileBrowserDialog(QDialog):
             path = path.parent
 
         self._current_dir = path
-        idx = self.proxy.mapFromSource(self.model.index(str(path)))
-        if idx.isValid():
-            self.list_view.setRootIndex(idx)
-            # Развернуть родителей в дереве
-            parent = idx.parent()
-            while parent.isValid():
-                self.tree.setExpanded(parent, True)
-                parent = parent.parent()
-            # Не меняем текущий индекс, чтобы не сломать выделение
-            # папок при перемещении. Просто скроллим к нужному.
+        source = self.model.index(str(path))
+        index = self.proxy.mapFromSource(source)
+        if index.isValid() and index != self.list_view.rootIndex():
+            self.list_view.clearSelection()
+            self.list_view.setRootIndex(index)
+
+        index = self.tree_proxy.mapFromSource(source)
+        if index.isValid():
+            if path == self._root:
+                self.tree.clearSelection()
+            else:
+                parent = index.parent()
+                while parent.isValid() and parent != self.tree.rootIndex():
+                    self.tree.setExpanded(parent, True)
+                    parent = parent.parent()
+                self.tree.setCurrentIndex(index)
+                self.tree.scrollTo(index)
 
         self._update_breadcrumb()
         self._update_delete_button()
@@ -317,14 +437,6 @@ class FileBrowserDialog(QDialog):
             return
         self._navigate_to(self._current_dir.parent)
 
-    def _on_tree_double_click(self, index):
-        """Двойной клик в дереве — навигация внутрь папки."""
-        if not index.isValid():
-            return
-        p = self._path(index)
-        if p.is_dir():
-            self._navigate_to(p)
-
     def _on_double_click(self, index):
         """Двойной клик в списке — навигация внутрь папки."""
         if not index.isValid():
@@ -337,14 +449,11 @@ class FileBrowserDialog(QDialog):
 
     def _open_preview(self, path: Path):
         suffix = path.suffix.casefold()
-        if suffix in {".mdx", ".mdl"}:
+        if suffix in _MODEL_EXTENSIONS:
             self._preview_model(path)
-        elif suffix in {".blp", ".png", ".jpg", ".jpeg", ".bmp", ".tga"}:
+        elif suffix in _IMAGE_EXTENSIONS:
             self._preview_image(path)
-        elif suffix in {
-            ".txt", ".j", ".ai", ".pld", ".lua", ".ini", ".slk",
-            ".fdf", ".toc", ".xml", ".json", ".wts", ".cfg", ".md",
-        }:
+        elif suffix in _TEXT_EXTENSIONS:
             self._edit_text(path)
         else:
             self._preview_hex(path)
@@ -374,7 +483,6 @@ class FileBrowserDialog(QDialog):
             from PIL import Image
             import io
             if path.suffix.casefold() == ".blp":
-                from blp import decode_blp_file
                 decoded = decode_blp_file(path)
                 image = Image.frombytes("RGBA", (decoded.width, decoded.height), decoded.rgba)
             else:
@@ -448,10 +556,11 @@ class FileBrowserDialog(QDialog):
 
     def _save_text_file(self, path: Path, editor: QPlainTextEdit,
                         encoding: str, dialog: QDialog):
+        if self.is_importing or not self._can_import():
+            return
         try:
             path.write_bytes(editor.toPlainText().encode(encoding))
-            self._modified = True
-            self._rebuild_imp()
+            self._notify_changes(AssetChanges(added=(asset_name(path, self._root),)))
             dialog.accept()
         except Exception as exc:
             QMessageBox.critical(self, tr("Ошибка сохранения"), str(exc))
@@ -532,377 +641,323 @@ class FileBrowserDialog(QDialog):
 
     # ─────────── выбор ───────────
 
-    def _selected_paths(self) -> list[Path]:
-        return [self._path(idx)
-                for idx in self.list_view.selectedIndexes()
-                if idx.isValid()]
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.FocusIn and watched in (self.tree, self.list_view):
+            self._active_view = watched
+            self._update_delete_button()
+        return super().eventFilter(watched, event)
 
-    def _current_target_dir(self) -> Path:
-        sel = self._selected_paths()
-        if len(sel) == 1 and sel[0].is_dir():
-            return sel[0]
-        return self._current_dir
+    def _selected_paths(self, view) -> list[Path]:
+        return [self._path(idx) for idx in view.selectedIndexes() if idx.isValid()]
+
+    def _active_selection(self):
+        return self._selected_paths(self._active_view)
+
+    def _mutable_paths(self, paths):
+        return [
+            path for path in paths
+            if path.exists() and _is_inside(path, self._root)
+            and not path.is_symlink() and not path.is_junction()
+            and not is_protected_asset(path, self._root)
+        ]
 
     def _on_list_selection_changed(self, *_):
-        self._update_delete_button()
+        if hasattr(self, "_active_view"):
+            self._update_delete_button()
 
     def _update_delete_button(self):
-        allowed = [p for p in self._selected_paths()
-                   if not _is_protected_name(p.name)]
-        enabled = bool(allowed)
+        enabled = bool(self._mutable_paths(self._active_selection()))
         self.delete_btn.setEnabled(enabled)
-        if hasattr(self, "act_delete"):
-            self.act_delete.setEnabled(enabled)
+        self.move_to_btn.setEnabled(enabled)
 
-    # ─────────── copy / cut / paste ───────────
-
-    def _copy_selection(self):
-        paths = [p for p in self._selected_paths()
-                 if not _is_protected_name(p.name)]
-        if not paths:
-            return
-        self._clipboard = paths
-        self._clipboard_is_cut = False
-
-    def _cut_selection(self):
-        paths = [p for p in self._selected_paths()
-                 if not _is_protected_name(p.name)]
-        if not paths:
-            return
-        self._clipboard = paths
-        self._clipboard_is_cut = True
-
-    def _paste(self, target_dir: Path | None = None):
-        if not self._clipboard:
-            return
-        dest = (target_dir if target_dir is not None
-                else self._current_target_dir())
-        if not dest.is_dir():
-            QMessageBox.warning(self, tr("Ошибка"),
-                                "Целевая папка не существует.")
-            return
-
-        errors: list[str] = []
-        done = 0
-        for src in list(self._clipboard):
-            if not src.exists():
-                errors.append(f"{src.name}: источник не найден")
-                continue
-            if src.is_dir() and _is_inside(dest, src):
-                errors.append(
-                    f"{src.name}: нельзя вставить папку в саму себя")
-                continue
-            target = dest / src.name
-            if target.resolve() == src.resolve():
-                continue
-            if target.exists():
-                target = _resolve_conflict(target)
-            try:
-                if self._clipboard_is_cut:
-                    shutil.move(str(src), str(target))
-                else:
-                    if src.is_dir():
-                        shutil.copytree(str(src), str(target))
-                    else:
-                        shutil.copy2(str(src), str(target))
-                done += 1
-            except Exception as e:
-                errors.append(f"{src.name}: {e}")
-
-        if self._clipboard_is_cut:
-            self._clipboard = []
+    def _copy_selection(self, paths):
+        paths = self._mutable_paths(paths)
+        if paths:
+            self._clipboard = paths
             self._clipboard_is_cut = False
 
-        if done:
-            self._modified = True
-            self._rebuild_imp()
-        if errors:
-            QMessageBox.warning(
-                self, tr("Ошибки вставки"),
-                f"Вставлено: {done}\nОшибок: {len(errors)}\n\n"
-                + "\n".join(errors[:10]))
+    def _cut_selection(self, paths):
+        paths = self._mutable_paths(paths)
+        if paths:
+            self._clipboard = paths
+            self._clipboard_is_cut = True
 
-    # ─────────── move to... ───────────
+    def _paste(self, target_dir):
+        self._clipboard = [path for path in self._clipboard if path.exists()]
+        self._start_import(self._clipboard, target_dir, self._clipboard_is_cut)
 
-    def _move_to_dialog(self):
-        sel = [p for p in self._selected_paths()
-               if not _is_protected_name(p.name)]
-        if not sel:
-            QMessageBox.information(
-                self, "Переместить",
-                "Сначала выберите файлы или папки.")
-            return
-
-        dlg = QFileDialog(self, tr("Переместить в папку"))
-        dlg.setFileMode(QFileDialog.Directory)
-        dlg.setOption(QFileDialog.ShowDirsOnly, True)
-        dlg.setDirectory(str(self._current_dir))
-        if dlg.exec() != QDialog.Accepted:
-            return
-
-        target_dir = Path(dlg.selectedFiles()[0]).resolve()
-        if not _is_inside(target_dir, self._root):
-            QMessageBox.warning(
-                self, tr("Ошибка"),
-                "Целевая папка должна быть внутри карты.")
-            return
-
-        errors: list[str] = []
-        done = 0
-        for src in sel:
-            if src.is_dir() and _is_inside(target_dir, src):
-                errors.append(
-                    f"{src.name}: нельзя переместить папку в саму себя")
-                continue
-            dst = target_dir / src.name
-            if dst.resolve() == src.resolve():
-                continue
-            if dst.exists():
-                dst = _resolve_conflict(dst)
-            try:
-                shutil.move(str(src), str(dst))
-                done += 1
-            except Exception as e:
-                errors.append(f"{src.name}: {e}")
-
-        if done:
-            self._modified = True
-            self._rebuild_imp()
-            self._navigate_to(target_dir)
-        if errors:
-            QMessageBox.warning(
-                self, "Ошибки перемещения",
-                f"Перемещено: {done}\nОшибок: {len(errors)}\n\n"
-                + "\n".join(errors[:10]))
-
-    # ─────────── delete / rename ───────────
-
-    def _delete(self):
-        paths = self._selected_paths()
+    def _move_to_dialog(self, paths):
+        paths = self._mutable_paths(paths)
         if not paths:
             return
-        allowed = [p for p in paths if not _is_protected_name(p.name)]
-        if not allowed:
-            QMessageBox.information(
-                self, "Удаление",
-                "Выбраны только защищённые файлы карты — "
-                "удалить нельзя.")
+        target = QFileDialog.getExistingDirectory(
+            self, tr("Переместить в папку"), str(self._current_dir))
+        if target:
+            self._start_import(paths, Path(target), True)
+
+    def _asset_files(self, path):
+        if path.is_dir():
+            return tuple(asset_name(file, self._root) for file in path.rglob("*") if file.is_file())
+        return (asset_name(path, self._root),)
+
+    def _notify_changes(self, changes):
+        if not changes.changed:
+            return
+        self._modified = True
+        self.assets_changed.emit(changes)
+
+    def _delete(self, paths):
+        paths = self._mutable_paths(paths)
+        if not paths or self.is_importing or not self._can_import():
             return
         if QMessageBox.question(
-                self, tr("Удалить"),
-                f"Удалить {len(allowed)} файл(ов)/папок БЕЗВОЗВРАТНО?"
+                self, tr("Удалить"), f"Удалить выбранные файлы и папки ({len(paths)})?"
         ) != QMessageBox.Yes:
             return
 
-        errors: list[str] = []
-        done = 0
-        for p in allowed:
-            try:
-                if p.is_dir():
-                    shutil.rmtree(p)
-                else:
-                    p.unlink()
-                done += 1
-            except Exception as e:
-                errors.append(f"{p.name}: {e}")
+        try:
+            removed = tuple(name for path in paths for name in self._asset_files(path))
+            changes = AssetChanges(removed=removed, folders_changed=any(path.is_dir() for path in paths))
+            with TemporaryDirectory(prefix=".asset-delete-", dir=self._root.parent) as temp:
+                stage = Path(temp)
+                moved = []
+                try:
+                    for index, path in enumerate(paths):
+                        backup = stage / str(index)
+                        path.rename(backup)
+                        moved.append((backup, path))
+                    if removed:
+                        update_asset_manifest(self._root, changes, stage / "imports.tmp")
+                except Exception:
+                    for backup, original in reversed(moved):
+                        backup.rename(original)
+                    raise
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Ошибки удаления"), str(exc))
+            return
 
-        if done:
-            self._modified = True
-            self._rebuild_imp()
-            if not self._current_dir.exists():
-                self._navigate_root()
-        if errors:
-            QMessageBox.critical(
-                self, "Ошибки удаления",
-                f"Удалено: {done}\nОшибок: {len(errors)}\n\n"
-                + "\n".join(errors[:10]))
+        if not self._current_dir.is_dir():
+            self._navigate_root()
+        self._notify_changes(changes)
 
-    def _rename_selected(self):
-        sel = self._selected_paths()
-        if len(sel) != 1:
+    def _valid_name(self, name):
+        return (bool(name.strip()) and name not in {".", ".."}
+                and not name.endswith((" ", "."))
+                and not any(character in name for character in '<>:"/\\|?*'))
+
+    def _rename_selected(self, paths):
+        paths = self._mutable_paths(paths)
+        if len(paths) != 1 or self.is_importing or not self._can_import():
             return
-        p = sel[0]
-        if _is_protected_name(p.name):
+        path = paths[0]
+        name, ok = QInputDialog.getText(self, tr("Переименовать"), "Новое имя:", text=path.name)
+        if not ok or name == path.name:
             return
-        new_name, ok = QInputDialog.getText(
-            self, tr("Переименовать"), "Новое имя:", text=p.name)
-        if not ok or not new_name or new_name == p.name:
+        if not self._valid_name(name):
+            QMessageBox.warning(self, tr("Ошибка"), "Укажите допустимое имя.")
             return
-        new_path = p.parent / new_name
-        if new_path.exists():
-            QMessageBox.warning(
-                self, tr("Ошибка"),
-                "Файл с таким именем уже существует.")
+        target = path.with_name(name)
+        if is_protected_asset(target, self._root) or (
+                target != path and any(p.name.casefold() == name.casefold() for p in path.parent.iterdir())):
+            QMessageBox.warning(self, tr("Ошибка"), "Это имя уже занято или защищено.")
+            return
+        current = self._current_dir
+        is_dir = path.is_dir()
+        try:
+            removed = self._asset_files(path)
+            with TemporaryDirectory(prefix=".asset-rename-", dir=self._root.parent) as temp:
+                path.rename(target)
+                try:
+                    changes = AssetChanges(self._asset_files(target), removed, is_dir)
+                    if removed:
+                        update_asset_manifest(self._root, changes, Path(temp) / "imports.tmp")
+                except Exception:
+                    target.rename(path)
+                    raise
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Ошибка"), str(exc))
+            return
+        if current.is_relative_to(path):
+            self._navigate_to(target / current.relative_to(path))
+        self._notify_changes(changes)
+
+    def _mkdir(self, base=None):
+        if self.is_importing or not self._can_import():
+            return
+        base = base or self._current_dir
+        name, ok = QInputDialog.getText(self, "Создать папку", "Имя папки:")
+        if not ok:
+            return
+        if not self._valid_name(name) or is_protected_asset(base / name, self._root):
+            QMessageBox.warning(self, tr("Ошибка"), "Укажите допустимое имя.")
             return
         try:
-            p.rename(new_path)
-            self._modified = True
-            self._rebuild_imp()
-        except Exception as e:
-            QMessageBox.critical(self, tr("Ошибка"), str(e))
-
-    # ─────────── add ───────────
-
-    def _mkdir(self):
-        d = self._current_dir
-        name, ok = QInputDialog.getText(
-            self, "Создать папку", "Имя папки:")
-        if ok and name:
-            try:
-                (d / name).mkdir(parents=True, exist_ok=True)
-                self._modified = True
-                self._rebuild_imp()
-            except Exception as e:
-                QMessageBox.critical(self, tr("Ошибка"), str(e))
+            (base / name).mkdir()
+            self._notify_changes(AssetChanges(folders_changed=True))
+        except OSError as exc:
+            QMessageBox.critical(self, tr("Ошибка"), str(exc))
 
     def _add_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Файл для импорта", str(self._current_dir))
-        if not path:
-            return
-        src = Path(path)
-        dst = self._current_dir / src.name
-        if dst.exists():
-            QMessageBox.warning(
-                self, tr("Ошибка"),
-                "Файл с таким именем уже существует.")
-            return
-        try:
-            dst.write_bytes(src.read_bytes())
-            self._modified = True
-            self._rebuild_imp()
-        except Exception as e:
-            QMessageBox.critical(self, tr("Ошибка"), str(e))
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Файлы для импорта", str(self._current_dir))
+        self._start_import(paths)
 
     def _add_folder(self):
         path = QFileDialog.getExistingDirectory(
             self, "Папка для импорта", str(self._current_dir))
-        if not path:
+        if path:
+            self._start_import([path])
+
+    @property
+    def is_importing(self):
+        return self._import_task is not None
+
+    def _start_import(self, paths, destination=None, move=False):
+        if not paths or self.is_importing:
             return
-        src = Path(path)
-        dst_base = self._current_dir / src.name
-        if dst_base.exists():
-            if QMessageBox.question(
-                    self, "Папка существует",
-                    f"Папка '{src.name}' уже существует. Объединить?"
-            ) != QMessageBox.Yes:
-                return
-        count = 0
-        for f in src.rglob("*"):
-            if f.is_file():
-                rel = f.relative_to(src)
-                dst = dst_base / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    dst.write_bytes(f.read_bytes())
-                    count += 1
-                except Exception as e:
-                    QMessageBox.warning(self, tr("Ошибка"), f"{dst}: {e}")
-        if count:
-            self._modified = True
-            self._rebuild_imp()
+        if not self._can_import():
+            self._import_status.setText("Дождитесь завершения текущей операции с картой.")
+            self._import_progress.hide()
+            self._cancel_import_btn.hide()
+            self._import_panel.show()
+            return
+        task = _AssetImport(self._root, destination or self._current_dir, tuple(paths), move)
+        self._import_task = task
+        task.signals.progress.connect(self._on_import_progress)
+        task.signals.conflict.connect(self._on_import_conflict)
+        task.signals.finished.connect(self._on_import_finished)
+        for widget in (self._tools, self._browser_pane, self._close_buttons):
+            widget.setEnabled(False)
+        self._import_panel.show()
+        self._import_progress.show()
+        self._cancel_import_btn.show()
+        self._cancel_import_btn.setEnabled(True)
+        self._on_import_progress("Подготовка импорта…", 0, 0)
+        QThreadPool.globalInstance().start(task)
+
+    def _on_import_progress(self, text, current, total):
+        if self._import_task is None or self._import_task.cancelled.is_set():
+            return
+        self._import_status.setText(text)
+        self._import_progress.setRange(0, 100 if total else 0)
+        self._import_progress.setValue(min(100, current * 100 // total) if total else 0)
+        if text == "Обновление списка импортов…":
+            self._cancel_import_btn.setEnabled(False)
+
+    def _cancel_import(self):
+        if self.is_importing:
+            self._import_task.cancelled.set()
+            self._cancel_import_btn.setEnabled(False)
+            self._import_status.setText("Отмена импорта…")
+
+    def _on_import_conflict(self, source, target, can_replace):
+        task = self._import_task
+        if task is None or task.cancelled.is_set():
+            return
+        message = QMessageBox(QMessageBox.Question, "Совпадение имён", "", parent=self)
+        message.setTextFormat(Qt.PlainText)
+        message.setText(f"Имя «{target.name}» уже занято.")
+        message.setInformativeText(f"Источник: {source}\nВ карте: {target.relative_to(self._root)}")
+        apply_to_all = QCheckBox("Применить ко всем конфликтам", message)
+        message.setCheckBox(apply_to_all)
+        replace = message.addButton("Заменить", QMessageBox.DestructiveRole) if can_replace else None
+        keep = message.addButton("Сохранить оба", QMessageBox.ActionRole)
+        skip = message.addButton("Пропустить", QMessageBox.AcceptRole)
+        message.addButton(QMessageBox.Cancel)
+        message.setDefaultButton(skip)
+        message.exec()
+        chosen = message.clickedButton()
+        decisions = {keep: "keep", skip: "skip"}
+        if replace is not None:
+            decisions[replace] = "replace"
+        task.answer(decisions.get(chosen), apply_to_all.isChecked())
+
+    def _on_import_finished(self, changes, error):
+        self._import_task = None
+        for widget in (self._tools, self._browser_pane, self._close_buttons):
+            widget.setEnabled(True)
+        if self.isActiveWindow():
+            self._active_view.setFocus()
+        self._cancel_import_btn.hide()
+        self._import_progress.hide()
+        if error is None:
+            self._notify_changes(changes)
+            if not self._current_dir.is_dir():
+                self._navigate_root()
+            self._import_status.setText(
+                f"Перенос завершён. Файлов: {len(changes.added)}."
+                if changes.changed else "Перенос завершён. Изменений нет.")
+        elif isinstance(error, ImportCancelled):
+            self._import_status.setText("Перенос отменён.")
+        else:
+            self._import_status.setText(f"Ошибка переноса: {error}")
+
+    def reject(self):
+        if not self.is_importing:
+            super().reject()
+
+    def closeEvent(self, event):
+        if self.is_importing:
+            event.ignore()
+        else:
+            super().closeEvent(event)
 
     # ─────────── imp / model ───────────
 
-    def _on_file_renamed(self, *_):
-        self._modified = True
-        if not self._current_dir.exists():
-            self._navigate_root()
-        if not self._imp_timer.isActive():
-            self._imp_timer.start()
-
     def _rebuild_imp(self):
-        imp = self._root / "war3map.imp"
+        if self.is_importing or not self._can_import():
+            return
         try:
-            if imp.exists():
-                imp.unlink()
-            _write_imp(self._root)
-        except Exception as e:
-            print(f"[file_browser] rebuild_imp: {e}")
+            with TemporaryDirectory(prefix=".asset-manifest-", dir=self._root.parent) as temp:
+                stage = Path(temp) / "imports.tmp"
+                _write_imp(self._root, destination=stage)
+                stage.replace(self._root / "war3map.imp")
+            self._notify_changes(AssetChanges(added=("war3map.imp",)))
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Ошибка"), str(exc))
 
     # ─────────── context menus ───────────
 
     def _list_menu(self, pos):
-        idx = self.list_view.indexAt(pos)
-        if idx.isValid() and not self.list_view.selectionModel().isSelected(idx):
-            self.list_view.selectionModel().select(
-                idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
-        menu = QMenu(self)
-        a_copy = menu.addAction(tr("Копировать"))
-        a_cut = menu.addAction("Вырезать")
-        a_paste = menu.addAction(tr("Вставить"))
-        a_paste.setEnabled(bool(self._clipboard))
-        menu.addSeparator()
-        a_rename = menu.addAction(tr("Переименовать"))
-        a_move_to = menu.addAction("Переместить в...")
-        a_delete = menu.addAction(tr("Удалить"))
-        menu.addSeparator()
-        a_open = menu.addAction("Открыть папку")
-        a_preview = menu.addAction("Предпросмотр / текстовый редактор")
-
-        sel = self._selected_paths()
-        has_sel = bool(sel) or idx.isValid()
-        if not has_sel:
-            for a in (a_copy, a_cut, a_rename, a_delete, a_open,
-                      a_move_to, a_preview):
-                a.setEnabled(False)
-        if len(sel) != 1:
-            a_rename.setEnabled(False)
-        if not any(not _is_protected_name(p.name) for p in sel):
-            a_delete.setEnabled(False)
-            a_copy.setEnabled(False)
-            a_cut.setEnabled(False)
-            a_move_to.setEnabled(False)
-        if not (len(sel) == 1 and sel[0].is_dir()):
-            a_open.setEnabled(False)
-        if not (len(sel) == 1 and sel[0].is_file()):
-            a_preview.setEnabled(False)
-
-        chosen = menu.exec(self.list_view.viewport().mapToGlobal(pos))
-        if chosen is None:
-            return
-        if chosen == a_copy:      self._copy_selection()
-        elif chosen == a_cut:     self._cut_selection()
-        elif chosen == a_paste:   self._paste()
-        elif chosen == a_rename:  self._rename_selected()
-        elif chosen == a_move_to: self._move_to_dialog()
-        elif chosen == a_delete:  self._delete()
-        elif chosen == a_open:    self._navigate_to(sel[0])
-        elif chosen == a_preview: self._open_preview(sel[0])
+        self._file_menu(self.list_view, pos)
 
     def _tree_menu(self, pos):
-        idx = self.tree.indexAt(pos)
-        menu = QMenu(self)
-        a_paste = menu.addAction(tr("Вставить сюда"))
-        a_paste.setEnabled(bool(self._clipboard) and idx.isValid())
-        a_new_folder = menu.addAction("Создать папку...")
-        menu.addSeparator()
-        a_open = menu.addAction("Открыть в списке")
-        a_open.setEnabled(idx.isValid())
+        self._file_menu(self.tree, pos)
 
-        chosen = menu.exec(self.tree.viewport().mapToGlobal(pos))
-        if chosen is None:
-            return
-        if chosen == a_paste and idx.isValid():
-            p = self._path(idx)
-            if p.is_dir():
-                self._paste(target_dir=p)
-        elif chosen == a_new_folder:
-            base = (self._path(idx)
-                    if idx.isValid() else self._root)
-            name, ok = QInputDialog.getText(
-                self, "Создать папку", "Имя папки:")
-            if ok and name:
-                try:
-                    (base / name).mkdir(parents=True, exist_ok=True)
-                    self._modified = True
-                    self._rebuild_imp()
-                except Exception as e:
-                    QMessageBox.critical(self, tr("Ошибка"), str(e))
-        elif chosen == a_open and idx.isValid():
-            p = self._path(idx)
-            if p.is_dir():
-                self._navigate_to(p)
+    def _file_menu(self, view, pos):
+        index = view.indexAt(pos)
+        paths = []
+        if index.isValid():
+            selection = view.selectionModel()
+            if not selection.isSelected(index):
+                selection.setCurrentIndex(index, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+            paths = self._selected_paths(view)
+
+        path = paths[0] if len(paths) == 1 else None
+        target = path if path is not None and path.is_dir() else self._current_dir
+        mutable = self._mutable_paths(paths)
+        menu = QMenu(self)
+
+        def add_action(label, enabled, slot):
+            action = menu.addAction(label)
+            action.setEnabled(enabled)
+            action.triggered.connect(slot)
+
+        add_action("Копировать", bool(mutable), lambda: self._copy_selection(paths))
+        add_action("Вырезать", bool(mutable), lambda: self._cut_selection(paths))
+        add_action("Вставить сюда", bool(self._clipboard), lambda: self._paste(target))
+        menu.addSeparator()
+        add_action("Создать папку…", True, lambda: self._mkdir(target))
+        add_action("Переименовать", len(paths) == len(mutable) == 1, lambda: self._rename_selected(paths))
+        add_action("Переместить в…", bool(mutable), lambda: self._move_to_dialog(paths))
+        add_action("Удалить", bool(mutable), lambda: self._delete(paths))
+        if path is not None:
+            menu.addSeparator()
+            if path.is_dir():
+                add_action("Открыть папку", True, lambda: self._navigate_to(path))
+            else:
+                add_action("Предпросмотр / текстовый редактор", True, lambda: self._open_preview(path))
+        menu.exec(view.viewport().mapToGlobal(pos))
 
     # ─────────── properties ───────────
 

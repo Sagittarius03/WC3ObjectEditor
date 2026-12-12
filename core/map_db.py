@@ -25,10 +25,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import io
+import json
 import logging
 import os
 import shutil
 import sqlite3
+from zipfile import BadZipFile, ZipFile
+from zlib import crc32
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
@@ -96,9 +99,11 @@ class MapSession:
         self._terrain_changes: set[str] = set()
         self._imports_changed = False
         self._deleted_imports: set[str] = set()
+        self._external_imports: set[str] = set()
         self._logger: logging.Logger | None = None
         self._source_snapshot = self.work_dir / "_opened_map_snapshot" / self.map_path.name
         self._source_signature = None
+        self._open_cache = self.work_dir / "open-cache-v1.zip"
 
     def __enter__(self):
         self.open()
@@ -172,17 +177,24 @@ class MapSession:
     #  ОТКРЫТИЕ
     # ══════════════════════════════════════════════════════
 
-    def open(self, *, force_reimport: bool = False) -> None:
+    def open(self, *, force_reimport: bool = False, use_cache: bool = False) -> None:
         self.work_dir.mkdir(parents=True, exist_ok=True)
+        if self.extracted_dir.is_symlink() or self.extracted_dir.is_junction():
+            raise ValueError("Рабочий каталог карты не должен быть ссылкой.")
         self.extracted_dir.mkdir(parents=True, exist_ok=True)
         self._setup_logging()
         self.log(f"=== Открытие карты: {self.map_path}")
         self.log(f"Лог: {self.log_path}")
 
-        if force_reimport:
-            self.log("force_reimport=True — extracted/ будет полностью "
-                     "пересоздан (карта — источник истины)")
+        before = self._archive_signature(self.map_path)
+        cache_key = self._open_cache_key() if use_cache and not force_reimport else None
+        cached = False
+        if cache_key is not None:
+            cached = self._restore_open_cache(cache_key)
+        if not cached and (force_reimport or use_cache):
             self._clean_dir(self.extracted_dir)
+            if any(self.extracted_dir.iterdir()):
+                raise OSError(f"Не удалось очистить каталог карты: {self.extracted_dir}")
 
         extracted_files = None
         if not any(self.extracted_dir.iterdir()):
@@ -201,7 +213,7 @@ class MapSession:
         else:
             self.log("extracted/ уже существует — переиспользую")
 
-        if not (self.extracted_dir / "war3map.imp").is_file():
+        if not cached and not (self.extracted_dir / "war3map.imp").is_file():
             with MPQ(self.map_path) as mpq:
                 mpq._extract_file_robust(
                     "war3map.imp", self.extracted_dir, verbose=False)
@@ -217,7 +229,9 @@ class MapSession:
                 else:
                     self.log("  war3map.db в архиве не найден")
 
-        if self.db_path.exists():
+        if cached:
+            self.log("Использую подготовленные файлы и БД из кэша открытия.")
+        elif self.db_path.exists():
             self.log(f"war3map.db найден: {self.db_path}")
             init_db(str(self.db_path), reset=False,
                     allow_auto_migrate=True)
@@ -261,6 +275,84 @@ class MapSession:
         self._source_snapshot.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(self.map_path, self._source_snapshot)
         self._source_signature = self._archive_signature(self.map_path)
+        if self._source_signature != before:
+            raise RuntimeError("Карта изменилась во время открытия. Откройте её повторно.")
+        if cache_key is not None and not cached:
+            self._save_open_cache(cache_key)
+
+    def _open_cache_key(self):
+        with self.map_path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return {"archive": digest, "template": self._template_signature(),
+                "schema": REQUIRED_SCHEMA_VERSION, "version": 1}
+
+    def _restore_open_cache(self, key):
+        try:
+            with ZipFile(self._open_cache) as baseline:
+                if json.loads(baseline.comment) != key:
+                    return False
+                if DB_IN_MAP not in baseline.namelist():
+                    return False
+                self._restore_cached_files(baseline)
+            self._check_schema()
+            return True
+        except (OSError, ValueError, RuntimeError, KeyError, BadZipFile, sqlite3.Error):
+            self._clean_dir(self.extracted_dir)
+            if any(self.extracted_dir.iterdir()):
+                raise OSError(f"Не удалось очистить повреждённый кэш: {self.extracted_dir}")
+            return False
+
+    def _restore_cached_files(self, baseline):
+        members = {info.filename: info for info in baseline.infolist()}
+        existing = {}
+        safe = not self.extracted_dir.is_symlink() and not self.extracted_dir.is_junction()
+        for folder, directories, files in os.walk(self.extracted_dir):
+            directory = Path(folder)
+            if not safe or any((directory / d).is_symlink() or (directory / d).is_junction()
+                               for d in directories):
+                safe = False
+                break
+            for name in files:
+                path = directory / name
+                relative = path.relative_to(self.extracted_dir).as_posix()
+                if relative not in members or path.is_symlink():
+                    safe = False
+                    break
+                existing[relative] = path
+            if not safe:
+                break
+        if not safe:
+            self._clean_dir(self.extracted_dir)
+            if any(self.extracted_dir.iterdir()):
+                raise OSError("Не удалось очистить рабочий каталог перед восстановлением кэша.")
+            existing.clear()
+        restored = 0
+        for name, info in members.items():
+            path = existing.get(name)
+            if path is not None and path.stat().st_size == info.file_size:
+                crc = 0
+                with path.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        crc = crc32(block, crc)
+                if crc == info.CRC:
+                    continue
+            baseline.extract(info, self.extracted_dir)
+            restored += 1
+        self.log(f"Кэш открытия: повторно использовано {len(members)-restored} файлов, восстановлено {restored}.")
+
+    def _save_open_cache(self, key):
+        try:
+            with TemporaryDirectory(prefix="cache-stage-", dir=self.work_dir) as name:
+                stage = Path(name) / "baseline.zip"
+                with ZipFile(stage, "w", strict_timestamps=False) as baseline:
+                    baseline.comment = json.dumps(key).encode("utf-8")
+                    for folder, _, files in os.walk(self.extracted_dir):
+                        for file in files:
+                            path = Path(folder) / file
+                            baseline.write(path, path.relative_to(self.extracted_dir))
+                stage.replace(self._open_cache)
+        except OSError as exc:
+            self.log(f"Кэш открытия недоступен: {exc}")
 
     @staticmethod
     def _archive_signature(path: Path):
@@ -272,12 +364,29 @@ class MapSession:
         self.map_path = Path(path).resolve()
         shutil.copy2(self.map_path, self._source_snapshot)
         self._source_signature = self._archive_signature(self.map_path)
+        self._deleted_imports.clear()
+        self._imports_changed = False
+
+    def register_imports(self, paths, removed=()) -> None:
+        new_names = {name.casefold() for name in paths}
+        self._deleted_imports = {name for name in self._deleted_imports
+                                 if name.casefold() not in new_names}
+        self._deleted_imports.update(name for name in removed if name.casefold() not in new_names)
+        self._external_imports.update(paths)
+        if paths or removed:
+            self._external_imports.add("war3map.imp")
 
     def _clean_dir(self, path: Path) -> None:
         """Полностью очистить каталог (все файлы и подкаталоги)."""
+        if path.is_symlink() or path.is_junction():
+            raise ValueError("Рабочий каталог карты не должен быть ссылкой.")
         for p in list(path.iterdir()):
             try:
-                if p.is_dir():
+                if p.is_symlink():
+                    p.unlink()
+                elif p.is_junction():
+                    p.rmdir()
+                elif p.is_dir():
                     shutil.rmtree(p, ignore_errors=True)
                 else:
                     p.unlink()
@@ -605,8 +714,10 @@ class MapSession:
 
         # ⚠ war3map.db ВСЕГДА добавляем в архив.
         also_add = {"war3map.db"}
-        if not unlisted_archive or self._imports_changed:
+        if not unlisted_archive or self._imports_changed or self._external_imports:
             also_add.add("war3map.imp")
+        also_add.update(name for name in self._external_imports
+                        if self.extracted_dir.joinpath(*PureWindowsPath(name).parts).is_file())
         also_add |= {p.name for p in written}
         scripts = [name for name in ("war3map.wtg", "war3map.wct", "war3map.j")
                    if (self.extracted_dir / name).is_file()]
@@ -630,7 +741,7 @@ class MapSession:
                    also_add=also_add, verbose=True,
                    update_imp=not unlisted_archive,
                    drop_missing=not unlisted_archive,
-                   also_delete=(self._deleted_imports if unlisted_archive else None),
+                   also_delete=self._deleted_imports,
                    allow_no_listfile=unlisted_archive)
         except Exception:
             if not in_place:
@@ -693,18 +804,15 @@ class MapSession:
                     "не повреждена. Сохраните работу как отдельный файл.") from exc
             self._source_signature = self._archive_signature(self.map_path)
             shutil.copy2(self.map_path, self._source_snapshot)
+            self._deleted_imports.clear()
+            self._imports_changed = False
             target = self.map_path
         else:
             target = stage_target
 
-        # These describe pending archive-table changes, not permanent session
-        # state. Retaining them made a second save try to delete the same MPQ
-        # members again (especially in protected/listfile-less maps).
-        self._deleted_imports.clear()
-        self._imports_changed = False
         return target
 
-    def cleanup(self) -> None:
+    def cleanup(self, *, keep_extracted: bool = False) -> None:
         # Close the per-session log handle before deleting the work tree.
         # On Windows an open FileHandler keeps logs/ (and thus the whole
         # directory) locked even after the database connection is closed.
@@ -723,6 +831,15 @@ class MapSession:
             os.chmod(path, 0o700)
             func(path)
 
+        if self._open_cache.is_file():
+            for child in self.work_dir.iterdir():
+                if child == self._open_cache or (keep_extracted and child == self.extracted_dir):
+                    continue
+                if child.is_dir():
+                    shutil.rmtree(child, onerror=remove_readonly)
+                else:
+                    child.unlink()
+            return
         shutil.rmtree(self.work_dir, onerror=remove_readonly)
         if self.work_dir.exists():
             raise OSError(f"Не удалось полностью удалить рабочую папку: {self.work_dir}")
