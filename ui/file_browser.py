@@ -177,9 +177,8 @@ class _AssetImport(QRunnable):
 
 
 class W3MapFileFilterProxy(QSortFilterProxyModel):
-    def __init__(self, parent=None, *, folders_only=False):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.folders_only = folders_only
         self.show_system_files = False
         self.setDynamicSortFilter(True)
         self.setRecursiveFilteringEnabled(True)
@@ -189,13 +188,8 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
         index = model.index(source_row, 0, source_parent)
         if not index.isValid():
             return False
-        if model.isDir(index):
-            return True
-        if self.folders_only:
-            return False
-        if self.show_system_files:
-            return True
-        return not _is_system_map_file(model.fileName(index))
+        return (model.isDir(index) or self.show_system_files
+                or not _is_system_map_file(model.fileName(index)))
 
 
 # ─────────────────────────── dialog ───────────────────────────
@@ -225,10 +219,8 @@ class FileBrowserDialog(QDialog):
 
         # Левый tree
         self.tree = QTreeView()
-        self.tree_proxy = W3MapFileFilterProxy(self, folders_only=True)
-        self.tree_proxy.setSourceModel(self.model)
-        self.tree.setModel(self.tree_proxy)
-        self.tree.setRootIndex(self.tree_proxy.mapFromSource(self.model.index(str(self._root))))
+        self.tree.setModel(self.proxy)
+        self.tree.setRootIndex(self.proxy.mapFromSource(self.model.index(str(self._root))))
         self.tree.setColumnHidden(1, True)
         self.tree.setColumnHidden(2, True)
         self.tree.setColumnHidden(3, True)
@@ -240,8 +232,8 @@ class FileBrowserDialog(QDialog):
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.tree.setExpandsOnDoubleClick(False)
         self.tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.tree.clicked.connect(lambda index: self._navigate_to(self._path(index)))
-        self.tree.doubleClicked.connect(lambda index: self._rename_selected([self._path(index)]))
+        self.tree.clicked.connect(self._on_tree_clicked)
+        self.tree.doubleClicked.connect(self._on_tree_double_clicked)
         self.tree.selectionModel().selectionChanged.connect(self._on_list_selection_changed)
 
         # Правый list
@@ -413,7 +405,6 @@ class FileBrowserDialog(QDialog):
             self.list_view.clearSelection()
             self.list_view.setRootIndex(index)
 
-        index = self.tree_proxy.mapFromSource(source)
         if index.isValid():
             if path == self._root:
                 self.tree.clearSelection()
@@ -436,6 +427,17 @@ class FileBrowserDialog(QDialog):
         if self._current_dir == self._root:
             return
         self._navigate_to(self._current_dir.parent)
+
+    def _on_tree_clicked(self, index):
+        if self.model.isDir(self._source_index(index)):
+            self._navigate_to(self._path(index))
+
+    def _on_tree_double_clicked(self, index):
+        path = self._path(index)
+        if path.is_dir():
+            self._rename_selected([path])
+        elif path.is_file():
+            self._open_preview(path)
 
     def _on_double_click(self, index):
         """Двойной клик в списке — навигация внутрь папки."""
@@ -934,7 +936,7 @@ class FileBrowserDialog(QDialog):
             paths = self._selected_paths(view)
 
         path = paths[0] if len(paths) == 1 else None
-        target = path if path is not None and path.is_dir() else self._current_dir
+        target = self._current_dir if path is None else path if path.is_dir() else path.parent
         mutable = self._mutable_paths(paths)
         menu = QMenu(self)
 
