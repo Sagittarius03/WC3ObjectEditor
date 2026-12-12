@@ -209,8 +209,8 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
     return staging
 
 
-def _apply_release_info(db_path: Path,
-                       values: dict[str, str], work: Path) -> bytes:
+def _apply_release_info(db_path: Path, values: dict[str, str], work: Path,
+                       original_info: Path) -> bytes:
     """Write the quick-edit strings into a private w3i for this output only."""
     release_db_path = work / "release-info.sqlite"
     source_db = sqlite3.connect(str(db_path))
@@ -233,7 +233,9 @@ def _apply_release_info(db_path: Path,
              values.get("loading_screen_text", "")))
         release_db.commit()
         from .db_to_map import build_w3i
-        w3i = build_w3i(release_db)
+        strings = original_info.with_name("war3map.wts")
+        w3i = build_w3i(release_db, original_info.read_bytes(),
+                        wts=strings.read_bytes() if strings.is_file() else b"")
     finally:
         release_db.close()
         source_db.close()
@@ -466,8 +468,9 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         include_listfile = not options.get("protect_scripts_and_names")
         changed_info = any(value is not None for value in info.values())
         if changed_info:
-            w3i = _apply_release_info(Path(session.db_path), info, work)
-            (staging / "war3map.w3i").write_bytes(w3i)
+            info_path = staging / "war3map.w3i"
+            w3i = _apply_release_info(Path(session.db_path), info, work, info_path)
+            info_path.write_bytes(w3i)
 
         image_path = options.get("loading_screen_image")
         if image_path:

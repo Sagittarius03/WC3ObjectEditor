@@ -1,12 +1,12 @@
 """Options for exporting an optimized Warcraft III map release."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QRectF, QTimer
 import json
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QTabWidget,
@@ -410,33 +410,23 @@ class MapReleaseDialog(QDialog):
             self.loading_editor_button.setEnabled(False)
             return
 
-        from ui.loading_screen_editor import _pil_to_pixmap, compose_loading_artwork
+        from ui.loading_screen_editor import (
+            _paint_loading_bar, _pil_to_pixmap, compose_loading_artwork, loading_preview_size,
+        )
         layout = dict(self.loading_layout)
         layout["enabled"] = bool(layout.get("enabled"))
         if layout.get("source") == "custom":
             layout["custom_text"] = self._release_loading_text()
         else:
             layout["map_parameters"] = self._release_loading_text()
+        from core.loading_screen import PRESET_OUTPUT_SIZE
         artwork = compose_loading_artwork(
-            self._loading_source, layout, layout["map_parameters"])
-        pixmap = _pil_to_pixmap(artwork)
+            self._loading_source, layout, layout["map_parameters"],
+            size=PRESET_OUTPUT_SIZE[self.loading_preset.currentData()])
+        pixmap = _pil_to_pixmap(artwork).scaled(
+            *loading_preview_size(layout), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         painter = QPainter(pixmap)
-        width, height = pixmap.width(), pixmap.height()
-        bar = pixmap.rect().adjusted(int(width * 0.22), 0,
-                                     -int(width * 0.22), 0)
-        bar.setTop(int(height * 0.87))
-        bar.setHeight(max(18, round(height * 0.052)))
-        painter.setPen(QPen(QColor("#16191e"), 3))
-        painter.setBrush(QColor("#08090c"))
-        painter.drawRoundedRect(bar, 7, 7)
-        inner = bar.adjusted(5, 5, -5, -5)
-        inner.setWidth(int(inner.width() * 0.28))
-        gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
-        gradient.setColorAt(0, QColor("#1b8fd2"))
-        gradient.setColorAt(1, QColor("#062b69"))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(inner, 4, 4)
+        _paint_loading_bar(painter, QRectF(pixmap.rect()))
         painter.end()
         self.loading_image_preview.setText("")
         self.loading_image_preview.set_source_pixmap(pixmap)

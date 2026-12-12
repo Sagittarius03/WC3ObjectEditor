@@ -27,6 +27,7 @@ TRIGSTR_* больше не используются — все строки п�
 """
 from __future__ import annotations
 import argparse
+import base64
 import json
 import shutil
 import sqlite3
@@ -61,8 +62,10 @@ def _f32(v): return struct.pack("<f", v or 0.0)
 
 def _cstr(s, max_len=None):
     b = (s or "").encode("utf-8")
+    if b"\x00" in b:
+        raise ValueError("Строка war3map.w3i содержит недопустимый нулевой байт.")
     if max_len and len(b) >= max_len:
-        b = b[:max_len - 1]
+        b = b[:max_len - 1].decode("utf-8", errors="ignore").encode("utf-8")
     return b + b"\x00"
 
 
@@ -79,13 +82,31 @@ def _cfg(db, key, default=None):
 
 
 # ─────────────────── w3i ───────────────────
-def build_w3i(db) -> bytes | None:
+def build_w3i(db, original: bytes | None = None, *, wts: bytes = b"") -> bytes | None:
     row = db.execute("SELECT * FROM map_info WHERE pk=1").fetchone()
     if not row:
         return None
     cols = [d[0] for d in db.execute("SELECT * FROM map_info LIMIT 1").description]
     d = dict(zip(cols, row))
     fmt = d["format_version"] or 25
+    if __package__:
+        from .map_to_db import parse_w3i, parse_wts, WtsResolver
+    else:
+        from map_to_db import parse_w3i, parse_wts, WtsResolver
+    resolver = WtsResolver(parse_wts(wts))
+    previous = None
+    if original is not None:
+        previous = parse_w3i(original, resolver)
+        if fmt != previous["info"]["format_version"]:
+            raise ValueError("Формат war3map.w3i нельзя менять при сохранении карты.")
+        tail, extensions = previous["tail"], previous["extensions"]
+    else:
+        tail = base64.b64decode(_cfg(db, "w3i_tail", ""))
+        extensions = base64.b64decode(_cfg(db, "w3i_extensions", ""))
+        if not tail and db.execute("SELECT 1 FROM map_random_table LIMIT 1").fetchone():
+            raise ValueError("Не найдены исходные данные случайных групп war3map.w3i. Откройте карту заново.")
+    if fmt >= 39 or len(extensions) != (12 if fmt >= 33 else 8 if fmt >= 32 else 0):
+        raise ValueError(f"В базе отсутствуют данные для сохранения формата W3I {fmt}.")
 
     out = bytearray()
     out += _u32(fmt)
@@ -133,7 +154,7 @@ def build_w3i(db) -> bytes | None:
         out += _cstr(d["prologue_text"], 6145)
         out += _cstr(d["prologue_title"], 97)
         out += _cstr(d["prologue_subtitle"], 145)
-    if fmt >= 19:
+    if fmt >= 23:
         fog = json.loads(d["fog"]) if d["fog"] else {
             "type": 0, "start": 0.0, "end": 0.0, "density": 0.0, "color": [0, 0, 0, 0]}
         out += _u32(fog["type"])
@@ -141,14 +162,14 @@ def build_w3i(db) -> bytes | None:
         out += _f32(fog["end"])
         out += _f32(fog["density"])
         out += bytes(fog["color"][:4]).ljust(4, b"\x00")
-    if fmt >= 21:
+    if fmt >= 25:
         w = (d["weather"] or "\x00\x00\x00\x00")
         out += w.encode("ascii", "replace").ljust(4, b"\x00")[:4]
-    if fmt >= 22:
+    if fmt >= 23:
         out += _cstr(d["sound_environment"], 32)
     if fmt >= 23:
         out += (d["light_environment"] or "L").encode("ascii")[:1]
-    if fmt >= 25:
+    if fmt >= 23:
         wt = json.loads(d["water_tint"]) if d["water_tint"] else [0, 0, 0, 0]
         out += bytes(wt[:4]).ljust(4, b"\x00")
     if fmt >= 28:
@@ -156,9 +177,14 @@ def build_w3i(db) -> bytes | None:
     if fmt >= 31:
         out += _u32(d["supported_modes"])
         out += _u32(d["game_data_version"])
+    out += extensions
 
     players = db.execute("SELECT * FROM map_player ORDER BY player_index").fetchall()
     pcols = [c[0] for c in db.execute("SELECT * FROM map_player LIMIT 1").description]
+    internal_ids = [p[pcols.index("internal")] for p in players]
+    if (len(set(internal_ids)) != len(internal_ids)
+            or any(not isinstance(slot, int) or not 0 <= slot < 32 for slot in internal_ids)):
+        raise ValueError("war3map.w3i: номера игроков должны быть уникальными и попадать в диапазон 1–32.")
     out += _u32(len(players))
     for p in players:
         pd = dict(zip(pcols, p))
@@ -184,53 +210,29 @@ def build_w3i(db) -> bytes | None:
         out += _u32(fd["player_mask"])
         out += _cstr(fd["name"], 96)
 
-    upgs = db.execute("SELECT * FROM map_upgrade").fetchall()
-    out += _u32(len(upgs))
-    for pmask, uid, level, avail in upgs:
-        out += _u32(pmask)
-        out += _raw4(uid)
-        out += _u32(level)
-        out += _u32(avail)
-
-    techs = db.execute("SELECT * FROM map_tech").fetchall()
-    out += _u32(len(techs))
-    for pmask, tid in techs:
-        out += _u32(pmask)
-        out += _raw4(tid)
-
-    if fmt >= 12:
-        unit_tables = db.execute(
-            "SELECT * FROM map_random_table WHERE kind='unit' ORDER BY pk").fetchall()
-        tcols = [c[0] for c in db.execute("SELECT * FROM map_random_table LIMIT 1").description]
-        out += _u32(len(unit_tables))
-        for t in unit_tables:
-            td = dict(zip(tcols, t))
-            out += _u32(td["table_number"])
-            out += _cstr(td["name"])
-            positions = db.execute(
-                "SELECT position_number FROM map_random_position WHERE table_pk=? ORDER BY pk",
-                (td["pk"],)).fetchall()
-            out += _u32(len(positions))
-            for (pos,) in positions:
-                out += _u32(pos)
-
-    if fmt >= 24:
-        item_tables = db.execute(
-            "SELECT * FROM map_random_table WHERE kind='item' ORDER BY pk").fetchall()
-        tcols = [c[0] for c in db.execute("SELECT * FROM map_random_table LIMIT 1").description]
-        out += _u32(len(item_tables))
-        for t in item_tables:
-            td = dict(zip(tcols, t))
-            out += _u32(td["table_number"])
-            out += _cstr(td["name"])
-            positions = db.execute(
-                "SELECT position_number FROM map_random_position WHERE table_pk=? ORDER BY pk",
-                (td["pk"],)).fetchall()
-            out += _u32(len(positions))
-            for (pos,) in positions:
-                out += _u32(pos)
-
-    return bytes(out)
+    upgs = db.execute("SELECT player_mask, id, level, available FROM map_upgrade ORDER BY pk").fetchall()
+    techs = db.execute("SELECT player_mask, id FROM map_tech ORDER BY pk").fetchall()
+    if tail == b"\xff" and not upgs and not techs:
+        out += tail
+    else:
+        out += _u32(len(upgs))
+        for pmask, uid, level, avail in upgs:
+            out += _u32(pmask) + _raw4(uid) + _u32(level) + _u32(avail)
+        out += _u32(len(techs))
+        for pmask, tid in techs:
+            out += _u32(pmask) + _raw4(tid)
+        if tail and tail != b"\xff":
+            out += tail
+        else:
+            out += bytes(4 * sum((fmt >= 15, fmt >= 24, fmt in (26, 27))))
+    result = bytes(out)
+    parsed = parse_w3i(result, resolver)
+    if [player["internal"] for player in parsed["players"]] != internal_ids:
+        raise ValueError("Не удалось проверить данные игроков в собранном war3map.w3i.")
+    sections = ("info", "players", "forces", "upgrades", "tech")
+    if previous is not None and all(parsed[key] == previous[key] for key in sections):
+        return original
+    return result
 
 
 # ─────────────────── w3u / w3t / … ───────────────────
@@ -455,7 +457,11 @@ def export_map(map_path: str | Path, db_path: str | Path,
     written: list[tuple[Path, str]] = []
 
     if "w3i" in only:
-        data = build_w3i(db)
+        mpq = MPQ(map_path)
+        original = mpq.extract("war3map.w3i", tmp, verbose=False)
+        wts = mpq.extract("war3map.wts", tmp, verbose=False)
+        data = build_w3i(db, original.read_bytes() if original else None,
+                         wts=wts.read_bytes() if wts else b"")
         if data:
             p = tmp / "war3map.w3i"; p.write_bytes(data)
             written.append((p, "war3map.w3i"))
@@ -519,10 +525,21 @@ def build_files(db_path: str | Path, folder: str | Path,
         only = set(ALL_FILES)
     written: list[Path] = []
     if "w3i" in only:
-        data = build_w3i(db)
+        p = folder / "war3map.w3i"
+        wts = folder / "war3map.wts"
+        previous = p.read_bytes() if p.is_file() else None
+        data = build_w3i(db, previous,
+                         wts=wts.read_bytes() if wts.is_file() else b"")
         if data:
-            p = folder / "war3map.w3i"
-            p.write_bytes(data)
+            if data != previous:
+                handle = tempfile.NamedTemporaryFile(dir=folder, prefix=".w3i-", delete=False)
+                pending = Path(handle.name)
+                try:
+                    with handle:
+                        handle.write(data)
+                    pending.replace(p)
+                finally:
+                    pending.unlink(missing_ok=True)
             written.append(p)
     for ext, kind in OBJECT_KINDS.items():
         if ext not in only:

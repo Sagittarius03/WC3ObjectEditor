@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import sys
 import threading
 import uuid
@@ -2735,6 +2736,8 @@ class MainWindow(QMainWindow):
 
         self.act_map_info = QAction(tr("Свойства карты..."), self)
         self.act_map_info.triggered.connect(self._open_map_info)
+        self.act_scenario = QAction(tr("Свойства сценария…"), self)
+        self.act_scenario.triggered.connect(self._open_scenario)
         self.act_terrain = QAction(tr("Ландшафт…"), self)
         self.act_terrain.triggered.connect(self._open_terrain)
         self.act_regions = QAction(tr("Области карты…"), self)
@@ -2861,7 +2864,7 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_split_map_mix,
             None,
-            self.act_map_info, self.act_terrain, self.act_regions,
+            self.act_map_info, self.act_scenario, self.act_terrain, self.act_regions,
             self.act_folders,
             None,
             self.act_settings,
@@ -4289,6 +4292,24 @@ class MainWindow(QMainWindow):
                 self._update_title()
 
         self._show_tool("map-info", dlg, finished)
+
+    def _open_scenario(self):
+        if self.db is None or self.session is None or self._raise_tool("scenario"):
+            return
+        from ui.scenario_editor import ScenarioEditor
+        try:
+            dialog = ScenarioEditor(self.db, self.session.extracted_dir, self,
+                                    can_apply=lambda: self._save_task is None)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            QMessageBox.warning(self, tr("Свойства сценария"), str(error))
+            return
+
+        def finished(result):
+            if result == QDialog.Accepted:
+                self._dirty = True
+                self._update_title()
+
+        self._show_tool("scenario", dialog, finished)
 
     def _open_import(self):
         if self.db is None or not self._close_tool_windows():

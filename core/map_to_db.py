@@ -112,8 +112,16 @@ class WtsResolver:
 
 # ─────────────────── w3i ───────────────────
 def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
+    def count(offset, minimum_record_size):
+        value, next_offset = _u32(raw, offset)
+        if value > (len(raw) - next_offset) // minimum_record_size:
+            raise ValueError("war3map.w3i: число записей превышает размер файла.")
+        return value, next_offset
+
     off = 0
     fmt, off = _u32(raw, off)
+    if fmt >= 39:
+        raise ValueError(f"Формат war3map.w3i {fmt} пока не поддерживается.")
     saves, off = _u32(raw, off)
     editor_ver, off = _u32(raw, off)
     d: dict = {
@@ -170,7 +178,7 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         pt, off  = _cstr(raw, off, 6145); d["prologue_text"] = resolver.resolve(pt)
         pti, off = _cstr(raw, off, 97);   d["prologue_title"] = resolver.resolve(pti)
         psu, off = _cstr(raw, off, 145);  d["prologue_subtitle"] = resolver.resolve(psu)
-    if fmt >= 19:
+    if fmt >= 23:
         fog_type, off = _u32(raw, off)
         fog_start, off = _f32(raw, off)
         fog_end, off = _f32(raw, off)
@@ -178,13 +186,13 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         r, g, bl, a = raw[off:off + 4]; off += 4
         d["fog"] = {"type": fog_type, "start": fog_start, "end": fog_end,
                     "density": fog_density, "color": [r, g, bl, a]}
-    if fmt >= 21:
+    if fmt >= 25:
         d["weather"] = raw[off:off + 4].decode("ascii", errors="replace"); off += 4
-    if fmt >= 22:
+    if fmt >= 23:
         d["sound_environment"], off = _cstr(raw, off, 32)
     if fmt >= 23:
         d["light_environment"] = chr(raw[off]); off += 1
-    if fmt >= 25:
+    if fmt >= 23:
         d["water_tint"] = list(raw[off:off + 4]); off += 4
     if fmt >= 28:
         d["script_language"], off = _u32(raw, off)
@@ -192,7 +200,14 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         d["supported_modes"], off = _u32(raw, off)
         d["game_data_version"], off = _u32(raw, off)
 
-    n_players, off = _u32(raw, off)
+    extensions_start = off
+    if fmt >= 32:
+        off += 8
+    if fmt >= 33:
+        off += 4
+    extensions = raw[extensions_start:off]
+
+    n_players, off = count(off, 41 if fmt >= 31 else 33)
     players = []
     for _ in range(n_players):
         internal, off = _u32(raw, off)
@@ -216,7 +231,7 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
             "enemy_low": enemy_low, "enemy_high": enemy_high,
         })
 
-    n_forces, off = _u32(raw, off)
+    n_forces, off = count(off, 9)
     forces = []
     for _ in range(n_forces):
         flags, off = _u32(raw, off)
@@ -225,8 +240,18 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         forces.append({"flags": flags, "player_mask": mask,
                        "name": resolver.resolve(fname)})
 
-    n_upg, off = _u32(raw, off)
-    upgs = []
+    after_forces = off
+    upgs, techs, tables = [], [], []
+
+    def result(tail):
+        return {"info": d, "players": players, "forces": forces,
+                "upgrades": upgs, "tech": techs, "tables": tables,
+                "tail": tail, "extensions": extensions}
+
+    if off == len(raw) or raw[off:] == b"\xff":
+        return result(raw[after_forces:])
+
+    n_upg, off = count(off, 16)
     for _ in range(n_upg):
         pmask, off = _u32(raw, off)
         rawcode = raw[off:off + 4].decode("ascii", errors="replace"); off += 4
@@ -235,39 +260,44 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         upgs.append({"player_mask": pmask, "id": rawcode,
                      "level": level, "available": avail})
 
-    n_tech, off = _u32(raw, off)
-    techs = []
+    if off == len(raw):
+        return result(b"")
+    n_tech, off = count(off, 8)
     for _ in range(n_tech):
         pmask, off = _u32(raw, off)
         rawcode = raw[off:off + 4].decode("ascii", errors="replace"); off += 4
         techs.append({"player_mask": pmask, "id": rawcode})
 
-    tables = []
-    if fmt >= 12:
-        n_t, off = _u32(raw, off)
+    tail = raw[off:]
+    if not tail:
+        return result(tail)
+
+    if fmt >= 15:
+        n_t, off = count(off, 13)
         for _ in range(n_t):
             num, off = _u32(raw, off)
             nm, off = _cstr(raw, off)
-            n_p, off = _u32(raw, off)
-            positions = []
-            for _ in range(n_p):
-                pnum, off = _u32(raw, off); positions.append(pnum)
+            n_p, off = count(off, 4)
+            positions = list(struct.unpack_from(f"<{n_p}I", raw, off))
+            off += 4 * n_p
+            n_rows, off = count(off, 4 * (n_p + 1))
+            off += n_rows * 4 * (n_p + 1)
             tables.append({"kind": "unit", "number": num,
                            "name": resolver.resolve(nm), "positions": positions})
-    if fmt >= 24:
-        n_t, off = _u32(raw, off)
+    if fmt >= 24 and off < len(raw):
+        n_t, off = count(off, 9)
         for _ in range(n_t):
             num, off = _u32(raw, off)
             nm, off = _cstr(raw, off)
-            n_p, off = _u32(raw, off)
+            n_sets, off = count(off, 4)
             positions = []
-            for _ in range(n_p):
-                pnum, off = _u32(raw, off); positions.append(pnum)
+            for _ in range(n_sets):
+                n_items, off = count(off, 8)
+                positions.append(n_items)
+                off += n_items * 8
             tables.append({"kind": "item", "number": num,
                            "name": resolver.resolve(nm), "positions": positions})
-
-    return {"info": d, "players": players, "forces": forces,
-            "upgrades": upgs, "tech": techs, "tables": tables}
+    return result(tail)
 
 
 # ─────────────────── wts ───────────────────
@@ -461,6 +491,11 @@ def write_w3i(db, parsed: dict):
     for t in parsed["tech"]:
         db.execute("INSERT INTO map_tech (player_mask, id) VALUES (?,?)",
                    (t["player_mask"], t["id"]))
+
+    import base64
+    for key in ("tail", "extensions"):
+        db.execute("INSERT OR REPLACE INTO map_config (key, value) VALUES (?, ?)",
+                   (f"w3i_{key}", base64.b64encode(parsed[key]).decode("ascii")))
 
     for tbl in parsed["tables"]:
         cur = db.execute("INSERT INTO map_random_table (kind, table_number, name) VALUES (?,?,?)",

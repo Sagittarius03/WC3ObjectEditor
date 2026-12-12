@@ -1,29 +1,43 @@
 """Layout and typography editor for custom Warcraft III loading screens."""
 from __future__ import annotations
 
+import base64
+import binascii
 from copy import deepcopy
+from functools import lru_cache
+from io import BytesIO
+from math import isfinite
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageFilter
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtCore import QByteArray, QPointF, Qt, QRectF, QTimer
 from PySide6.QtGui import (
     QColor, QFont, QFontDatabase, QFontMetricsF, QIcon, QKeySequence, QPainter, QPen, QShortcut,
-    QPixmap, QTextOption,
+    QImage, QLinearGradient, QPainterPath, QPixmap, QTextCharFormat, QTextCursor, QTextDocument, QTextOption,
 )
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QLayout,
-    QDoubleSpinBox, QFormLayout, QGraphicsPixmapItem, QGraphicsRectItem,
+    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLayout,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsRectItem,
     QGraphicsScene, QGraphicsTextItem, QGraphicsView, QLabel,
-    QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
+    QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 
 CANVAS_SIZE = (1280, 720)
+PREVIEW_ASPECTS = {"4:3": 4 / 3, "16:9": 16 / 9, "2:1": 2, "21:9": 21 / 9}
+EXTRA_TEXT_STYLE = {"x": .12, "y": .12, "width": .36, "font": "Serif", "size": 24, "color": "#f2f2f2"}
 ICON_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons" / "loading"
 DEFAULT_LAYOUT = {
+    "layout_version": 2,
     "enabled": False,
+    "overlays": [],
+    "text_layers": [],
+    "preview_aspect": "16:9",
+    "magnetic": True,
     "source": "map",
     "map_parameters": {"title": "", "subtitle": "", "description": ""},
     "custom_text": {"title": "", "subtitle": "", "description": ""},
@@ -44,9 +58,11 @@ def normalized_layout(layout: dict | None) -> dict:
     result = deepcopy(DEFAULT_LAYOUT)
     if not isinstance(layout, dict):
         return result
-    for key in ("enabled", "source"):
+    for key in ("enabled", "source", "preview_aspect", "magnetic"):
         if key in layout:
             result[key] = layout[key]
+    if result["preview_aspect"] not in tuple(PREVIEW_ASPECTS):
+        result["preview_aspect"] = "16:9"
     for group in ("map_parameters", "custom_text", "backdrop", "styles"):
         source = layout.get(group)
         if not isinstance(source, dict):
@@ -57,7 +73,23 @@ def normalized_layout(layout: dict | None) -> dict:
                     result[group][name].update(style)
         else:
             result[group].update(source)
-    if result["backdrop"].get("enabled"):
+    if isinstance(layout.get("overlays"), list):
+        for layer in layout["overlays"]:
+            if not isinstance(layer, dict) or layer.get("format") not in ("png", "svg"):
+                continue
+            try:
+                geometry = {key: float(layer[key]) for key in ("x", "y", "width", "height")}
+            except (KeyError, TypeError, ValueError):
+                continue
+            if all(isfinite(value) and 0 <= value <= 1 for value in geometry.values()):
+                result["overlays"].append({**layer, **geometry})
+    if isinstance(layout.get("text_layers"), list):
+        for layer in layout["text_layers"]:
+            if isinstance(layer, dict) and isinstance(layer.get("style"), dict):
+                result["text_layers"].append({
+                    "text": str(layer.get("text") or ""), "style": EXTRA_TEXT_STYLE | layer["style"],
+                })
+    if layout.get("layout_version") != 2 and result["backdrop"].get("enabled"):
         # Move the original default Warcraft text positions into the optional
         # description panel when opening layouts saved by earlier builds.
         old_positions = {"title": (0.70, 0.47), "subtitle": (0.70, 0.52),
@@ -81,9 +113,197 @@ def _pil_to_pixmap(image: Image.Image) -> QPixmap:
     return QPixmap.fromImage(qimage)
 
 
+def _text_font(style):
+    font = QFont(str(style.get("font") or "Serif"))
+    font.setPixelSize(max(8, min(160, round(float(style.get("size", 24))))))
+    return font
+
+
+def _paint_text(painter, width, text, style):
+    document = QTextDocument()
+    document.setDocumentMargin(0)
+    document.setDefaultFont(_text_font(style))
+    option = QTextOption()
+    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    document.setDefaultTextOption(option)
+    document.setTextWidth(width)
+    document.setPlainText(text)
+    cursor = QTextCursor(document)
+    cursor.select(QTextCursor.Document)
+    outline = float(style.get("outline", 0))
+    shadow = float(style.get("shadow", 0))
+    color = QColor(str(style.get("color") or "#ffffff"))
+    if shadow > 0:
+        effect = QTextCharFormat()
+        effect.setForeground(QColor(style.get("shadow_color", "#b0000000")))
+        cursor.mergeCharFormat(effect)
+        painter.save()
+        painter.translate(shadow, shadow)
+        document.drawContents(painter)
+        painter.restore()
+    face = QTextCharFormat()
+    face.setForeground(color)
+    if outline > 0:
+        face.setTextOutline(QPen(QColor(style.get("outline_color", "#18120c")), outline,
+                                 Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    cursor.mergeCharFormat(face)
+    document.drawContents(painter)
+    if outline > 0:
+        face.setTextOutline(QPen(Qt.NoPen))
+        cursor.mergeCharFormat(face)
+        document.drawContents(painter)
+
+
+def _read_overlay(layer):
+    try:
+        raw = base64.b64decode(layer.get("data", ""), validate=True)
+    except (ValueError, binascii.Error):
+        return None
+    if len(raw) > 5 * 1024 ** 2:
+        return None
+    if layer.get("format") == "svg":
+        svg = QSvgRenderer(QByteArray(raw))
+        return svg if svg.isValid() else None
+    image = QImage.fromData(raw, "PNG")
+    return None if image.isNull() else image
+
+
+def _layer_rect(layer):
+    return QRectF(0, 0, layer["width"] * CANVAS_SIZE[0], layer["height"] * CANVAS_SIZE[1])
+
+
+def _paint_overlay(painter, rect, overlay):
+    if isinstance(overlay, QSvgRenderer):
+        overlay.render(painter, rect)
+    elif overlay is not None:
+        painter.drawImage(rect, overlay)
+
+
+@lru_cache(maxsize=4)
+def _loading_bar_art(archives):
+    from core.mpq import MPQ
+    from utils.blp import decode_blp_file
+
+    paths = (
+        r"UI\Glues\Loading\LoadBar\Loading-BarBorder.blp",
+        r"UI\Glues\Loading\LoadBar\Loading-BarFill.blp",
+        r"Textures\Loading-BarGlass.blp",
+    )
+    with TemporaryDirectory(prefix="wc3-loadbar-") as directory:
+        for archive in archives:
+            try:
+                mpq = MPQ(archive)
+                parts = []
+                for name in paths:
+                    path = mpq.extract(name, directory, verbose=False)
+                    if not path:
+                        break
+                    texture = decode_blp_file(path)
+                    parts.append(QImage(texture.rgba, texture.width, texture.height,
+                                        QImage.Format_RGBA8888).copy())
+                if len(parts) >= 2:
+                    return tuple(parts)
+            except (OSError, ValueError, RuntimeError):
+                continue
+    return ()
+
+
+def _game_loading_bar():
+    from utils.settings import AppSettings
+
+    settings = AppSettings()
+    return _configured_loading_bar(settings.wc3_install_path())
+
+
+@lru_cache(maxsize=4)
+def _configured_loading_bar(install_path):
+    from utils.settings import AppSettings
+
+    archives = tuple(AppSettings().discovered_game_mpqs()) if install_path else ()
+    if not archives:
+        local = Path(r"D:\Games\Warcraft III\war3.mpq")
+        if local.is_file():
+            archives = (str(local),)
+    game_order = {"war3patch.mpq": 0, "war3x.mpq": 1, "war3.mpq": 2}
+    return _loading_bar_art(tuple(sorted(archives, key=lambda path: game_order.get(Path(path).name.lower(), 3))))
+
+
+def loading_preview_size(layout, height=720):
+    aspect = PREVIEW_ASPECTS.get(str(layout.get("preview_aspect")), 16 / 9)
+    return round(height * aspect), height
+
+
+def _paint_loading_bar(painter, rect):
+    """Draw the preview indicator in its in-game position and proportions."""
+    painter.save()
+    painter.translate(rect.left(), rect.top())
+    painter.scale(rect.width() / CANVAS_SIZE[0], rect.height() / CANVAS_SIZE[1])
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    x, y, width, height = 281, 621, 718, 41
+    game_art = _game_loading_bar()
+    if game_art:
+        border, fill, *glass = game_art
+        bounds = QRectF(x, y - 10, width, height + 20)
+        track = bounds.adjusted(41, 20, -41, -19)
+        loading = QRectF(track)
+        loading.setWidth(track.width() * .47)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        painter.drawImage(loading, fill)
+        if glass:
+            painter.drawImage(bounds.adjusted(38, 8, -38, -8), glass[0])
+        painter.drawImage(bounds, border)
+        _paint_loading_label(painter, track)
+        painter.restore()
+        return
+    frame = QPainterPath()
+    frame.moveTo(x, y + height / 2)
+    for dx, dy in ((14, 8), (30, 1), (width - 30, 1), (width - 14, 8),
+                   (width, height / 2), (width - 14, height - 8),
+                   (width - 30, height - 1), (30, height - 1), (14, height - 8)):
+        frame.lineTo(x + dx, y + dy)
+    frame.closeSubpath()
+    steel = QLinearGradient(0, y, 0, y + height)
+    for stop, color in ((0, "#a29677"), (.22, "#394048"), (.52, "#191d22"), (.82, "#65635b"), (1, "#292723")):
+        steel.setColorAt(stop, QColor(color))
+    painter.setPen(QPen(QColor("#171611"), 2))
+    painter.setBrush(steel)
+    painter.drawPath(frame)
+    track = QRectF(x + 30, y + 8, width - 60, height - 16)
+    painter.setPen(QPen(QColor("#11151b"), 2))
+    painter.setBrush(QColor("#251f19"))
+    painter.drawRoundedRect(track, 5, 5)
+    fill = QRectF(track.adjusted(2, 2, -2, -2))
+    fill.setWidth(fill.width() * .47)
+    blue = QLinearGradient(0, fill.top(), 0, fill.bottom())
+    for stop, color in ((0, "#16384e"), (.35, "#4aabc4"), (.70, "#205c86"), (1, "#0b2443")):
+        blue.setColorAt(stop, QColor(color))
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(blue)
+    painter.drawRoundedRect(fill, 4, 4)
+    _paint_loading_label(painter, track)
+    painter.restore()
+
+
+def _paint_loading_label(painter, track):
+    font = QFont("Serif")
+    font.setPixelSize(17)
+    font.setLetterSpacing(QFont.AbsoluteSpacing, 2.5)
+    painter.setFont(font)
+    painter.setPen(QColor("#11141b"))
+    painter.drawText(track.translated(1, 1), Qt.AlignCenter, "Загрузка")
+    painter.setPen(QColor("#efc347"))
+    painter.drawText(track, Qt.AlignCenter, "Загрузка")
+
+
+class _LoadingBarItem(QGraphicsRectItem):
+    def paint(self, painter, option, widget=None):
+        _paint_loading_bar(painter, self.rect())
+
+
 def render_loading_artwork(source: Image.Image, layout: dict,
                            map_parameters: dict | None = None,
                            *, include_text: bool = True,
+                           include_overlays: bool = True,
                            size: tuple[int, int] = CANVAS_SIZE) -> Image.Image:
     """Scale, blur/darken a panel, and optionally rasterize custom text."""
     cfg = normalized_layout(layout)
@@ -108,98 +328,90 @@ def render_loading_artwork(source: Image.Image, layout: dict,
             image.paste(Image.alpha_composite(image.crop((left, top, right, bottom)).convert("RGBA"), shade)
                         .convert("RGB"), (left, top))
 
-    if not include_text or not cfg.get("enabled"):
-        return image
-
-    from PySide6.QtGui import QImage
-    qimage = QImage(width, height, QImage.Format_RGB32)
-    qimage.fill(Qt.black)
     image_bytes = image.tobytes("raw", "RGB")
     qimage = QImage(image_bytes, width, height, width * 3,
                     QImage.Format_RGB888).copy()
     painter = QPainter(qimage)
-    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    text_values = cfg["custom_text"]
-    if cfg.get("source") == "map":
-        text_values = map_parameters or cfg["map_parameters"]
-    names = ("title", "subtitle", "description")
-    for name in names:
-        text = str(text_values.get(name) or "").strip()
-        if not text:
-            continue
-        style = cfg["styles"][name]
-        x, y = float(style["x"]) * width, float(style["y"]) * height
-        rect = QRectF(x, y, float(style["width"]) * width,
-                      float(style["height"]) * height)
-        font = QFont(str(style.get("font") or "Serif"))
-        font.setPixelSize(max(8, min(160, round(float(style.get("size", 24)) * height / 720))))
-        painter.setFont(font)
-        # Grow short legacy text boxes for larger fonts instead of clipping glyphs.
-        metrics = QFontMetricsF(font)
-        available_height = max(0.0, height - y)
-        flags = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop |
-                    Qt.TextFlag.TextWordWrap)
-        measured = metrics.boundingRect(
-            QRectF(0, 0, rect.width(), available_height), flags, text).height()
-        rect.setHeight(min(available_height, max(
-            rect.height(), measured + metrics.leading() + 4)))
-        color = QColor(str(style.get("color") or "#ffffff"))
-        painter.setPen(color)
-        option = QTextOption()
-        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        option.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        painter.drawText(rect, text, option)
+    painter.setRenderHints(QPainter.TextAntialiasing | QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    # Layout and wrapping share a single logical coordinate system with the
+    # editor. The game stretches this same composited frame to its viewport.
+    painter.scale(width / CANVAS_SIZE[0], height / CANVAS_SIZE[1])
+    if include_overlays:
+        for layer in cfg["overlays"]:
+            rect = _layer_rect(layer).translated(layer["x"] * CANVAS_SIZE[0], layer["y"] * CANVAS_SIZE[1])
+            _paint_overlay(painter, rect, _read_overlay(layer))
+    if include_text and cfg.get("enabled"):
+        texts = cfg["custom_text"] if cfg.get("source") == "custom" else (map_parameters or cfg["map_parameters"])
+        blocks = [(texts.get(name), style) for name, style in cfg["styles"].items()]
+        blocks.extend((layer["text"], layer["style"]) for layer in cfg["text_layers"])
+        for value, style in blocks:
+            text = str(value or "").strip()
+            if text:
+                painter.save()
+                painter.translate(float(style["x"]) * CANVAS_SIZE[0], float(style["y"]) * CANVAS_SIZE[1])
+                _paint_text(painter, float(style["width"]) * CANVAS_SIZE[0], text, style)
+                painter.restore()
     painter.end()
     image = qimage.convertToFormat(QImage.Format_RGB888)
     return Image.frombytes("RGB", (width, height), image.bits().tobytes(),
                            "raw", "RGB", image.bytesPerLine(), 1)
 
 
+def _snap_axis(anchors, guides, tolerance, bounds):
+    candidates = ((guide - anchor, guide) for guide in guides for anchor in anchors)
+    return min(((delta, guide) for delta, guide in candidates
+                if abs(delta) <= tolerance and bounds[0] <= delta <= bounds[1]),
+               key=lambda pair: abs(pair[0]), default=(0, None))
+
+
 class _TextItem(QGraphicsTextItem):
-    def __init__(self, name: str, config: dict, changed, width: int, height: int):
+    def __init__(self, name: str, style: dict, view):
         super().__init__()
         self.name = name
-        self.config = config
-        self.changed = changed
-        self.canvas_width = width
-        self.canvas_height = height
+        self.style = style
+        self.view = view
         self.setFlag(QGraphicsTextItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsTextItem.GraphicsItemFlag.ItemIsSelectable, True)
         self.setFlag(QGraphicsTextItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.setZValue(2)
+        self.document().setDocumentMargin(0)
+        option = self.document().defaultTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.document().setDefaultTextOption(option)
         self.apply_config()
 
     def apply_config(self):
-        style = self.config["styles"][self.name]
-        font = QFont(str(style.get("font") or "Serif"))
-        font.setPixelSize(max(8, round(float(style.get("size", 24)) * self.canvas_height / 720)))
-        self.setFont(font)
-        self.setDefaultTextColor(QColor(style.get("color") or "#ffffff"))
-        self.setTextWidth(float(style["width"]) * self.canvas_width)
-        self.setPos(float(style["x"]) * self.canvas_width,
-                    float(style["y"]) * self.canvas_height)
+        style = self.style
+        self.setFont(_text_font(style))
+        self.setTextWidth(float(style["width"]) * CANVAS_SIZE[0])
+        self.setPos(float(style["x"]) * CANVAS_SIZE[0], float(style["y"]) * CANVAS_SIZE[1])
         self.setVisible(bool(self.toPlainText().strip()))
+        self.update()
+
+    def paint(self, painter, option, widget=None):
+        _paint_text(painter, self.textWidth(), self.toPlainText().strip(), self.style)
+        if self.isSelected():
+            painter.setPen(QPen(QColor("#84c7ff"), 0, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(self.boundingRect())
 
     def set_overlay_text(self, value: str):
-        self.setPlainText(value)
+        self.setPlainText(value.strip())
         self.setVisible(bool(value.strip()))
 
     def itemChange(self, change, value):
-        if change == QGraphicsTextItem.GraphicsItemChange.ItemPositionHasChanged:
-            self.config["styles"][self.name]["x"] = max(
-                0.0, min(0.95, self.pos().x() / self.canvas_width))
-            self.config["styles"][self.name]["y"] = max(
-                0.0, min(0.95, self.pos().y() / self.canvas_height))
-            if self.changed:
-                self.changed(self.name)
+        if change == self.GraphicsItemChange.ItemPositionChange:
+            return self.view.align_item(self, value)
+        if change == self.GraphicsItemChange.ItemPositionHasChanged:
+            self.style.update(x=self.x() / CANVAS_SIZE[0], y=self.y() / CANVAS_SIZE[1])
         return super().itemChange(change, value)
 
 
 class _BackdropItem(QGraphicsRectItem):
-    def __init__(self, changed):
+    def __init__(self, view, changed):
         super().__init__()
+        self.view = view
         self.changed = changed
         self.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIsSelectable, True)
@@ -207,10 +419,31 @@ class _BackdropItem(QGraphicsRectItem):
         self.setZValue(0)
 
     def itemChange(self, change, value):
+        if change == self.GraphicsItemChange.ItemPositionChange:
+            return self.view.align_item(self, value)
         if (change == QGraphicsRectItem.GraphicsItemChange.ItemPositionHasChanged
                 and self.changed):
             self.changed(self.pos())
         return super().itemChange(change, value)
+
+
+class _OverlayItem(_BackdropItem):
+    def __init__(self, view, layer, on_move):
+        super().__init__(view, on_move)
+        self.layer = layer
+        self.art = _read_overlay(layer)
+        self.setZValue(1)
+
+    def apply_config(self):
+        self.setRect(_layer_rect(self.layer))
+        self.setPos(self.layer["x"] * CANVAS_SIZE[0], self.layer["y"] * CANVAS_SIZE[1])
+
+    def paint(self, painter, option, widget=None):
+        _paint_overlay(painter, self.rect(), self.art)
+        if self.isSelected():
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor("#84c7ff"), 0, Qt.DashLine))
+            painter.drawRect(self.rect())
 
 
 class LoadingScreenEditor(QDialog):
@@ -225,6 +458,8 @@ class LoadingScreenEditor(QDialog):
         self._map_parameters = dict(map_parameters)
         self._updating = False
         self._color_name = "#ffd92f"
+        self._extra_items = {}
+        self._text_serial = 0
 
         root = QVBoxLayout(self)
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -242,6 +477,17 @@ class LoadingScreenEditor(QDialog):
         self.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.view.setMaximumHeight(520)
         canvas_layout.addWidget(self.view, 1)
+        preview_form = QFormLayout()
+        self.preview_aspect = QComboBox()
+        self.preview_aspect.addItems(PREVIEW_ASPECTS)
+        self.preview_aspect.setCurrentText(self.config["preview_aspect"])
+        self.preview_aspect.currentTextChanged.connect(self._fit_canvas)
+        preview_form.addRow("Пропорции экрана в игре", self.preview_aspect)
+        self.snap_enabled = QCheckBox("Магнитное выравнивание")
+        self.snap_enabled.setChecked(bool(self.config["magnetic"]))
+        self.snap_enabled.setToolTip("Временно отключить привязку при перетаскивании можно клавишей Alt")
+        preview_form.addRow(self.snap_enabled)
+        canvas_layout.addLayout(preview_form)
         canvas_layout.addWidget(QLabel(
             "Щёлкните по надписи для её настройки; перетаскивайте для перемещения. "
             "Индикатор загрузки показан внизу."))
@@ -282,6 +528,19 @@ class LoadingScreenEditor(QDialog):
         self.block.addItem("Подзаголовок", "subtitle")
         self.block.addItem("Описание", "description")
         form.addRow("Настраиваемый блок:", self.block)
+        manage_text = QHBoxLayout()
+        add_text = QPushButton("Добавить текст…")
+        add_text.clicked.connect(self._add_text)
+        self.remove_text = QPushButton("Удалить блок")
+        self.remove_text.clicked.connect(self._remove_text)
+        manage_text.addWidget(add_text)
+        manage_text.addWidget(self.remove_text)
+        form.addRow(manage_text)
+        self.extra_text = QPlainTextEdit()
+        self.extra_text.setMaximumHeight(85)
+        self.extra_text.textChanged.connect(self._extra_text_changed)
+        form.addRow("Текст блока:", self.extra_text)
+        self.text_form = form
         self.font = QComboBox()
         self.font.setEditable(True)
         self.font.addItems(QFontDatabase.families())
@@ -290,8 +549,26 @@ class LoadingScreenEditor(QDialog):
         self.font_size.setRange(8, 120)
         self.font_size.setSuffix(" px")
         form.addRow("Размер:", self.font_size)
+        self.text_width = QDoubleSpinBox()
+        self.text_width.setRange(1, 100)
+        self.text_width.setDecimals(1)
+        self.text_width.setSuffix(" %")
+        form.addRow("Ширина блока:", self.text_width)
         self.color_button = QPushButton("Цвет текста…")
         form.addRow(self.color_button)
+        self.effects = {}
+        for name, label in (("outline", "Обводка"), ("shadow", "Смещение тени")):
+            size = QDoubleSpinBox()
+            size.setRange(0, 14)
+            size.setDecimals(1)
+            size.setSingleStep(.5)
+            size.setSuffix(" px")
+            size.valueChanged.connect(self._style_changed)
+            color = QPushButton("Цвет обводки…" if name == "outline" else "Цвет тени…")
+            color.clicked.connect(lambda _checked=False, key=name: self._choose_effect_color(key))
+            form.addRow(label, size)
+            form.addRow(color)
+            self.effects[name] = size, color
         controls.addTab(text_page, "Текст")
         controls.setTabIcon(0, _icon("layout.svg"))
 
@@ -334,6 +611,7 @@ class LoadingScreenEditor(QDialog):
         effects_form.addRow(QLabel("Перемещайте рамку подложки прямо на изображении."))
         controls.addTab(effects_page, "Подложка")
         controls.setTabIcon(1, _icon("image.svg"))
+        controls.addTab(self._overlays_tab(), "Изображения")
         help_label = QLabel("Текст встраивается при сборке. Щёлкните по надписи, чтобы выбрать её настройки. "
                             "F2/F3/F4 — блоки, "
                             "Alt+↑/↓ — размер, Ctrl+0 — вписать, Ctrl+S — применить.")
@@ -360,16 +638,21 @@ class LoadingScreenEditor(QDialog):
         self.background_item = QGraphicsPixmapItem()
         self.background_item.setZValue(-2)
         self.scene.addItem(self.background_item)
-        self.backdrop_item = _BackdropItem(self._backdrop_moved)
+        self.backdrop_item = _BackdropItem(self.view, self._backdrop_moved)
         self.backdrop_item.setPen(QPen(QColor("#84c7ff"), 2, Qt.PenStyle.DashLine))
-        self.backdrop_item.setBrush(QColor(0, 0, 0, 65))
+        self.backdrop_item.setBrush(Qt.NoBrush)
         self.scene.addItem(self.backdrop_item)
+        self._backdrop_timer = QTimer(self)
+        self._backdrop_timer.setInterval(25)
+        self._backdrop_timer.setSingleShot(True)
+        self._backdrop_timer.timeout.connect(self._refresh_scene)
+        self.overlay_items = []
+        self._sync_overlay_items()
         self.text_items = {}
-        for name in ("title", "subtitle", "description"):
-            item = _TextItem(name, self.config, self._item_moved,
-                             CANVAS_SIZE[0], CANVAS_SIZE[1])
-            self.scene.addItem(item)
-            self.text_items[name] = item
+        for name, style in self.config["styles"].items():
+            self._make_text_item(name, style)
+        for layer in self.config["text_layers"]:
+            self._register_text(layer)
         self.scene.selectionChanged.connect(self._selection_changed)
         self._add_loading_bar_preview()
 
@@ -377,6 +660,7 @@ class LoadingScreenEditor(QDialog):
         self.block.currentIndexChanged.connect(self._style_selection_changed)
         self.font.currentTextChanged.connect(self._style_changed)
         self.font_size.valueChanged.connect(self._style_changed)
+        self.text_width.valueChanged.connect(self._style_changed)
         self.color_button.clicked.connect(self._choose_color)
         self.backdrop_enabled.toggled.connect(self._backdrop_changed)
         self.blur.valueChanged.connect(self._backdrop_changed)
@@ -389,7 +673,7 @@ class LoadingScreenEditor(QDialog):
         self._source_changed()
         self._style_selection_changed()
         self._refresh_scene()
-        self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self._fit_canvas()
         for sequence, callback in (
                 ("Ctrl+Return", self.accept), ("Ctrl+Enter", self.accept),
                 ("Ctrl+S", self.accept),
@@ -402,6 +686,161 @@ class LoadingScreenEditor(QDialog):
             shortcut = QShortcut(QKeySequence(sequence), self)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(callback)
+
+    def _overlays_tab(self):
+        page = QWidget()
+        body = QVBoxLayout(page)
+        form = QFormLayout()
+        self.layers = QComboBox()
+        self.layers.currentIndexChanged.connect(self._select_overlay)
+        form.addRow("Слой", self.layers)
+        add = QPushButton("Добавить изображение или SVG…")
+        add.clicked.connect(self._add_overlay)
+        remove = QPushButton("Удалить слой")
+        remove.clicked.connect(self._remove_overlay)
+        form.addRow(add)
+        form.addRow(remove)
+        self.layer_controls = {}
+        for name, label in (("x", "X"), ("y", "Y"), ("width", "Ширина"), ("height", "Высота")):
+            spin = QDoubleSpinBox()
+            spin.setDecimals(1)
+            spin.setRange(0 if name in ("x", "y") else 1, 100)
+            spin.setSuffix(" %")
+            spin.valueChanged.connect(self._overlay_changed)
+            self.layer_controls[name] = spin
+            form.addRow(label, spin)
+        body.addLayout(form)
+        body.addStretch(1)
+        self._update_overlay_list()
+        return page
+
+    def _update_overlay_list(self, index=0):
+        self.layers.blockSignals(True)
+        self.layers.clear()
+        for layer in self.config["overlays"]:
+            self.layers.addItem(layer.get("name", "Изображение"))
+        self.layers.setCurrentIndex(min(index, self.layers.count() - 1))
+        self.layers.blockSignals(False)
+        self._select_overlay()
+
+    def _select_overlay(self):
+        index = self.layers.currentIndex()
+        layer = self.config["overlays"][index] if index >= 0 else None
+        for key, spin in self.layer_controls.items():
+            spin.blockSignals(True)
+            spin.setEnabled(layer is not None)
+            if layer is not None:
+                spin.setValue(float(layer[key]) * 100)
+            spin.blockSignals(False)
+
+    def _sync_overlay_items(self):
+        for item in self.overlay_items:
+            self.scene.removeItem(item)
+        self.overlay_items.clear()
+        for index, layer in enumerate(self.config["overlays"]):
+            item = _OverlayItem(self.view, layer, lambda position, i=index: self._overlay_moved(i, position))
+            self.overlay_items.append(item)
+            self.scene.addItem(item)
+            item.apply_config()
+
+    def _overlay_moved(self, index, position):
+        layer = self.config["overlays"][index]
+        layer.update(x=position.x() / CANVAS_SIZE[0], y=position.y() / CANVAS_SIZE[1])
+        if index == self.layers.currentIndex():
+            self._select_overlay()
+
+    def _add_overlay(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Слой экрана загрузки", "", "Изображения (*.svg *.png *.jpg *.jpeg *.webp *.tga *.bmp)")
+        if not path:
+            return
+        file = Path(path)
+        kind = "svg" if file.suffix.lower() == ".svg" else "png"
+        try:
+            if kind == "svg":
+                data = file.read_bytes()
+                svg = QSvgRenderer(QByteArray(data))
+                if not svg.isValid():
+                    raise ValueError("Не удалось прочитать SVG.")
+                size = svg.defaultSize()
+                width, height = size.width(), size.height()
+            else:
+                with Image.open(file) as source:
+                    raster = source.convert("RGBA")
+                    raster.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+                    width, height = raster.size
+                    stream = BytesIO()
+                    raster.save(stream, "PNG")
+                    data = stream.getvalue()
+            if len(data) > 5 * 1024 ** 2 or min(width, height) <= 0:
+                raise ValueError("Размер слоя должен быть не больше 5 МиБ.")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Слой экрана загрузки", str(error))
+            return
+        zoom = min(320 / width, 210 / height)
+        self.config["overlays"].append({
+            "name": file.name, "format": kind, "data": base64.b64encode(data).decode("ascii"),
+            "x": .1, "y": .1, "width": width * zoom / CANVAS_SIZE[0], "height": height * zoom / CANVAS_SIZE[1],
+        })
+        self._update_overlay_list(len(self.config["overlays"]) - 1)
+        self._sync_overlay_items()
+
+    def _remove_overlay(self):
+        index = self.layers.currentIndex()
+        if index >= 0:
+            del self.config["overlays"][index]
+            self._update_overlay_list(index)
+            self._sync_overlay_items()
+
+    def _overlay_changed(self):
+        index = self.layers.currentIndex()
+        if index >= 0:
+            self.config["overlays"][index].update(
+                {key: spin.value() / 100 for key, spin in self.layer_controls.items()})
+            self.overlay_items[index].apply_config()
+
+    def _make_text_item(self, name, style):
+        item = _TextItem(name, style, self.view)
+        self.scene.addItem(item)
+        self.text_items[name] = item
+        return item
+
+    def _register_text(self, layer):
+        self._text_serial += 1
+        name = f"extra-{self._text_serial}"
+        self._extra_items[name] = layer
+        item = self._make_text_item(name, layer["style"])
+        item.set_overlay_text(layer["text"])
+        self.block.addItem(f"Текст {self._text_serial}", name)
+        return name
+
+    def _add_text(self):
+        layer = {"text": "Новый текст", "style": dict(EXTRA_TEXT_STYLE)}
+        self.config["text_layers"].append(layer)
+        name = self._register_text(layer)
+        self.scene.clearSelection()
+        self.text_items[name].setSelected(True)
+        self.block.setCurrentIndex(self.block.findData(name))
+        self.extra_text.selectAll()
+        self.extra_text.setFocus()
+
+    def _remove_text(self):
+        name = self.block.currentData()
+        layer = self._extra_items.get(name)
+        if layer is None:
+            return
+        self.scene.removeItem(self.text_items[name])
+        index = self.block.currentIndex()
+        self.block.removeItem(index)
+        self.config["text_layers"] = [entry for entry in self.config["text_layers"] if entry is not layer]
+        del self._extra_items[name]
+        del self.text_items[name]
+
+    def _extra_text_changed(self):
+        if not self._updating and (name := self.block.currentData()) in self._extra_items:
+            text = self.extra_text.toPlainText()
+            self._extra_items[name]["text"] = text
+            self.text_items[name].set_overlay_text(text)
 
     def _current_texts(self) -> dict:
         if self.source.currentData() == "map":
@@ -424,20 +863,26 @@ class LoadingScreenEditor(QDialog):
             "description": self.description_edit.toPlainText(),
         }
         texts = self._current_texts()
-        for name, item in self.text_items.items():
-            item.set_overlay_text(str(texts.get(name) or ""))
-        self._refresh_scene()
+        for name in self.config["styles"]:
+            self.text_items[name].set_overlay_text(str(texts.get(name) or ""))
 
     def _style_selection_changed(self, *_):
         name = self.block.currentData()
-        style = self.config["styles"][name]
+        style = self.text_items[name].style
         self._updating = True
+        extra = self._extra_items.get(name)
+        self.remove_text.setEnabled(extra is not None)
+        self.text_form.setRowVisible(self.extra_text, extra is not None)
+        self.extra_text.setPlainText(extra["text"] if extra else "")
         self.font.setCurrentText(str(style.get("font") or "Serif"))
         self.font_size.setValue(int(style.get("size", 24)))
+        self.text_width.setValue(float(style["width"]) * 100)
         self._color_name = str(style.get("color") or "#ffffff")
         self.color_button.setStyleSheet(f"background:{self._color_name};")
+        for effect, (spin, button) in self.effects.items():
+            spin.setValue(float(style.get(effect, 0)))
+            self._show_effect_color(button, self._effect_color(style, effect))
         self._updating = False
-        self._style_changed()
 
     def _selection_changed(self):
         """Select the corresponding style controls when a canvas label is clicked."""
@@ -447,41 +892,47 @@ class LoadingScreenEditor(QDialog):
                 if index >= 0 and index != self.block.currentIndex():
                     self.block.setCurrentIndex(index)
                 break
+            if isinstance(item, _OverlayItem):
+                index = self.overlay_items.index(item)
+                self.layers.setCurrentIndex(index)
+                break
 
     def _add_loading_bar_preview(self):
-        """Show a non-editable approximation of the game's loading indicator."""
-        x, y = CANVAS_SIZE[0] * 0.22, CANVAS_SIZE[1] * 0.87
-        width, height = CANVAS_SIZE[0] * 0.56, max(22, CANVAS_SIZE[1] * 0.055)
-        frame = QGraphicsRectItem(QRectF(0, 0, width, height))
-        frame.setPen(QPen(QColor("#171717"), 5))
-        frame.setBrush(QColor("#151923"))
-        frame.setPos(x, y)
-        frame.setZValue(4)
-        frame.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-        self.scene.addItem(frame)
-
-        fill = QGraphicsRectItem(QRectF(4, 4, (width - 8) * 0.42, height - 8), frame)
-        fill.setPen(QPen(Qt.PenStyle.NoPen))
-        fill.setBrush(QColor("#0878d1"))
-        fill.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-        label = QGraphicsTextItem("Загрузка", frame)
-        label.setDefaultTextColor(QColor("#ffd92f"))
-        label.setFont(QFont("Serif", 10))
-        label.setTextWidth(width)
-        label.setPos(0, max(0, (height - label.boundingRect().height()) / 2))
-        label.setZValue(1)
-        label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        loading_bar = _LoadingBarItem(self.scene.sceneRect())
+        loading_bar.setZValue(4)
+        loading_bar.setAcceptedMouseButtons(Qt.NoButton)
+        self.scene.addItem(loading_bar)
 
     def _style_changed(self, *_):
         if self._updating:
             return
         name = self.block.currentData()
-        style = self.config["styles"][name]
+        style = self.text_items[name].style
         style["font"] = self.font.currentText() or "Serif"
         style["size"] = self.font_size.value()
+        style["width"] = self.text_width.value() / 100
         style["color"] = self._color_name
+        for effect, (spin, _button) in self.effects.items():
+            style[effect] = spin.value()
         self.text_items[name].apply_config()
-        self._refresh_scene()
+
+    @staticmethod
+    def _effect_color(style, effect):
+        return QColor(style.get(effect + "_color", "#b0000000" if effect == "shadow" else "#18120c"))
+
+    @staticmethod
+    def _show_effect_color(button, color):
+        foreground = "#15191d" if color.lightnessF() >= .55 else "#ffffff"
+        button.setStyleSheet(f"background:{color.name()}; color:{foreground};")
+
+    def _choose_effect_color(self, effect):
+        style = self.text_items[self.block.currentData()].style
+        color = QColorDialog.getColor(self._effect_color(style, effect), self,
+                                      "Цвет эффекта", QColorDialog.ShowAlphaChannel)
+        if color.isValid():
+            style[effect + "_color"] = color.name(QColor.HexArgb)
+            self._show_effect_color(self.effects[effect][1], color)
+            self._style_changed()
 
     def _choose_color(self):
         selected = QColorDialog.getColor(QColor(self._color_name), self,
@@ -490,10 +941,6 @@ class LoadingScreenEditor(QDialog):
             self._color_name = selected.name()
             self.color_button.setStyleSheet(f"background:{self._color_name};")
             self._style_changed()
-
-    def _item_moved(self, name):
-        # _TextItem has already written its normalized position to config.
-        pass
 
     def _backdrop_changed(self, *_):
         backdrop = self.config["backdrop"]
@@ -505,7 +952,8 @@ class LoadingScreenEditor(QDialog):
             "width": self.backdrop_width.value() / 100,
             "height": self.backdrop_height.value() / 100,
         })
-        self._refresh_scene()
+        if not self._backdrop_timer.isActive():
+            self._backdrop_timer.start()
 
     def _backdrop_moved(self, position):
         if self._updating:
@@ -520,28 +968,31 @@ class LoadingScreenEditor(QDialog):
         self.backdrop_x.setValue(x * 100)
         self.backdrop_y.setValue(y * 100)
         self._updating = False
-        self._refresh_scene()
+        if not self._backdrop_timer.isActive():
+            self._backdrop_timer.start()
 
     def _refresh_scene(self):
         cfg = normalized_layout(self.config)
         # The editor's backdrop is drawn on the preview even when the text
         # rasterization option is off, so the effect can be tuned independently.
         cfg["enabled"] = True
-        background = render_loading_artwork(self.image, cfg, self._current_texts(),
-                                            include_text=False)
+        background = render_loading_artwork(self.image, cfg, include_text=False, include_overlays=False)
         self.background_item.setPixmap(_pil_to_pixmap(background).scaled(
             *CANVAS_SIZE, Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.SmoothTransformation))
         b = cfg["backdrop"]
+        self._updating = True
         self.backdrop_item.setRect(QRectF(0, 0,
                                           b["width"] * CANVAS_SIZE[0],
                                           b["height"] * CANVAS_SIZE[1]))
         self.backdrop_item.setPos(b["x"] * CANVAS_SIZE[0],
                                   b["y"] * CANVAS_SIZE[1])
         self.backdrop_item.setVisible(bool(b.get("enabled")))
+        self._updating = False
 
     def result_config(self) -> dict:
         self.config["enabled"] = True
+        self.config["magnetic"] = self.snap_enabled.isChecked()
         self.config["source"] = self.source.currentData()
         self.config["map_parameters"] = dict(self._map_parameters)
         self.config["custom_text"] = {
@@ -552,7 +1003,16 @@ class LoadingScreenEditor(QDialog):
         return normalized_layout(self.config)
 
     def _fit_canvas(self):
-        self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        aspect = self.preview_aspect.currentText()
+        self.config["preview_aspect"] = aspect
+        width, height = CANVAS_SIZE
+        displayed_width, _ = loading_preview_size(self.config, height)
+        viewport = self.view.viewport()
+        scale = min(max(1, viewport.width() - 8) / displayed_width,
+                    max(1, viewport.height() - 8) / height)
+        self.view.resetTransform()
+        self.view.scale(scale * displayed_width / width, scale)
+        self.view.centerOn(self.scene.sceneRect().center())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -563,6 +1023,73 @@ class _CanvasView(QGraphicsView):
     def __init__(self, scene, editor):
         super().__init__(scene)
         self.editor = editor
+        self._drag_item = None
+        self._guides = (None, None)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_item = next(
+                (item for item in self.items(event.position().toPoint())
+                 if isinstance(item, (_TextItem, _BackdropItem))), None)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.LeftButton:
+            self._drag_item = None
+            self._set_guides(None, None)
+
+    @staticmethod
+    def _alignment_rect(item):
+        return item.rect() if isinstance(item, _BackdropItem) else item.boundingRect()
+
+    @staticmethod
+    def _anchors(rect):
+        return ((rect.left(), rect.center().x(), rect.right()),
+                (rect.top(), rect.center().y(), rect.bottom()))
+
+    def _set_guides(self, x, y):
+        if self._guides != (x, y):
+            self._guides = (x, y)
+            self.viewport().update()
+
+    def align_item(self, item, position):
+        if self._drag_item is None or (item is not self._drag_item and not item.isSelected()):
+            return position
+        canvas = self.sceneRect()
+        rect = self._alignment_rect(item)
+        left, top = canvas.left() - rect.left(), canvas.top() - rect.top()
+        right = max(left, canvas.right() - rect.right())
+        bottom = max(top, canvas.bottom() - rect.bottom())
+        x = min(right, max(left, position.x()))
+        y = min(bottom, max(top, position.y()))
+        if (not self.editor.snap_enabled.isChecked() or len(self.scene().selectedItems()) > 1
+                or QApplication.keyboardModifiers() & Qt.AltModifier):
+            self._set_guides(None, None)
+            return QPointF(x, y)
+
+        x_targets, y_targets = map(list, self._anchors(canvas))
+        for other in self.scene().items():
+            if other is item or not other.isVisible() or not isinstance(other, (_TextItem, _BackdropItem)):
+                continue
+            x_anchors, y_anchors = self._anchors(self._alignment_rect(other).translated(other.pos()))
+            x_targets.extend(x_anchors)
+            y_targets.extend(y_anchors)
+        x_anchors, y_anchors = self._anchors(rect.translated(x, y))
+        transform = self.transform()
+        dx, guide_x = _snap_axis(x_anchors, x_targets, 7 / transform.m11(), (left - x, right - x))
+        dy, guide_y = _snap_axis(y_anchors, y_targets, 7 / transform.m22(), (top - y, bottom - y))
+        self._set_guides(guide_x, guide_y)
+        return QPointF(x + dx, y + dy)
+
+    def drawForeground(self, painter, rect):
+        x, y = self._guides
+        bounds = self.sceneRect()
+        painter.setPen(QPen(QColor("#ffbd53"), 0, Qt.DashLine))
+        if x is not None:
+            painter.drawLine(QPointF(x, bounds.top()), QPointF(x, bounds.bottom()))
+        if y is not None:
+            painter.drawLine(QPointF(bounds.left(), y), QPointF(bounds.right(), y))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

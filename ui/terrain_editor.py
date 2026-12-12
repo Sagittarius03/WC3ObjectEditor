@@ -885,9 +885,15 @@ class TerrainEditorDialog(QDialog):
         self._make_loading_overlay()
         self.viewport3d.initialProgress.connect(self._update_loading_progress)
         self.viewport3d.initialReady.connect(self._scene_finished)
+        self._object_revision = self.db.revision()
+        self._object_refresh_timer = QTimer(self)
+        self._object_refresh_timer.setInterval(350)
+        self._object_refresh_timer.timeout.connect(self._refresh_object_definitions)
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._refresh_object_definitions()
+        self._object_refresh_timer.start()
         self._loading_overlay.setGeometry(self.rect())
         if self._loading_overlay.isVisible():
             self._loading_overlay.raise_()
@@ -895,6 +901,22 @@ class TerrainEditorDialog(QDialog):
         self.viewport3d.activate(self.views.currentIndex() == 0)
         if self.views.currentIndex() == 1:
             QTimer.singleShot(0, self.fit)
+
+    def hideEvent(self, event):
+        self._object_refresh_timer.stop()
+        super().hideEvent(event)
+
+    def _refresh_object_definitions(self):
+        revision = self.db.revision()
+        if revision[1] or revision == self._object_revision:
+            return
+        self._object_revision = revision
+        self._placement_kind_cache.clear()
+        self._placed_name_cache.clear()
+        self._path_profiles.clear()
+        self.viewport3d.descriptions.clear()
+        self.viewport3d.description_variants.clear()
+        self.refresh_placements()
 
     def read_optional(self, name):
         path = self.root / name

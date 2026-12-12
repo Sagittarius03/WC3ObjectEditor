@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 import shutil
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import (QPixmap, QImage, QPainter, QColor, QFont,
-                           QLinearGradient, QPen, QIcon, QKeySequence, QShortcut)
+                           QIcon, QKeySequence, QShortcut)
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPlainTextEdit,
-    QDialogButtonBox, QTableWidget, QTableWidgetItem, QTabWidget,
+    QDialogButtonBox, QTabWidget,
     QWidget, QMessageBox, QScrollArea, QDoubleSpinBox, QLayout,
     QGridLayout, QLabel, QFileDialog, QComboBox, QPushButton, QHBoxLayout
 )
@@ -83,6 +83,7 @@ class MapInfoEditor(QDialog):
         self._info = db.get_map_info()
         self._widgets = {}
         self._loading_screen_image = QPixmap()
+        self._loading_preview_flattened = False
         self._loading_screen_source_path = None
         self._rebuild_embedded_loading_image = False
         self._loading_screen_image_dirty = False
@@ -121,8 +122,6 @@ class MapInfoEditor(QDialog):
         tabs.addTab(self._make_env_tab(), "Параметры")
         tabs.addTab(self._make_bounds_tab(), "Размер и границы карты")
         tabs.addTab(self._make_loading_tab(), "Экран загрузки")
-        tabs.addTab(self._make_players_tab(), "Игроки")
-        tabs.addTab(self._make_forces_tab(), "Силы")
         tabs.addTab(self._make_advanced_tab(), "Дополнительно")
 
         buttons = QDialogButtonBox(
@@ -271,7 +270,7 @@ class MapInfoEditor(QDialog):
     def _make_advanced_tab(self) -> QWidget:
         w = QWidget()
         form = self._form_layout(w)
-        self._add_field(form, "format_version", "Формат W3I:", is_int=True)
+        form.addRow("Формат W3I:", QLabel(str(self._info.get("format_version") or "—")))
         self._add_field(form, "flags", "Флаги карты:", is_int=True)
         self._add_field(form, "tileset", "Набор ландшафта:")
         for key, label in (("game_major", "Game Major:"),
@@ -441,8 +440,10 @@ class MapInfoEditor(QDialog):
             qimage = QImage(raw, image.width, image.height, image.width * 3,
                             QImage.Format_RGB888).copy()
             self._loading_screen_image = QPixmap.fromImage(qimage)
-            self.rebuild_loading_button.setEnabled(True)
-            if self._loading_layout.get("enabled"):
+            self._loading_preview_flattened = bool(self._loading_layout.get("enabled"))
+            self.rebuild_loading_button.setEnabled(not self._loading_preview_flattened)
+            self.loading_preset.setEnabled(not self._loading_preview_flattened)
+            if self._loading_preview_flattened:
                 self.loading_preview.setToolTip(
                     "Исходное изображение недоступно; предпросмотр собран из текстур карты. "
                     "Для редактирования надписей лучше выбрать исходный файл заново.")
@@ -462,6 +463,11 @@ class MapInfoEditor(QDialog):
         }
 
     def _edit_loading_layout(self):
+        if self._loading_preview_flattened:
+            QMessageBox.information(
+                self, "Редактор экрана загрузки",
+                "Фон и текст уже объединены в текстурах карты. Для редактирования выберите исходное изображение.")
+            return
         if self._loading_screen_image.isNull():
             QMessageBox.information(
                 self, "Редактор экрана загрузки",
@@ -492,7 +498,7 @@ class MapInfoEditor(QDialog):
         self._refresh_loading_render_preview()
 
     def _request_embedded_loading_rebuild(self):
-        if self._loading_screen_image.isNull():
+        if self._loading_screen_image.isNull() or self._loading_preview_flattened:
             return
         self._rebuild_embedded_loading_image = True
         self.rebuild_loading_button.setText(
@@ -502,8 +508,10 @@ class MapInfoEditor(QDialog):
         if not hasattr(self, "loading_render_preview"):
             return
         from core.loading_screen import PRESET_OUTPUT_SIZE
+        from ui.loading_screen_editor import _paint_loading_bar, loading_preview_size
         preset = self.loading_preset.currentData()
-        width, height = PRESET_OUTPUT_SIZE.get(preset, (1280, 720))
+        texture_size = PRESET_OUTPUT_SIZE.get(preset, (1280, 720))
+        width, height = loading_preview_size(self._loading_layout)
         canvas = QPixmap(width, height)
         canvas.fill(QColor("#080a0f"))
         painter = QPainter(canvas)
@@ -515,10 +523,14 @@ class MapInfoEditor(QDialog):
                     _pil_to_pixmap, compose_loading_artwork)
                 preview_layout = dict(self._loading_layout)
                 preview_layout["enabled"] = True
-                rendered = compose_loading_artwork(
-                    self._pixmap_to_pil(self._loading_screen_image),
-                    preview_layout, self._map_loading_text())
-                painter.drawPixmap(0, 0, _pil_to_pixmap(rendered).scaled(
+                if self._loading_preview_flattened:
+                    frame = self._loading_screen_image
+                else:
+                    rendered = compose_loading_artwork(
+                        self._pixmap_to_pil(self._loading_screen_image),
+                        preview_layout, self._map_loading_text(), size=texture_size)
+                    frame = _pil_to_pixmap(rendered)
+                painter.drawPixmap(0, 0, frame.scaled(
                     width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
         else:
             painter.fillRect(0, 0, width, height, QColor("#10141d"))
@@ -550,21 +562,7 @@ class MapInfoEditor(QDialog):
             painter.drawText(body_rect,
                              Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, body_text)
 
-        bar = canvas.rect().adjusted(int(width * 0.22), 0,
-                                     -int(width * 0.22), 0)
-        bar.setTop(int(height * 0.87))
-        bar.setHeight(max(18, round(height * 0.052)))
-        painter.setPen(QPen(QColor("#16191e"), 3))
-        painter.setBrush(QColor("#08090c"))
-        painter.drawRoundedRect(bar, 7, 7)
-        inner = bar.adjusted(5, 5, -5, -5)
-        inner.setWidth(int(inner.width() * 0.28))
-        gradient = QLinearGradient(inner.topLeft(), inner.bottomLeft())
-        gradient.setColorAt(0, QColor("#1b8fd2"))
-        gradient.setColorAt(1, QColor("#062b69"))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(gradient)
-        painter.drawRoundedRect(inner, 4, 4)
+        _paint_loading_bar(painter, QRectF(canvas.rect()))
         painter.end()
         self.loading_render_preview.setPixmap(canvas.scaled(
             self.loading_render_preview.size(), Qt.KeepAspectRatio,
@@ -652,6 +650,9 @@ class MapInfoEditor(QDialog):
                 return
             self.loading_image_path.setText(path)
             self._loading_screen_source_path = Path(path)
+            self._loading_preview_flattened = False
+            self.loading_preset.setEnabled(True)
+            self.rebuild_loading_button.setEnabled(True)
             self._loading_screen_image_dirty = True
             self._rebuild_embedded_loading_image = False
             self.rebuild_loading_button.setText(
@@ -677,58 +678,6 @@ class MapInfoEditor(QDialog):
             self.rebuild_loading_button.setText(
                 "Фон будет пересобран при сохранении")
         self._refresh_loading_render_preview()
-
-    def _make_players_tab(self) -> QWidget:
-        w = QWidget()
-        self.players_table = QTableWidget(0, 3)
-        self.players_table.setHorizontalHeaderLabels([tr("Индекс"), tr("Имя"), tr("Тип")])
-        try:
-            rows = self.db._db.execute(
-                "SELECT player_index, name, player_type FROM map_player "
-                "ORDER BY player_index").fetchall()
-        except Exception as e:
-            print(f"[map_info] map_player: {e}")
-            rows = []
-        for idx, name, ptype in rows:
-            r = self.players_table.rowCount()
-            self.players_table.insertRow(r)
-            item_idx = QTableWidgetItem(str(idx))
-            item_idx.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            self.players_table.setItem(r, 0, item_idx)
-            self.players_table.setItem(r, 1, QTableWidgetItem(name or ""))
-            item_t = QTableWidgetItem(str(ptype or ""))
-            item_t.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            self.players_table.setItem(r, 2, item_t)
-        self.players_table.resizeColumnsToContents()
-        layout = QVBoxLayout(w)
-        layout.addWidget(self.players_table, 1)
-        return w
-
-    def _make_forces_tab(self) -> QWidget:
-        w = QWidget()
-        self.forces_table = QTableWidget(0, 3)
-        self.forces_table.setHorizontalHeaderLabels([tr("Индекс"), tr("Имя"), tr("Флаги")])
-        try:
-            rows = self.db._db.execute(
-                "SELECT force_index, name, flags FROM map_force "
-                "ORDER BY force_index").fetchall()
-        except Exception as e:
-            print(f"[map_info] map_force: {e}")
-            rows = []
-        for idx, name, flags in rows:
-            r = self.forces_table.rowCount()
-            self.forces_table.insertRow(r)
-            item_idx = QTableWidgetItem(str(idx))
-            item_idx.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            self.forces_table.setItem(r, 0, item_idx)
-            self.forces_table.setItem(r, 1, QTableWidgetItem(name or ""))
-            item_f = QTableWidgetItem(str(flags or ""))
-            item_f.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            self.forces_table.setItem(r, 2, item_f)
-        self.forces_table.resizeColumnsToContents()
-        layout = QVBoxLayout(w)
-        layout.addWidget(self.forces_table, 1)
-        return w
 
     def _on_ok(self):
         updates = {}
@@ -862,26 +811,6 @@ class MapInfoEditor(QDialog):
             values = list(updates.values())
             self.db._db.execute(f"UPDATE map_info SET {set_clause} WHERE pk=1", values)
 
-            for r in range(self.players_table.rowCount()):
-                try:
-                    idx = int(self.players_table.item(r, 0).text())
-                except (ValueError, AttributeError):
-                    continue
-                name = self.players_table.item(r, 1).text()
-                self.db._db.execute(
-                    "UPDATE map_player SET name=? WHERE player_index=?",
-                    (name, idx))
-
-            for r in range(self.forces_table.rowCount()):
-                try:
-                    idx = int(self.forces_table.item(r, 0).text())
-                except (ValueError, AttributeError):
-                    continue
-                name = self.forces_table.item(r, 1).text()
-                self.db._db.execute(
-                    "UPDATE map_force SET name=? WHERE force_index=?",
-                    (name, idx))
-                    
             self.db.commit()
             self.accept()
         except Exception as e:
