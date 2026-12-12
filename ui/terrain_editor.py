@@ -767,7 +767,11 @@ class TerrainEditorDialog(QDialog):
     CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
 
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
-        super().__init__(parent)
+        # A native owner makes Windows minimize this window with the main editor.
+        # Keep the editor reference only for navigating to object definitions;
+        # MainWindow._tool_windows manages this independent window's lifetime.
+        super().__init__(None)
+        self._object_editor = parent
         self._path_files = {}
         self._path_profiles = {}
         self._placement_rules = {}
@@ -1582,9 +1586,11 @@ class TerrainEditorDialog(QDialog):
         self.placed_list.setFocus()
 
     def focus_object_definition(self):
-        parent = self.parentWidget()
+        parent = self._object_editor
         if self.selected is not None and parent is not None and hasattr(parent, "_select_object"):
             parent._select_object(self._placement_kind(self.selected), self.selected.rawcode)
+            if parent.isMinimized():
+                parent.setWindowState(parent.windowState() & ~Qt.WindowMinimized)
             parent.raise_()
             parent.activateWindow()
 
