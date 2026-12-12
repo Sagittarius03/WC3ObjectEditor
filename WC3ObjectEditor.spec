@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
+from PyInstaller.config import CONF
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 root = Path(SPECPATH)
@@ -37,5 +38,21 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="WC3ObjectEditor",
           debug=False, bootloader_ignore_signals=False, strip=False, upx=True,
           console=False, icon=str(root / "icon.ico"))
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=True,
+main_paths = {key: CONF[key] for key in ("workpath", "distpath")}
+updater_work = Path(main_paths["workpath"]) / "updater"
+updater_work.mkdir(exist_ok=True)
+# Each analysis writes a base_library.zip. Keep the helper's files separate
+# from the library collected for the editor's onedir bundle.
+CONF.update(workpath=str(updater_work), distpath=str(updater_work))
+try:
+    updater_analysis = Analysis(
+        [str(root / "utils" / "update_installer.py")], pathex=[str(root)],
+    )
+    updater = EXE(
+        PYZ(updater_analysis.pure), updater_analysis.scripts, updater_analysis.binaries,
+        updater_analysis.datas, name="WC3ObjectEditorUpdater", console=False, upx=False,
+    )
+finally:
+    CONF.update(main_paths)
+coll = COLLECT(exe, updater, a.binaries, a.datas, strip=False, upx=True,
                upx_exclude=[], name="WC3ObjectEditor")

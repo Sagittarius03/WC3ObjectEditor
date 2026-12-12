@@ -51,6 +51,7 @@ from ui.model_picker import pick_model
 from ui.model_gallery import ModelGallery
 from ui.color_picker import edit_text_with_colors
 from ui.file_browser import FileBrowserDialog
+from ui.app_updates import AppUpdates
 from ui.field_filter import FieldFilterWidget, FilterCondition, matches, classify
 from utils.settings import AppSettings, SettingsDialog
 from ui.map_info_editor import MapInfoEditor
@@ -2674,49 +2675,31 @@ class MainWindow(QMainWindow):
         self._configure_autosave()
 
         self._build_ui()
+        self._restart_update = None
+        self._updates = AppUpdates(self)
         self._add_update_action()
         self._restore_geometry()
         self.undo.add_listener(self._refresh_undo_actions)
 
     def _add_update_action(self):
         action = QAction(tr("Проверить обновления GitHub…"), self)
-        action.triggered.connect(self._check_github_updates)
+        action.triggered.connect(lambda: self._updates.check(manual=True))
+        automatic = QAction(tr("Автоматически проверять обновления"), self)
+        automatic.setCheckable(True)
+        automatic.setChecked(self._updates.automatic)
+        automatic.toggled.connect(self._updates.set_automatic)
+        self._updates.automatic_changed.connect(automatic.setChecked)
         about = QAction(tr("О программе…"), self)
         about.triggered.connect(self._show_about_dialog)
-        self._add_workbench_menu(tr("Справка"), [about, None, action])
+        self._add_workbench_menu(tr("Справка"), [about, None, action, automatic])
 
     def _show_about_dialog(self):
         from ui.about_dialog import AboutDialog
         AboutDialog(self).exec()
-        about = QAction(tr("О программе…"), self)
-        about.triggered.connect(self._show_about_dialog)
-        self._add_workbench_menu(tr("Справка"), [about, None, action])
 
-    def _show_about_dialog(self):
-        from ui.about_dialog import AboutDialog
-        AboutDialog(self).exec()
-
-    def _check_github_updates(self):
-        from utils.github_updates import check_update, open_release
-
-        release, error = check_update()
-        if error:
-            QMessageBox.warning(
-                self, tr("Обновления"),
-                tr("Не удалось проверить обновления GitHub:\n") + error,
-            )
-            return
-        if release is None:
-            QMessageBox.information(self, tr("Обновления"), tr("Установлена актуальная версия."))
-            return
-        version = release.get("tag_name", "")
-        notes = release.get("body", "")
-        message = tr("Доступна новая версия: ") + version
-        if notes:
-            message += "\n\n" + notes[:1800]
-        message += "\n\n" + tr("Открыть страницу релиза и скачать сборку?")
-        if QMessageBox.question(self, tr("Доступно обновление"), message) == QMessageBox.Yes:
-            open_release(release)
+    def restart_for_update(self, launch):
+        self._restart_update = launch
+        self.close()
 
     def _build_ui(self):
         tb = QToolBar(tr("Главная панель"))
@@ -6547,6 +6530,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(g)
 
     def closeEvent(self, event):
+        update, self._restart_update = self._restart_update, None
         if self._open_task is not None:
             event.ignore()
             self.status.showMessage(tr("Дождитесь завершения открытия карты."))
@@ -6560,7 +6544,11 @@ class MainWindow(QMainWindow):
         # Сохраняем последние заметки в БД до диалога о несохранённых
         # изменениях — иначе при «Cancel» они потеряются.
         self._flush_notes()
-        if not self._maybe_save(self.close):
+        after_save = (lambda: self.restart_for_update(update)) if update else self.close
+        if not self._maybe_save(after_save):
+            event.ignore()
+            return
+        if update is not None and not update():
             event.ignore()
             return
         self.settings.setValue("geometry", self.saveGeometry())
@@ -6772,6 +6760,7 @@ def main() -> None:
     apply_dark_theme(app)
     w = MainWindow()
     w.show()
+    w._updates.start()
     sys.exit(app.exec())
 
 
