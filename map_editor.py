@@ -27,7 +27,7 @@ from PySide6.QtCore import (
     QObject, Signal, QRunnable, QThreadPool, QTimer, QProcess,
 )
 from PySide6.QtGui import (
-    QIcon, QAction, QPixmap, QImage, QColor, QKeySequence, QPalette,
+    QIcon, QAction, QActionGroup, QPixmap, QImage, QColor, QKeySequence, QPalette,
     QSyntaxHighlighter, QTextCharFormat, QFont, QTextCursor, QTextDocument, QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -3022,66 +3022,85 @@ class MainWindow(QMainWindow):
         self.field_filter_edit = QLineEdit()
         self.field_filter_edit.setPlaceholderText(
             tr("Фильтр полей (id / имя / значение)"))
+        self.field_filter_edit.setAccessibleName(tr("Фильтр полей"))
         self.field_filter_edit.setClearButtonEnabled(True)
         self.field_filter_edit.textChanged.connect(self._on_field_filter_change)
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(
-            tr("Поиск по имени / ID / EditorSuffix..."))
+            tr("Имя, ID или EditorSuffix"))
+        self.search_edit.setAccessibleName(tr("Поиск объектов"))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(
             lambda: self._search_timer.start())
-        self.kind_combo = QComboBox()
-        self.kind_combo.addItem(tr("Все типы"), None)
-        for k in EDITABLE_KINDS:
-            self.kind_combo.addItem(tr(KIND_LABELS.get(k, k)), k)
-        self.kind_combo.currentIndexChanged.connect(
-            lambda: self._search_timer.start())
-        self.chk_only_modified = QCheckBox(tr("Только изменённые"))
-        self.chk_only_modified.toggled.connect(
-            lambda: self._search_timer.start())
-        self.chk_only_custom = QCheckBox(tr("Только кастомные"))
-        self.chk_only_custom.toggled.connect(
-            lambda: self._search_timer.start())
-
-        filter_bar = QHBoxLayout()
-        filter_bar.addWidget(self.search_edit, 1)
-        filter_bar.addWidget(self.kind_combo)
-        filter_options = QHBoxLayout()
-        filter_options.addWidget(self.chk_only_modified)
-        filter_options.addWidget(self.chk_only_custom)
-        filter_options.addStretch()
-        advanced_filter = QToolButton()
-        advanced_filter.setDefaultAction(self.act_filter)
-        advanced_filter.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        filter_options.addWidget(advanced_filter)
-
         left = QWidget()
         left.setObjectName("explorerPane")
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
-        ll.addWidget(self._panel_heading(tr("Проводник объектов")))
+        ll.setSpacing(0)
+
+        icon_root = Path(__file__).resolve().parent / "assets" / "icons" / "workspace"
+        self.object_filter_button = QToolButton(left)
+        self.object_filter_button.setObjectName("objectFilterButton")
+        self.object_filter_button.setIcon(QIcon(str(icon_root / "filter.svg")))
+        self.object_filter_button.setCheckable(True)
+        self.object_filter_button.setPopupMode(QToolButton.InstantPopup)
+        self.object_filter_button.setAccessibleName(tr("Фильтры объектов"))
+        self.object_filter_button.setToolTip(self.object_filter_button.accessibleName())
+
+        filter_menu = QMenu(self.object_filter_button)
+        kind_menu = filter_menu.addMenu(tr("Тип объекта"))
+        self.object_kind_group = QActionGroup(kind_menu)
+        self._object_kind_actions = {}
+        for kind in (None, *EDITABLE_KINDS):
+            label = tr("Все типы") if kind is None else tr(KIND_LABELS.get(kind, kind))
+            action = kind_menu.addAction(label)
+            action.setCheckable(True)
+            action.setData(kind)
+            self.object_kind_group.addAction(action)
+            self._object_kind_actions[kind] = action
+        self._object_kind_actions[None].setChecked(True)
+        for action in self._object_kind_actions.values():
+            action.toggled.connect(self._update_object_filter_button)
+        self.object_kind_group.triggered.connect(lambda: self._search_timer.start())
+        filter_menu.addSeparator()
+        self.act_only_modified = filter_menu.addAction(tr("Только изменённые"))
+        self.act_only_custom = filter_menu.addAction(tr("Только кастомные"))
+        for action in (self.act_only_modified, self.act_only_custom):
+            action.setCheckable(True)
+            action.toggled.connect(lambda: self._search_timer.start())
+            action.toggled.connect(self._update_object_filter_button)
+        filter_menu.addSeparator()
+        filter_menu.addAction(self.act_filter)
+        self.object_filter_button.setMenu(filter_menu)
+
+        explorer_header = QHBoxLayout()
+        explorer_header.setContentsMargins(0, 3, 8, 3)
+        explorer_header.addWidget(self._panel_heading(tr("Проводник объектов")), 1)
+        explorer_header.addWidget(self.object_filter_button)
+        ll.addLayout(explorer_header)
+
+        object_search = QHBoxLayout()
+        object_search.setContentsMargins(8, 0, 8, 6)
+        object_search.addWidget(self.search_edit, 1)
+        ll.addLayout(object_search)
         ll.addWidget(self.tree, 1)
+
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
-        object_filters = QWidget()
-        object_filters.setObjectName("objectFilters")
-        filter_layout = QVBoxLayout(object_filters)
-        filter_layout.setContentsMargins(8, 0, 8, 4)
-        filter_layout.setSpacing(4)
-        filter_layout.addWidget(self._panel_heading(tr("Фильтр объектов")))
-        filter_layout.addLayout(filter_bar)
-        filter_layout.addLayout(filter_options)
-        rl.addWidget(object_filters)
-        rl.addWidget(self._panel_heading(tr("Свойства объекта")))
-        rl.addWidget(self.field_filter_edit)
+        rl.setSpacing(0)
+        property_header = QHBoxLayout()
+        property_header.setContentsMargins(0, 3, 8, 3)
+        property_header.addWidget(self._panel_heading(tr("Свойства объекта")))
+        property_header.addWidget(self.field_filter_edit, 1)
+        rl.addLayout(property_header)
         rl.addWidget(self.field_table, 1)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setSizes([360, 840])
+        splitter.setSizes([300, 900])
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setCollapsible(0, False)
@@ -3096,7 +3115,6 @@ class MainWindow(QMainWindow):
         rail.setObjectName("activityRail")
         rail_layout = QVBoxLayout(rail)
         rail_layout.setContentsMargins(4, 5, 4, 5)
-        icon_root = Path(__file__).resolve().parent / "assets" / "icons" / "workspace"
         for target, icon, label in (
             (self.act_object_explorer, "objects", tr("Объекты")),
             (self.act_files, "files", tr("Файлы карты")),
@@ -3122,6 +3140,7 @@ class MainWindow(QMainWindow):
         # ── Продвинутый фильтр (док) ──
         self.filter_widget = FieldFilterWidget()
         self.filter_widget.changed.connect(self._search_timer.start)
+        self.filter_widget.changed.connect(self._update_object_filter_button)
         self.filter_dock = QDockWidget(tr("Продвинутый фильтр"), self)
         self.filter_dock.setWidget(self.filter_widget)
         self.addDockWidget(Qt.RightDockWidgetArea, self.filter_dock)
@@ -3163,6 +3182,18 @@ class MainWindow(QMainWindow):
         self.status.showMessage(tr("Готово"))
         self._refresh_undo_actions()
         self._update_clipboard_actions()    
+
+    def _update_object_filter_button(self):
+        active = (self._object_kind() is not None
+                  or self.act_only_modified.isChecked() or self.act_only_custom.isChecked()
+                  or bool(self.filter_widget.conditions()))
+        self.object_filter_button.setChecked(active)
+        self.object_filter_button.setToolTip(
+            tr("Фильтры объектов включены") if active else tr("Фильтры объектов"))
+
+    def _object_kind(self):
+        checked = self.object_kind_group.checkedAction()
+        return checked.data() if checked else None
 
     def _set_tree_mode(self, mode: str, persist: bool = True):
         sizes = {
@@ -4348,7 +4379,7 @@ class MainWindow(QMainWindow):
             elif t == "object":
                 kind = node.data["obj"].kind
         if not kind:
-            kind = self.kind_combo.currentData() or "unit"
+            kind = self._object_kind() or "unit"
 
         dlg = ObjectListPickerDialog(
             self.db, kinds=[kind], current_value="",
@@ -5096,9 +5127,9 @@ class MainWindow(QMainWindow):
 
         raw = self.search_edit.text().strip().lower().replace("ё", "е")
         tokens = [t for t in raw.split() if t]
-        kind_filter = self.kind_combo.currentData()
-        only_mod = self.chk_only_modified.isChecked()
-        only_cus = self.chk_only_custom.isChecked()
+        kind_filter = self._object_kind()
+        only_mod = self.act_only_modified.isChecked()
+        only_cus = self.act_only_custom.isChecked()
         conditions = self.filter_widget.conditions()
         logic = self.filter_widget.logic()
 
@@ -5401,8 +5432,7 @@ class MainWindow(QMainWindow):
         if not target:
             return
         kind, oid = target
-        if self.kind_combo.currentData() != kind:
-            self.kind_combo.setCurrentIndex(self.kind_combo.findData(kind))
+        self._object_kind_actions.get(kind, self._object_kind_actions[None]).setChecked(True)
         self.search_edit.clear()
         self.filter_widget._clear()
         self._selection = (kind, oid)
@@ -6233,7 +6263,7 @@ class MainWindow(QMainWindow):
     def _manage_hidden_fields(self):
         if self.db is None:
             return
-        kind = self._selection[0] if self._selection else self.kind_combo.currentData()
+        kind = self._selection[0] if self._selection else self._object_kind()
         if not kind:
             QMessageBox.information(self, tr("Скрытые поля"), tr("Выберите тип объекта."))
             return
@@ -6332,8 +6362,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def _navigate_to_object(self, kind, object_id, dialog=None):
-        if self.kind_combo.currentData() != kind:
-            self.kind_combo.setCurrentIndex(self.kind_combo.findData(kind))
+        self._object_kind_actions.get(kind, self._object_kind_actions[None]).setChecked(True)
         self.search_edit.clear()
         self.filter_widget._clear()
         self._selection = (kind, object_id)
@@ -6682,6 +6711,7 @@ def apply_dark_theme(app):
             border-radius: 4px; padding: 5px 9px;
         }
         QToolButton[popupMode="2"] { padding-right: 17px; }
+        QToolButton#objectFilterButton:checked { background: #393024; border-color: #9a7639; }
         QPushButton:hover, QToolButton:hover { border-color: #dca94d; }
         QPushButton:pressed, QToolButton:pressed { background: #393024; }
         QPushButton:disabled, QToolButton:disabled {
