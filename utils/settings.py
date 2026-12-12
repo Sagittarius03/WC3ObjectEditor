@@ -46,18 +46,16 @@ class AppSettings:
 
     @staticmethod
     def _jasshelper_dir() -> Path | None:
-        tools = Path(r"F:\Warcraft 3 EditorTools")
-        for pack in ("Jass New Gen Pack Rebuild", "JNGP"):
-            candidate = tools / pack / "jasshelper"
-            if (candidate / "clijasshelper.exe").is_file():
-                return candidate
-        return None
+        candidate = Path(__file__).resolve().parent.parent / "assets" / "toolchain" / "jasshelper"
+        return candidate if (candidate / "clijasshelper.exe").is_file() else None
 
     def _uses_pjass_as_compiler(self) -> bool:
         configured = self.get("trigger_compiler_jass", "", type_=str) or ""
         return Path(configured).stem.lower().startswith("pjass")
 
     def trigger_compiler_path(self, language: str) -> str:
+        if language == "jass" and (helper := self._jasshelper_dir()):
+            return str(helper / "clijasshelper.exe")
         configured = self.get(f"trigger_compiler_{language}", "", type_=str) or ""
         if language != "jass":
             return configured
@@ -73,11 +71,14 @@ class AppSettings:
     def trigger_compiler_args(self, language: str) -> str:
         default = ('--scriptonly "{common}" "{blizzard}" "{input}" "{output}"'
                    if language == "jass" else '"{input}" "{output}"')
-        if language == "jass" and self._uses_pjass_as_compiler():
+        if language == "jass" and (self._jasshelper_dir() or self._uses_pjass_as_compiler()):
             return default
         return self.get(f"trigger_compiler_args_{language}", default, type_=str) or default
 
     def trigger_script_path(self, name: str) -> str:
+        helper = self._jasshelper_dir()
+        if helper and (helper / f"{name}.j").is_file():
+            return str(helper / f"{name}.j")
         configured = self.get(f"trigger_script_{name}", "", type_=str) or ""
         if configured and Path(configured).is_file():
             return configured
@@ -258,16 +259,26 @@ class SettingsDialog(QDialog):
         for language, title in (("jass", "JassHelper"), ("cjass", "cJass compiler")):
             edit = QLineEdit(settings.trigger_compiler_path(language))
             button = QPushButton(tr("Выбрать..."))
+            if language == "jass" and settings._jasshelper_dir():
+                edit.setReadOnly(True)
+                edit.setToolTip("Встроенный JassHelper и pJass")
+                button.setEnabled(False)
             button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
             row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
             form.addRow(f"{title}:", row)
             self.compiler_edits[language] = edit
             args = QLineEdit(settings.trigger_compiler_args(language))
+            if language == "jass" and settings._jasshelper_dir():
+                args.setReadOnly(True)
             form.addRow(f"Аргументы {title}:", args)
             self.script_edits[f"args_{language}"] = args
         for name, title in (("common", "common.j"), ("blizzard", "blizzard.j")):
             edit = QLineEdit(settings.trigger_script_path(name))
             button = QPushButton(tr("Выбрать..."))
+            if settings._jasshelper_dir():
+                edit.setReadOnly(True)
+                edit.setToolTip("Встроенные объявления Warcraft III Classic")
+                button.setEnabled(False)
             button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
             row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
             form.addRow(f"{title}:", row)

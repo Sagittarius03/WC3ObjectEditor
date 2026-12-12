@@ -4,9 +4,12 @@ from __future__ import annotations
 from utils.i18n import tr
 from core.trigger_project import FUNCTION, TriggerProject, decode, verify_game_script
 from core.regions import read_regions, region_jass_symbols
+from core.jass_diagnostics import check_source
+from core.release_optimizer import read_import_table
 from core.object_db import KIND_LABELS
 from ui.object_list_picker import ObjectListPickerDialog
 import json
+import os
 import shutil
 import re
 import shlex
@@ -22,6 +25,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
     QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
+    QSizePolicy,
 )
 
 WORKSPACE_STYLE = """
@@ -243,9 +247,12 @@ class _SourceEdit(QPlainTextEdit):
     signatureChanged = Signal(str)
     NON_CODE = re.compile(r'"(?:[^"\\]|\\.)*"|//.*$|"(?:[^"\\]|\\.)*$')
 
-    def __init__(self, symbols):
+    def __init__(self, symbols, paths=lambda _directive: ()):
         super().__init__()
         self.symbols = symbols
+        self.paths = paths
+        self.path_completion = False
+        self.secondary = []
         self.tab_width = 4
         self.use_spaces = True
         self.auto_complete = True
@@ -305,6 +312,17 @@ class _SourceEdit(QPlainTextEdit):
             current_line = next((item for item in selections
                                  if item.format.boolProperty(QTextFormat.Property.FullWidthSelection)), None)
         markers = [current_line] if current_line else []
+        for cursor in self.secondary:
+            marker = QTextEdit.ExtraSelection()
+            marker.cursor = QTextCursor(cursor)
+            if not marker.cursor.hasSelection():
+                if not marker.cursor.atBlockEnd():
+                    marker.cursor.movePosition(QTextCursor.MoveOperation.NextCharacter,
+                                               QTextCursor.MoveMode.KeepAnchor)
+                else:
+                    marker.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
+            marker.format.setBackground(QColor("#645129"))
+            markers.append(marker)
         for number in self.problems:
             block = self.document().findBlockByNumber(number)
             if not block.isValid():
@@ -343,8 +361,30 @@ class _SourceEdit(QPlainTextEdit):
         match = re.search(r"[A-Za-z_]\w*$", self._before_cursor())
         return match[0] if match else ""
 
+    def _path_prefix(self, before):
+        directive = re.match(r'^\s*//!\s*import\s+"([^"]*)$', before)
+        if directive:
+            return directive[1], True
+        for match in re.finditer(self.NON_CODE, before):
+            if match[0].startswith('"') and re.fullmatch(r'"(?:[^"\\]|\\.)*\\?', match[0]):
+                return match[0][1:], False
+        return None
+
     def _complete(self, word):
         cursor = self.textCursor()
+        if self.path_completion:
+            path = self._path_prefix(self._before_cursor())
+            if path is None:
+                return
+            prefix, directive = path
+            start = cursor.position() - len(prefix.encode("utf-16-le")) // 2
+            # Replace the rest of this string, including any path suffix to the right.
+            while not cursor.atBlockEnd() and self.document().characterAt(cursor.position()) != '"':
+                cursor.movePosition(QTextCursor.MoveOperation.NextCharacter)
+            cursor.setPosition(start, QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(word if directive else word.replace("\\", "\\\\"))
+            self.setTextCursor(cursor)
+            return
         start = cursor.position() - len(self._prefix().encode("utf-16-le")) // 2
         end = cursor.position()
         while re.fullmatch(r"\w", self.document().characterAt(end)):
@@ -356,11 +396,105 @@ class _SourceEdit(QPlainTextEdit):
         self._hint(word)
 
     def _hint(self, word):
+        if self.path_completion:
+            self.signatureChanged.emit(word)
+            return
         signature = self.signatures.get(word, "")
         self.signatureChanged.emit(" ".join(signature.split()))
 
-    def _selected_blocks(self):
-        cursor = self.textCursor()
+    def mousePressEvent(self, event):
+        if (not self.isReadOnly() and event.button() == Qt.MouseButton.LeftButton
+                and event.modifiers() == Qt.KeyboardModifier.AltModifier):
+            cursor = self.cursorForPosition(event.position().toPoint())
+            if cursor.position() != self.textCursor().position():
+                existing = next((item for item in self.secondary
+                                 if item.position() == cursor.position()), None)
+                if existing is None:
+                    self.secondary.append(cursor)
+                else:
+                    self.secondary.remove(existing)
+                self._paint_markers()
+            return
+        self._clear_cursors()
+        super().mousePressEvent(event)
+
+    def _clear_cursors(self):
+        if self.secondary:
+            self.secondary.clear()
+            self._paint_markers()
+
+    def _add_vertical_cursor(self, step):
+        positions = [*self.secondary, self.textCursor()]
+        edge = (min if step < 0 else max)(positions, key=lambda item: item.position())
+        block = self.document().findBlockByNumber(edge.blockNumber() + step)
+        if block.isValid():
+            cursor = QTextCursor(block)
+            cursor.setPosition(block.position() + min(edge.positionInBlock(), block.length() - 1))
+            self.secondary.append(cursor)
+            self._paint_markers()
+
+    def _select_next_occurrence(self):
+        primary = self.textCursor()
+        if not primary.hasSelection():
+            primary.select(QTextCursor.SelectionType.WordUnderCursor)
+            self.setTextCursor(primary)
+            return
+        term = primary.selectedText()
+        occupied = {(cursor.selectionStart(), cursor.selectionEnd())
+                    for cursor in [primary, *self.secondary]}
+        search = max(end for _, end in occupied)
+        flags = QTextDocument.FindFlag.FindCaseSensitively
+        for start in (search, 0):
+            match = self.document().find(term, start, flags)
+            while not match.isNull():
+                if not any(match.selectionStart() < end and match.selectionEnd() > begin
+                           for begin, end in occupied):
+                    self.secondary.append(match)
+                    self._paint_markers()
+                    return
+                match = self.document().find(term, match.selectionEnd(), flags)
+
+    def _edit_cursors(self, action):
+        primary = self.textCursor()
+        # Live QTextCursors track changes at other positions and retain their selections.
+        cursors = [primary, *self.secondary]
+        ordered = sorted(cursors, key=lambda item: (item.selectionStart(), -item.selectionEnd()))
+        previous_end = -1
+        previous_start = -1
+        edit = QTextCursor(self.document())
+        edit.beginEditBlock()
+        try:
+            ranges = []
+            for cursor in ordered:
+                start, end = cursor.selectionStart(), cursor.selectionEnd()
+                if start >= previous_end and start != previous_start:
+                    ranges.append(cursor)
+                    previous_start, previous_end = start, end
+            for cursor in reversed(ranges):
+                action(cursor)
+        finally:
+            edit.endEditBlock()
+        self.secondary = [cursor for cursor in ranges if cursor is not primary]
+        self.setTextCursor(primary)
+        self._paint_markers()
+
+    def insertFromMimeData(self, source):
+        if self.secondary and source.hasText() and not self.isReadOnly():
+            value = source.text().replace("\r\n", "\n").replace("\r", "\n")
+            self._edit_cursors(lambda cursor: cursor.insertText(value))
+            return
+        super().insertFromMimeData(source)
+
+    def _newline(self, cursor):
+        before = cursor.block().text().encode("utf-16-le")[:2 * cursor.positionInBlock()].decode(
+            "utf-16-le", errors="ignore")
+        indent = re.match(r"[ \t]*", before)[0]
+        code = self.NON_CODE.sub("", before).strip()
+        if re.match(r"(?:(?:private|public|static)\s+)*(?:if|elseif|else|loop|globals|library|scope|struct|module|function|method)\b", code):
+            indent += " " * self.tab_width if self.use_spaces else "\t"
+        cursor.insertText("\n" + indent)
+
+    def _selected_blocks(self, cursor):
         start, end = cursor.selectionStart(), cursor.selectionEnd()
         block = self.document().findBlock(start)
         yield block
@@ -372,12 +506,14 @@ class _SourceEdit(QPlainTextEdit):
         if self.isReadOnly():
             return
         selection = self.textCursor()
-        blocks = list(self._selected_blocks())
-        uncomment = comment and all(block.text().lstrip().startswith("//") for block in blocks
+        blocks = {block.blockNumber(): block for cursor in [selection, *self.secondary]
+                  for block in self._selected_blocks(cursor)}
+        uncomment = comment and all(block.text().lstrip().startswith("//") for block in blocks.values()
                                     if block.text().strip())
         cursor = QTextCursor(self.document())
         cursor.beginEditBlock()
-        for block in reversed(blocks):
+        for number in sorted(blocks, reverse=True):
+            block = blocks[number]
             text = block.text()
             prefix = re.match(r"[ \t]*", text)[0]
             cursor.setPosition(block.position())
@@ -418,33 +554,79 @@ class _SourceEdit(QPlainTextEdit):
                 event.accept()
                 return
         modifiers = event.modifiers()
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        alt = Qt.KeyboardModifier.AltModifier
+        shift = Qt.KeyboardModifier.ShiftModifier
+        if not self.isReadOnly():
+            if modifiers == (ctrl | alt) and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                popup.hide()
+                self._add_vertical_cursor(-1 if key == Qt.Key.Key_Up else 1)
+                return
+            if modifiers == ctrl and key == Qt.Key.Key_D:
+                popup.hide()
+                self._select_next_occurrence()
+                return
+            if modifiers == (shift | alt) and key == Qt.Key.Key_Down:
+                self._duplicate_lines()
+                return
+            if self.secondary and key == Qt.Key.Key_Escape:
+                self._clear_cursors()
+                return
         if not self.isReadOnly() and key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and modifiers in (
                 Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
             if key == Qt.Key.Key_Backtab or modifiers == Qt.KeyboardModifier.ShiftModifier:
                 self.change_lines(outdent=True)
-            elif self.textCursor().hasSelection():
+            elif self.textCursor().hasSelection() or any(c.hasSelection() for c in self.secondary):
                 self.change_lines()
             else:
-                column = len(self._before_cursor().expandtabs(self.tab_width))
-                self.insertPlainText(" " * (self.tab_width - column % self.tab_width)
-                                     if self.use_spaces else "\t")
+                def indent(cursor):
+                    before = cursor.block().text().encode("utf-16-le")[:2 * cursor.positionInBlock()]
+                    column = len(before.decode("utf-16-le", errors="ignore").expandtabs(self.tab_width))
+                    cursor.insertText(" " * (self.tab_width - column % self.tab_width)
+                                      if self.use_spaces else "\t")
+                self._edit_cursors(indent)
             return
         if not self.isReadOnly() and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not modifiers:
-            before = self._before_cursor()
-            indent = re.match(r"[ \t]*", before)[0]
-            code = self.NON_CODE.sub("", before).strip()
-            if re.match(r"(?:if|elseif|else|loop|globals|library|scope|struct|module)\b", code) or re.match(
-                    r"(?:(?:private|public|static)\s+)*(?:function|method)\b", code):
-                indent += " " * self.tab_width if self.use_spaces else "\t"
-            self.insertPlainText("\n" + indent)
+            self._edit_cursors(self._newline)
             return
         explicit = key == Qt.Key.Key_Space and modifiers == Qt.KeyboardModifier.ControlModifier
+        if self.secondary:
+            if not modifiers and key == Qt.Key.Key_Backspace:
+                self._edit_cursors(QTextCursor.deletePreviousChar)
+                return
+            if not modifiers and key == Qt.Key.Key_Delete:
+                self._edit_cursors(QTextCursor.deleteChar)
+                return
+            if event.text().isprintable() and not (modifiers & (ctrl | alt)):
+                self._edit_cursors(lambda cursor: cursor.insertText(event.text()))
+                return
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+                       Qt.Key.Key_Home, Qt.Key.Key_End) or (modifiers == ctrl and key in
+                       (Qt.Key.Key_Z, Qt.Key.Key_Y, Qt.Key.Key_X)):
+                self._clear_cursors()
+            super().keyPressEvent(event)
+            return
         if not explicit:
             super().keyPressEvent(event)
         if self.isReadOnly():
             return
         line = self._before_cursor()
         code = self.NON_CODE.sub(lambda match: " " * len(match[0]), line)
+        path = self._path_prefix(line)
+        self.path_completion = path is not None
+        if path is not None:
+            prefix = re.sub(r"[\\/]+", r"\\", path[0]).casefold()
+            if not explicit and (not self.auto_complete or not prefix
+                                 or not (event.text().isprintable() or key == Qt.Key.Key_Backspace)):
+                popup.hide()
+                return
+            paths = self.paths(path[1])
+            matches = [name for name in paths if name.casefold().startswith(prefix)]
+            if not matches and "\\" not in prefix:
+                matches = [name for name in paths
+                           if name.rsplit("\\", 1)[-1].casefold().startswith(prefix)]
+            self._show_completions(matches, "")
+            return
         if event.text() == "(":
             call = re.search(r"([A-Za-z_]\w*)\($", code)
             if call:
@@ -457,14 +639,27 @@ class _SourceEdit(QPlainTextEdit):
             popup.hide()
             return
         self.signatures = self.symbols()
-        self.model.setStringList(sorted(self.signatures, key=str.casefold))
+        self._show_completions(sorted(self.signatures, key=str.casefold), prefix)
+
+    def _duplicate_lines(self):
+        self._clear_cursors()
+        cursor = self.textCursor()
+        blocks = list(self._selected_blocks(cursor))
+        cursor.setPosition(blocks[-1].position() + blocks[-1].length() - 1)
+        cursor.insertText("\n" + "\n".join(block.text() for block in blocks))
+        self.setTextCursor(cursor)
+
+    def _show_completions(self, items, prefix):
+        popup = self.completer.popup()
+        self.model.setStringList(items)
         self.completer.setCompletionPrefix(prefix)
         if not self.completer.completionCount():
             popup.hide()
             return
         popup.setCurrentIndex(self.completer.completionModel().index(0, 0))
         rect = self.cursorRect()
-        rect.setWidth(max(280, popup.sizeHintForColumn(0) + popup.verticalScrollBar().sizeHint().width()))
+        rect.setWidth(min(max(280, popup.sizeHintForColumn(0) + popup.verticalScrollBar().sizeHint().width()),
+                          self.screen().availableGeometry().width() - 24))
         self.completer.complete(rect)
         selected = popup.currentIndex()
         if selected.isValid():
@@ -622,6 +817,12 @@ class TriggerEditorDialog(QDialog):
         self.api.update(_signatures(self.project.script))
         self.modified = False
         self._task = None
+        self._resource_paths = None
+        self._script_import_paths = ()
+        self._live_cache = {}
+        self._live_rendering = False
+        self._live_timer = QTimer(self, interval=350, singleShot=True)
+        self._live_timer.timeout.connect(self._check_while_typing)
         self.pool = QThreadPool(self)
         self.editors, self.items = {}, {}
         self.original = {}
@@ -632,7 +833,8 @@ class TriggerEditorDialog(QDialog):
         self.setWindowTitle("Редактор триггеров")
         self.setObjectName("triggerWorkspace")
         self.setStyleSheet(WORKSPACE_STYLE)
-        self.resize(1350, 820)
+        area = (parent.screen() if parent else self.screen()).availableGeometry()
+        self.resize(min(1350, area.width() - 32), min(820, area.height() - 64))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 6, 8, 3)
@@ -649,13 +851,10 @@ class TriggerEditorDialog(QDialog):
         self.save_button.setObjectName("compileSave")
         self.close_button = QPushButton(tr("Закрыть"))
         toolbar.addWidget(self.language)
-        toolbar.addWidget(self.check_button)
-        toolbar.addWidget(self.runtime_button)
         toolbar.addWidget(self.save_button)
         toolbar.addStretch()
         settings = QPushButton("Настройки редактора…")
         settings.clicked.connect(self._editor_settings)
-        toolbar.addWidget(settings)
         toolbar.addWidget(self.close_button)
         root.addLayout(toolbar)
 
@@ -668,20 +867,48 @@ class TriggerEditorDialog(QDialog):
         self.region_button = QPushButton("Вставить область…")
         self.draft_button = QPushButton("Сохранить черновик")
         self.goto_object_button = QPushButton("Перейти к объекту")
-        for button in (self.folder_button, self.file_button, self.object_button,
-                       self.region_button, self.draft_button):
-            actions.addWidget(button)
         more = QToolButton()
         more.setText("Действия")
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
-        for button in (self.vscode_button, self.read_button, self.goto_object_button):
+        for button in (self.check_button, self.runtime_button, settings, self.folder_button,
+                       self.file_button, self.object_button, self.region_button, self.draft_button,
+                       self.vscode_button, self.read_button, self.goto_object_button):
             button.setParent(self)
             button.hide()
             action = menu.addAction(button.text(), button.click)
             menu.aboutToShow.connect(lambda a=action, b=button: a.setEnabled(b.isEnabled()))
         more.setMenu(menu)
         actions.addWidget(more)
+        self.sidebar_button = QToolButton()
+        self.sidebar_button.setText("Проводник")
+        self.sidebar_button.setCheckable(True)
+        self.sidebar_button.setChecked(area.width() >= 900)
+        actions.addWidget(self.sidebar_button)
+        live = QToolButton()
+        live.setText("Проверка")
+        live.setToolTip("Проверять синтаксис при вводе")
+        live.setCheckable(True)
+        live.setChecked(True)
+        self.language.currentIndexChanged.connect(lambda: self._live_timer.start())
+        live.toggled.connect(lambda: self._live_timer.start())
+        self.live_check = live
+        actions.addWidget(live)
+        keys = QToolButton()
+        keys.setText("Клавиши")
+        keys.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        keys_menu = QMenu(keys)
+        keys.setMenu(keys_menu)
+        for caption in (
+                "Автодополнение — Ctrl+Пробел", "Перейти к строке — Ctrl+G",
+                "Найти / заменить — Ctrl+F / Ctrl+H", "Закомментировать — Ctrl+/",
+                "Отступ / убрать отступ — Tab / Shift+Tab",
+                "Добавить курсор — Alt+щелчок или Ctrl+Alt+↑ / ↓",
+                "Выделить следующее совпадение — Ctrl+D", "Оставить один курсор — Esc",
+                "Дублировать строки — Shift+Alt+↓", "Следующая проблема — F8",
+                "Сохранить черновик — Ctrl+S"):
+            keys_menu.addAction(caption).setEnabled(False)
+        actions.addWidget(keys)
         actions.addStretch()
         root.addLayout(actions)
 
@@ -717,6 +944,8 @@ class TriggerEditorDialog(QDialog):
         sidebar.addWidget(symbols_panel)
         sidebar.setSizes([400, 230])
         horizontal.addWidget(sidebar)
+        sidebar.setVisible(self.sidebar_button.isChecked())
+        self.sidebar_button.toggled.connect(sidebar.setVisible)
         self.outline_timer = QTimer(self, interval=180, singleShot=True)
         self.outline_timer.timeout.connect(self._update_outline)
         self.symbol_lines = []
@@ -726,12 +955,14 @@ class TriggerEditorDialog(QDialog):
         code_layout.setSpacing(2)
         self.tabs = QTabBar()
         self.tabs.setExpanding(False)
+        self.tabs.setUsesScrollButtons(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self.tabs.currentChanged.connect(self._select_tab)
         code_layout.addWidget(self.tabs)
         self.source_path = QLabel()
         self.source_path.setObjectName("sourcePath")
         self.source_path.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_path.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         code_layout.addWidget(self.source_path)
         self.search_panel = QWidget()
         search = QVBoxLayout(self.search_panel)
@@ -747,11 +978,14 @@ class TriggerEditorDialog(QDialog):
         self.replace_text = QLineEdit()
         self.replace_text.setPlaceholderText("Заменить на")
         self.match_case = QCheckBox("Регистр")
-        previous = QPushButton("Назад")
-        following = QPushButton("Далее")
+        previous = QPushButton("↑")
+        previous.setToolTip("Предыдущее совпадение")
+        following = QPushButton("↓")
+        following.setToolTip("Следующее совпадение")
         self.replace_button = QPushButton("Заменить")
         self.replace_all_button = QPushButton("Заменить все")
-        close_search = QPushButton("Закрыть поиск")
+        close_search = QPushButton("×")
+        close_search.setToolTip("Закрыть поиск")
         for widget in (self.find_text, previous, following, self.match_case, close_search):
             find_row.addWidget(widget)
         for widget in (self.replace_text, self.replace_button, self.replace_all_button):
@@ -782,6 +1016,8 @@ class TriggerEditorDialog(QDialog):
         for keys, action in (("Ctrl+F", self._show_search), ("Ctrl+H", lambda: self._show_search(True)),
                              ("F3", self._find), ("Shift+F3", lambda: self._find(backward=True)),
                              ("Ctrl+G", self._go_to_line), ("Ctrl+/", self._toggle_comment),
+                             ("Ctrl+S", self.draft_button.click),
+                             ("F8", self._next_problem),
                              ("Ctrl+Shift+O", self._focus_outline)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
@@ -862,6 +1098,7 @@ class TriggerEditorDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         self.diagnostics.cellDoubleClicked.connect(self._go_to_diagnostic)
         self._set_busy(False)
+        self._live_timer.start()
         if self.project.error:
             self.status.setText(f"Исходники триггеров недоступны · {self.project.error}")
         elif self.draft_error:
@@ -876,13 +1113,46 @@ class TriggerEditorDialog(QDialog):
     def _update_diagnostics_visibility(self, *_args):
         count = self.diagnostics.rowCount()
         self.problems_button.setText(f"ПРОБЛЕМЫ  {count}")
-        self.problems_button.setChecked(bool(count))
-        if not count:
-            for _, editor in self.editors.values():
+        if not self._live_rendering:
+            self.problems_button.setChecked(bool(count))
+
+    def _clear_diagnostics(self):
+        self.diagnostics.setRowCount(0)
+        for _, editor in self.editors.values():
+            if editor.problems:
+                editor.problems.clear()
+                editor._paint_markers()
+                editor.overview.update()
+
+    def _check_while_typing(self):
+        if self._task is not None:
+            return
+        language = self.language.currentData()
+        self._live_rendering = True
+        try:
+            self._clear_diagnostics()
+            if not self.live_check.isChecked():
+                return
+            remaining = 150
+            for index in self.original:
+                editor = self.editors[index][1]
+                revision = editor.document().revision()
+                cached = self._live_cache.get(index)
+                if cached is None or cached[:3] != (editor, revision, language):
+                    issues = check_source(editor.toPlainText(), language)
+                    self._live_cache[index] = (editor, revision, language, issues)
+                else:
+                    issues = cached[3]
+                for line, message in issues[:remaining]:
+                    self._diagnostic(message, index, line, repaint=False)
                 if editor.problems:
-                    editor.problems.clear()
                     editor._paint_markers()
                     editor.overview.update()
+                remaining -= len(issues)
+                if remaining <= 0:
+                    break
+        finally:
+            self._live_rendering = False
 
     def _tab_for(self, index):
         return next((tab for tab in range(self.tabs.count()) if self.tabs.tabData(tab) == index), -1)
@@ -1161,6 +1431,47 @@ class TriggerEditorDialog(QDialog):
             symbols.update(_signatures(code))
         return symbols
 
+    def _map_resource_paths(self, directive=False):
+        if self._resource_paths is None:
+            def valid(name):
+                name = name.replace("/", "\\")
+                parts = name.split("\\")
+                return (name and not re.search(r'[\x00-\x1f":]', name)
+                        and not {"", ".", ".."}.intersection(parts)
+                        and name.casefold() not in {"war3map.db", "(listfile)", "(attributes)", "(signature)"})
+
+            extracted = {}
+            for folder, _, filenames in os.walk(self.map_root):
+                relative = Path(folder).relative_to(self.map_root)
+                for filename in filenames:
+                    name = str(relative / filename).replace("/", "\\")
+                    if not valid(name):
+                        continue
+                    extracted.setdefault(name.casefold(), name)
+            self._script_import_paths = tuple(extracted[key] for key in sorted(extracted)
+                                              if key.endswith((".j", ".cj")))
+            # MPQ extraction can flatten names. Preserve the names the game sees.
+            try:
+                archived = decode((self.map_root / "(listfile)").read_bytes()).splitlines()
+            except OSError:
+                archived = []
+            try:
+                _, imports = read_import_table(self.map_root / "war3map.imp")
+            except (OSError, ValueError):
+                imports = []
+            for flags, name in imports:
+                name = name.replace("/", "\\")
+                if flags in (5, 8) and not name.casefold().startswith("war3mapimported\\"):
+                    name = "war3mapImported\\" + name
+                archived.append(name)
+            canonical = {name.replace("/", "\\").casefold(): name.replace("/", "\\")
+                         for name in archived if valid(name)}
+            nested_names = {key.rsplit("\\", 1)[-1] for key in canonical if "\\" in key}
+            canonical.update((key, name) for key, name in extracted.items()
+                             if key not in canonical and key not in nested_names)
+            self._resource_paths = tuple(canonical[key] for key in sorted(canonical))
+        return self._script_import_paths if directive else self._resource_paths
+
     def _new_folder(self):
         name, ok = QInputDialog.getText(self, "Новая папка", "Имя папки")
         if not ok:
@@ -1386,7 +1697,7 @@ class TriggerEditorDialog(QDialog):
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
-        editor = _SourceEdit(self._completion_symbols)
+        editor = _SourceEdit(self._completion_symbols, self._map_resource_paths)
         editor.setFont(QFont("Consolas", 11))
         editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         editor.setReadOnly(read_only)
@@ -1443,7 +1754,7 @@ class TriggerEditorDialog(QDialog):
         if tab >= 0:
             self.tabs.setTabText(tab, name + ("  ●" if dirty else ""))
         self._update_position()
-        self.diagnostics.setRowCount(0)
+        self._live_timer.start()
         self.status.setText("Есть несохранённые изменения" if self._snapshot() != self.original else "")
 
     def _set_busy(self, busy):
@@ -1473,7 +1784,8 @@ class TriggerEditorDialog(QDialog):
     def _compile(self, save, *, runtime=False):
         if not runtime and not self._read_vscode(silent=True):
             return
-        self.diagnostics.setRowCount(0)
+        self._live_timer.stop()
+        self._clear_diagnostics()
         self._edits = self._snapshot()
         self._save_on_success = save
         self._spans = []
@@ -1494,7 +1806,7 @@ class TriggerEditorDialog(QDialog):
         self.status.setText("Проверка игрового JASS…" if runtime else "Компиляция исходников…")
         self.pool.start(self._task)
 
-    def _diagnostic(self, message, index=None, line=None):
+    def _diagnostic(self, message, index=None, line=None, *, repaint=True):
         row = self.diagnostics.rowCount()
         self.diagnostics.insertRow(row)
         name = self.project.filename(index) if index is not None else ""
@@ -1507,8 +1819,9 @@ class TriggerEditorDialog(QDialog):
             editor = self.editors[index][1]
             if line <= editor.blockCount():
                 editor.problems.setdefault(line - 1, []).append(message)
-                editor._paint_markers()
-                editor.overview.update()
+                if repaint:
+                    editor._paint_markers()
+                    editor.overview.update()
 
     def _location(self, error, line):
         if not getattr(error, "translated", False):
@@ -1572,6 +1885,14 @@ class TriggerEditorDialog(QDialog):
             editor.setTextCursor(cursor)
             editor.centerCursor()
         editor.setFocus()
+
+    def _next_problem(self):
+        count = self.diagnostics.rowCount()
+        if count:
+            row = (self.diagnostics.currentRow() + 1) % count
+            self.problems_button.setChecked(True)
+            self.diagnostics.selectRow(row)
+            self._go_to_diagnostic(row, 0)
 
     def reject(self):
         if self._task is not None:

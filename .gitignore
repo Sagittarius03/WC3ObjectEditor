@@ -6,5 +6,7 @@ __pycache__/
 /.ruff_cache/
 *.exe
 !/MPQEditor.exe
+!/assets/toolchain/jasshelper/clijasshelper.exe
+!/assets/toolchain/jasshelper/pjass.exe
 /migration_stage/
 /wc3_metadata.db.pre-*

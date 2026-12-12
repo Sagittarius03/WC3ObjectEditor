@@ -1,0 +1,15 @@
+Bundled Windows JASS/vJASS toolchain
+
+Copied from the user's F:\Warcraft 3 EditorTools\JNGP\jasshelper on 2026-12-12.
+JassHelper: Cohadar 2012-03-10. License: jasshelper/LICENSE.txt (unmodified).
+pJass: standard build from Jass New Gen Pack Rebuild (see pjass-readme.md).
+common.j and Blizzard.j: Warcraft III Classic declarations supplied with JNGP.
+SFmpq.dll: dependency supplied with the same JNGP toolchain.
+
+SHA256 clijasshelper.exe:
+ECEB451B4B2EE5420979CEA9FFC946635A41447129D0C8EB269CED9EDFB9192D
+SHA256 pjass.exe:
+FFAD8252C95F7E0DC89262E4FD0154BCAFB27F081071945597CEC02F126E4F05
+
+The editor copies this toolchain to an isolated temporary compilation directory.
+The original JNGP installation is not modified and is not needed at runtime.

@@ -9,8 +9,10 @@ datas = [
     (str(root / "wc3_metadata.db"), "."),
     (str(root / "ui" / "model_preview_assets"), "ui/model_preview_assets"),
     (str(root / "assets" / "about"), "assets/about"),
+    (str(root / "assets" / "toolchain"), "assets/toolchain"),
     (str(root / "assets" / "loading_screen"), "assets/loading_screen"),
     (str(root / "assets" / "icons" / "loading"), "assets/icons/loading"),
+    (str(root / "assets" / "icons" / "workspace"), "assets/icons/workspace"),
     (str(root / "assets" / "warcraft3" / "WorldEditData.txt"),
      "assets/warcraft3"),
 ]

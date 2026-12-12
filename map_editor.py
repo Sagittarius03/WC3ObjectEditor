@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QMenu, QDialog, QDialogButtonBox, QCheckBox, QTableWidget,
     QTableWidgetItem, QStyledItemDelegate, QSpinBox, QDoubleSpinBox,
     QAbstractItemView, QDockWidget, QToolButton, QAbstractItemDelegate,
-    QHeaderView, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem, QStyle,
+    QHeaderView, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem,
 )
 
 from core.map_db import MapSession
@@ -975,7 +975,7 @@ def _wine_test_launch(executable, archive, launcher=None):
 
 
 class _TreeLoadSignals(QObject):
-    finished = Signal(int, object, object)
+    finished = Signal(int, object, object, object)
 
 
 def _tree_object_matches(obj, conditions, logic, field_cache):
@@ -998,7 +998,7 @@ def _tree_object_matches(obj, conditions, logic, field_cache):
 
 class _TreeLoadTask(QRunnable):
     def __init__(self, generation, db_path, kinds, kind_filter, tokens,
-                 only_mod, only_cus, conditions, logic):
+                 only_mod, only_cus, conditions, logic, snapshots=None):
         super().__init__()
         self.generation = generation
         self.db_path = db_path
@@ -1009,45 +1009,50 @@ class _TreeLoadTask(QRunnable):
         self.only_cus = only_cus
         self.conditions = conditions
         self.logic = logic
+        self.snapshots = dict(snapshots or {})
         self.signals = _TreeLoadSignals()
 
     def run(self):
         db = None
+
+        def database():
+            nonlocal db
+            if db is None:
+                db = ObjectDB(self.db_path)
+                db.connect()
+            return db
+
         try:
-            db = ObjectDB(self.db_path)
-            db.connect()
             by_kind = {}
             for kind in self.kinds:
                 if self.kind_filter and kind != self.kind_filter:
                     continue
-                objects = db.list_standard(kind) + db.list_custom(kind)
+                if kind not in self.snapshots:
+                    source = database()
+                    self.snapshots[kind] = tuple(source.list_standard(kind) + source.list_custom(kind))
+                objects = self.snapshots[kind]
                 applicable = [c for c in self.conditions if c.kind == kind]
-                field_cache = {}
-                if applicable:
-                    field_ids = sorted({
-                        c.field_id for c in applicable
-                        if not c.field_id.startswith("__")})
-                    if field_ids:
-                        field_cache = db.bulk_effective_values(kind, field_ids)
+                field_ids = sorted({c.field_id for c in applicable if not c.field_id.startswith("__")})
+                field_cache = database().bulk_effective_values(kind, field_ids) if field_ids else {}
                 filtered = []
                 for obj in objects:
                     if self.only_mod and not obj.is_modified:
                         continue
                     if self.only_cus and not obj.is_custom:
                         continue
-                    if self.tokens and not all(t in obj.search_text
-                                               for t in self.tokens):
-                        continue
+                    if self.tokens:
+                        search_text = obj.search_text
+                        if not all(token in search_text for token in self.tokens):
+                            continue
                     if applicable and not _tree_object_matches(
                             obj, applicable, self.logic, field_cache):
                         continue
                     filtered.append(obj)
                 if filtered:
                     by_kind[kind] = filtered
-            self.signals.finished.emit(
-                self.generation, by_kind, None)
+            self.signals.finished.emit(self.generation, by_kind, self.snapshots, None)
         except Exception as exc:
-            self.signals.finished.emit(self.generation, None, exc)
+            self.signals.finished.emit(self.generation, None, None, exc)
         finally:
             if db is not None:
                 db.close()
@@ -2623,6 +2628,7 @@ class MainWindow(QMainWindow):
         self._ref_check_task = None
         self._tree_tasks = {}
         self._tree_contexts = {}
+        self._tree_snapshots = {}
         self._tree_generation = 0
         self.undo = UndoStack()
         self._dirty = False
@@ -2641,7 +2647,7 @@ class MainWindow(QMainWindow):
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(250)
-        self._search_timer.timeout.connect(self._reload_tree)
+        self._search_timer.timeout.connect(lambda: self._reload_tree(reuse_objects=True))
 
         self._notes_timer = QTimer(self)
         self._notes_timer.setSingleShot(True)
@@ -2823,11 +2829,14 @@ class MainWindow(QMainWindow):
         # ══════════════════════════════════════════════════
         #  Категория: Вид (переключатели доков)
         # ══════════════════════════════════════════════════
-        self.act_filter = QAction(tr("Фильтр"), self)
+        self.act_filter = QAction(tr("Фильтр по полям"), self)
         self.act_filter.setCheckable(True)
 
         self.act_notes = QAction(tr("Заметки"), self)
         self.act_notes.setCheckable(True)
+        self.act_object_explorer = QAction(tr("Проводник объектов"), self)
+        self.act_object_explorer.setCheckable(True)
+        self.act_object_explorer.setChecked(True)
 
         self._tree_mode_actions = {}
         for mode, label in (("tiny", "Очень компактный"),
@@ -2853,7 +2862,6 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_split_map_mix,
             None,
-            self.act_map_info, self.act_terrain, self.act_regions,
             self.act_map_info, self.act_terrain, self.act_regions,
             self.act_folders,
             None,
@@ -2896,6 +2904,7 @@ class MainWindow(QMainWindow):
         ])
 
         self._add_workbench_menu(tr("Вид"), [
+            self.act_object_explorer,
             self.act_relationship_graph,
             *self._tree_mode_actions.values(),
             self.act_filter,
@@ -3014,11 +3023,13 @@ class MainWindow(QMainWindow):
         self.field_filter_edit = QLineEdit()
         self.field_filter_edit.setPlaceholderText(
             tr("Фильтр полей (id / имя / значение)"))
+        self.field_filter_edit.setClearButtonEnabled(True)
         self.field_filter_edit.textChanged.connect(self._on_field_filter_change)
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(
             tr("Поиск по имени / ID / EditorSuffix..."))
+        self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(
             lambda: self._search_timer.start())
         self.kind_combo = QComboBox()
@@ -3041,21 +3052,29 @@ class MainWindow(QMainWindow):
         filter_options.addWidget(self.chk_only_modified)
         filter_options.addWidget(self.chk_only_custom)
         filter_options.addStretch()
+        advanced_filter = QToolButton()
+        advanced_filter.setDefaultAction(self.act_filter)
+        advanced_filter.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        filter_options.addWidget(advanced_filter)
 
         left = QWidget()
         left.setObjectName("explorerPane")
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addWidget(self._panel_heading(tr("Проводник объектов")))
-        explorer_filters = QVBoxLayout()
-        explorer_filters.setContentsMargins(8, 0, 8, 4)
-        explorer_filters.addLayout(filter_bar)
-        explorer_filters.addLayout(filter_options)
-        ll.addLayout(explorer_filters)
         ll.addWidget(self.tree, 1)
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
+        object_filters = QWidget()
+        object_filters.setObjectName("objectFilters")
+        filter_layout = QVBoxLayout(object_filters)
+        filter_layout.setContentsMargins(8, 0, 8, 4)
+        filter_layout.setSpacing(4)
+        filter_layout.addWidget(self._panel_heading(tr("Фильтр объектов")))
+        filter_layout.addLayout(filter_bar)
+        filter_layout.addLayout(filter_options)
+        rl.addWidget(object_filters)
         rl.addWidget(self._panel_heading(tr("Свойства объекта")))
         rl.addWidget(self.field_filter_edit)
         rl.addWidget(self.field_table, 1)
@@ -3066,6 +3085,9 @@ class MainWindow(QMainWindow):
         splitter.setSizes([360, 840])
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
+        splitter.setCollapsible(0, False)
+        splitter.setCollapsible(1, False)
+        self.act_object_explorer.toggled.connect(left.setVisible)
 
         central = QWidget()
         cl = QHBoxLayout(central)
@@ -3075,28 +3097,32 @@ class MainWindow(QMainWindow):
         rail.setObjectName("activityRail")
         rail_layout = QVBoxLayout(rail)
         rail_layout.setContentsMargins(4, 5, 4, 5)
-        for target, icon in (
-            (self.act_open, QStyle.SP_DirOpenIcon),
-            (self.act_files, QStyle.SP_DirIcon),
-            (self.act_trigger_editor, QStyle.SP_FileIcon),
-            (self.act_filter, QStyle.SP_FileDialogDetailedView),
-            (self.act_notes, QStyle.SP_FileDialogContentsView),
-            (self.act_settings, QStyle.SP_ComputerIcon),
+        icon_root = Path(__file__).resolve().parent / "assets" / "icons" / "workspace"
+        for target, icon, label in (
+            (self.act_object_explorer, "objects", tr("Объекты")),
+            (self.act_files, "files", tr("Файлы карты")),
+            (self.act_terrain, "terrain", tr("Ландшафт")),
+            (self.act_trigger_editor, "triggers", tr("Редактор триггеров")),
+            (self.act_notes, "notes", tr("Заметки к карте")),
+            (self.act_settings, "settings", tr("Настройки")),
         ):
+            if icon == "notes":
+                rail_layout.addStretch()
             button = QToolButton()
+            target.setIcon(QIcon(str(icon_root / f"{icon}.svg")))
             button.setDefaultAction(target)
-            button.setIcon(self.style().standardIcon(icon))
-            button.setAccessibleName(target.text())
-            button.setFixedSize(34, 34)
+            button.setToolTip(label)
+            button.setAccessibleName(label)
+            button.setIconSize(QSize(20, 20))
+            button.setFixedSize(36, 36)
             rail_layout.addWidget(button)
-        rail_layout.addStretch()
         cl.addWidget(rail)
         cl.addWidget(splitter, 1)
         self.setCentralWidget(central)
 
         # ── Продвинутый фильтр (док) ──
         self.filter_widget = FieldFilterWidget()
-        self.filter_widget.changed.connect(self._reload_tree)
+        self.filter_widget.changed.connect(self._search_timer.start)
         self.filter_dock = QDockWidget(tr("Продвинутый фильтр"), self)
         self.filter_dock.setWidget(self.filter_widget)
         self.addDockWidget(Qt.RightDockWidgetArea, self.filter_dock)
@@ -5031,7 +5057,12 @@ class MainWindow(QMainWindow):
 
     # ═══ reload tree ═════════════════════════════════════
 
-    def _reload_tree(self, *, preserve_selection_fields: bool = False):
+    def _reload_tree(self, *, preserve_selection_fields: bool = False, reuse_objects: bool = False):
+        # Edits, imports and reloads invalidate the snapshot; search changes only
+        # narrow the existing list. Field comparisons still read current values.
+        if not reuse_objects:
+            self._tree_snapshots.clear()
+            self._search_timer.stop()
         if self.db is None:
             self.tree_model.rebuild({})
             return
@@ -5056,7 +5087,7 @@ class MainWindow(QMainWindow):
         self.status.showMessage(tr("Загрузка объектов..."))
         task = _TreeLoadTask(
             generation, self.db.db_path, EDITABLE_KINDS, kind_filter,
-            tokens, only_mod, only_cus, conditions, logic)
+            tokens, only_mod, only_cus, conditions, logic, self._tree_snapshots)
         task.signals.finished.connect(self._on_tree_load_finished)
         self._tree_tasks[generation] = task
         self._tree_contexts[generation] = (saved_expanded, sel)
@@ -5068,7 +5099,7 @@ class MainWindow(QMainWindow):
                 self._tree_tasks.pop(generation, None)
                 self._tree_contexts.pop(generation, None)
 
-    def _on_tree_load_finished(self, generation, by_kind, error):
+    def _on_tree_load_finished(self, generation, by_kind, snapshots, error):
         self._tree_tasks.pop(generation, None)
         context = self._tree_contexts.pop(generation, (None, None))
         if generation != self._tree_generation:
@@ -5080,6 +5111,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, tr("Ошибка загрузки объектов"), str(error))
             return
 
+        self._tree_snapshots = snapshots
         saved_expanded, sel = context
         self.tree_model.rebuild(by_kind or {})
         if saved_expanded is not None:
@@ -6411,6 +6443,8 @@ class MainWindow(QMainWindow):
 
     def _close_session(self):
         self._tree_generation += 1
+        self._tree_snapshots.clear()
+        self._search_timer.stop()
         self._discard_queued_tree_loads()
         session = self.session
         # Let readers release SQLite/asset handles before removing the
