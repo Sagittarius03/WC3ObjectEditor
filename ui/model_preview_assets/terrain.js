@@ -834,7 +834,7 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         const model = parseModel(from64(encoded));
         bindStaticGeometry(model);
         applyModelTextures(model,replacementId,replacementPath);
-        if (!model.Sequences.length) model.Sequences.push({Name:"", Interval:[0,1]});
+        ensurePreviewSequence(model);
         const index = model.Sequences.findIndex(item => /^stand(?:\s+\d+)?$/i.test(item.Name.trim()));
         const renderer = new war3model.ModelRenderer(model);
         renderer.initGL(gl);
@@ -1272,7 +1272,9 @@ function draw() {
     frame=0;
     if (!active) return;
     const interacting=!!pointer || performance.now()<interactiveUntil;
-    const pixelLimit=layers.windows && directOutput ? 1.25 : (interacting ? 1 : 1.5);
+    const navigating=layers.windows && (performance.now()<interactiveUntil ||
+        (pointer && (pointer.button===2 || pointer.orbit || mode==="pan")));
+    const pixelLimit=navigating ? .75 : (layers.windows && directOutput ? 1.25 : (interacting ? 1 : 1.5));
     const ratio=Math.min(pixelLimit,window.devicePixelRatio || 1) *
         (interacting && places.length>1400 ? .72 : 1);
     const width=Math.max(1,Math.round(canvas.clientWidth*ratio));
@@ -1299,8 +1301,11 @@ function draw() {
         unitLight=sampleProfile(unitProfile,layers.minutes,lighting);
         lightCacheKey=lightKey;
     }
-    localLights=lighting && layers.localLights!==false ? collectLocalLights() : [];
-    if (layers.terrain) {drawTerrain(false); drawGroundDecals();}
+    localLights=lighting && layers.localLights!==false && !navigating ? collectLocalLights() : [];
+    if (layers.terrain) {
+        drawTerrain(false);
+        if (!navigating) drawGroundDecals();
+    }
     const selected=drawObjects(interacting);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -1363,7 +1368,7 @@ function sendViewBounds() {
     if (!bridge || !grid || !camera) return;
     const signature=[cx,cy,cz,azimuth,elevation,distance,canvas.clientWidth,canvas.clientHeight].join("|");
     const now=performance.now();
-    if (signature===lastViewSignature || (pointer && now-lastBoundsUpdate<90)) return;
+    if (signature===lastViewSignature || ((pointer || now<interactiveUntil) && now-lastBoundsUpdate<90)) return;
     lastBoundsUpdate=now;
     lastViewSignature=signature;
     const points=[[-1,-1],[1,-1],[1,1],[-1,1]]

@@ -6656,12 +6656,7 @@ def main() -> None:
         sem_nogpfault_errorbox = 0x0002
         kernel = windll.kernel32
         kernel.SetErrorMode(kernel.GetErrorMode() | sem_failcriticalerrors | sem_nogpfault_errorbox)
-    if sys.platform == "win32":
-        # Keep hardware WebGL while avoiding Windows Qt's shared-surface compositing crashes.
-        flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-        if "--disable-gpu-compositing" not in flags.split():
-            os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (flags + " --disable-gpu-compositing").strip()
-    elif sys.platform.startswith("linux") and Path("/proc/driver/nvidia/gpus").is_dir():
+    if sys.platform.startswith("linux") and Path("/proc/driver/nvidia/gpus").is_dir():
         # On Linux/NVIDIA, Chromium cannot import GBM buffers and switches to
         # Vulkan. Keep both Qt RHI and ANGLE on Vulkan; ANGLE's default OpenGL
         # renderer cannot create a backing context on this driver setup.

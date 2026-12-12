@@ -46,6 +46,27 @@ function parseModel(bytes) {
     return war3model.parseMDL(text);
 }
 
+function ensurePreviewSequence(model) {
+    if (model.Sequences.length) return;
+    // Some static imports retain visibility keys from an exported timeline.
+    // Only move off frame zero if every mesh is hidden there.
+    const tracks = new Map(model.GeosetAnims.map(anim => [anim.GeosetId, anim.Alpha]));
+    let firstVisible = Infinity;
+    for (let i = 0; i < model.Geosets.length; i++) {
+        const alpha = tracks.get(i);
+        if (alpha === 0) continue;
+        if (alpha?.GlobalSeqId != null || alpha?.Keys?.[0]?.Frame !== 0 ||
+                alpha.Keys[0].Vector[0] > 0) {
+            firstVisible = 0;
+            break;
+        }
+        const key = alpha.Keys.find(key => key.Vector[0] > 0);
+        if (key) firstVisible = Math.min(firstVisible, key.Frame);
+    }
+    const start = Number.isFinite(firstVisible) ? firstVisible : 0;
+    model.Sequences.push({Name:"", Interval:[start,start+1]});
+}
+
 function bindStaticGeometry(model) {
     // Classic models can store static meshes with an empty matrix table.
     // The renderer expects a matrix group for every vertex in these meshes.

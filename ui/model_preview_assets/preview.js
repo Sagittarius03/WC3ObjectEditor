@@ -112,7 +112,7 @@ function loadModel(id, encoded) {
         applyModelTextures(model);
         ({ center, radius } = modelBounds(model));
         const animations = model.Sequences.map(sequence => String(sequence.Name || ""));
-        if (!animations.length) model.Sequences.push({ Name: "", Interval: [0, 1] });
+        ensurePreviewSequence(model);
         const paths = [...new Set(model.Textures.map(texture => texture.Image).filter(Boolean))];
         renderer = new war3model.ModelRenderer(model);
         renderer.initGL(gl);
