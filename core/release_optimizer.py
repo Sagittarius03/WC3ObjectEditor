@@ -11,14 +11,22 @@ from .mpq import MPQ
 
 logger = logging.getLogger(__name__)
 
-EDITOR_ONLY_FILES = {
-    "war3map.db",
-    "war3map.wtg",
-    "war3map.wct",
-}
-# SLK files can contain custom game data. Regions (.w3r) and cameras (.w3c)
-# are also referenced by runtime trigger natives, so none are safe to strip.
-EDITOR_ONLY_SUFFIXES: set[str] = set()
+EDITOR_ONLY_FILES = {"war3map.db", "war3map.wtg", "war3map.wct"}
+# An absent WTG can be treated as an empty trigger project by third-party
+# editors. A present WTG with a foreign signature fails trigger parsing.
+# Warcraft III executes the compiled JASS/Lua script instead.
+PROTECTED_TRIGGER_STUB = b"LOCK\x00\x00\x00\x00"
+
+
+def is_editor_only_file(name: str) -> bool:
+    key = name.replace("/", "\\").casefold()
+    return (key in EDITOR_ONLY_FILES
+            or key in {
+                "war3mapimported\\wc3objecteditor\\loadingscreen\\source.png",
+                "war3mapimported\\wc3objecteditor\\loadingscreen\\layout.json",
+            })
+
+
 _TOKEN_BYTE = set(b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 _JOINING_OPERATORS = {
     b"++", b"--", b"//", b"/*", b"*/", b"==", b"!=", b"<=", b">=",
@@ -1145,6 +1153,38 @@ def write_import_table(path: Path, version: int,
     path.write_bytes(result)
 
 
+def _classic_placements_are_scripted(root: Path) -> bool:
+    """Check for the classic JASS initialization before stripping placements."""
+    info_path = root / "war3map.w3i"
+    script_paths = (root / "war3map.j", root / "scripts" / "war3map.j")
+    if not info_path.is_file():
+        return False
+    with info_path.open("rb") as stream:
+        version = int.from_bytes(stream.read(4), "little")
+    if version not in (18, 25):
+        return False
+    if (root / "war3map.lua").is_file() or (root / "scripts" / "war3map.lua").is_file():
+        return False
+    scripts = [path for path in script_paths if path.is_file()]
+    if len(scripts) != 1:
+        return False
+    source = scripts[0].read_bytes()
+    if b"war3mapunits.doo" in source.lower():
+        return False
+    tokens = _jass_token_signature(source)
+    entry = (b"function", b"main", b"takes", b"nothing", b"returns", b"nothing")
+    call = (b"call", b"CreateAllUnits", b"(", b")")
+    for i in range(len(tokens)):
+        if tokens[i:i + len(entry)] != entry:
+            continue
+        for j in range(i + len(entry), len(tokens)):
+            if tokens[j] == b"endfunction":
+                return False
+            if tokens[j:j + len(call)] == call:
+                return True
+    return False
+
+
 def transform_release_files(root: Path, *, optimize_scripts: bool,
                             optimize_other_scripts: bool = False,
                             compress_names: bool = False,
@@ -1182,6 +1222,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
     if rawcodes_to_numbers:
         rawcode_changed, _ = convert_jass_rawcodes_to_numbers(root)
         changed.update(rawcode_changed)
+    strip_placements = protect_editor_data and _classic_placements_are_scripted(root)
     if compress_names:
         renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
         changed.update(renamed_scripts)
@@ -1192,11 +1233,10 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         if not path.is_file():
             continue
         internal = path.relative_to(root).as_posix().replace("/", "\\")
-        lower = internal.casefold()
-        if (protect_editor_data and (
-                lower in EDITOR_ONLY_FILES or path.suffix.casefold() in EDITOR_ONLY_SUFFIXES
-                or (lower.startswith("war3mapimported\\wc3objecteditor\\loadingscreen\\")
-                    and path.name.casefold() in {"source.png", "layout.json"}))):
+        if protect_editor_data and (
+            is_editor_only_file(internal)
+            or (strip_placements and internal.casefold() == "war3mapunits.doo")
+        ):
             removed.add(internal)
             path.unlink()
             continue
@@ -1223,6 +1263,11 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         if retained != entries:
             write_import_table(imp, version, retained)
             changed.add(imp.name)
+
+    if protect_editor_data:
+        trigger_stub = root / "war3map.wtg"
+        trigger_stub.write_bytes(PROTECTED_TRIGGER_STUB)
+        changed.add(trigger_stub.name)
 
     changed.update(removed)
     logger.info("Release transformations: optimized_scripts=%s optimized_other_scripts=%s "

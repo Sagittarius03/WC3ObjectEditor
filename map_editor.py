@@ -3499,30 +3499,15 @@ class MainWindow(QMainWindow):
         if terrain_editor is not None and not terrain_editor.save():
             return
 
-        try:
-            loading_layout = json.loads(
-                self.db.get_config("loading_screen_layout_v1", "{}") or "{}")
-        except (TypeError, ValueError):
-            loading_layout = {}
-        dialog = MapReleaseDialog(
-            self.db.get_map_info(), self, session=self.session,
-            loading_layout=loading_layout)
+        dialog = MapReleaseDialog(self.db, self, session=self.session)
         if dialog.exec() != QDialog.Accepted:
             return
-        try:
-            options = dialog.options()
-        except Exception as exc:
-            QMessageBox.critical(
-                self, tr("Релиз карты"),
-                tr("Не удалось подготовить параметры релиза:\n{error}", error=exc))
-            return
+        options = dialog.options()
         should_protect = options["protect_editor_data"] or options["protect_scripts_and_names"]
         if should_protect and QMessageBox.warning(
                 self, tr("Протект карты"),
-                tr("Выбранные режимы протекта удаляют служебные данные и скрывают "
-                   "часть имён. Такая копия может стать непригодной для дальнейшего "
-                   "редактирования в World Editor; это не криптографическая защита. "
-                   "Исходная карта останется без изменений. Продолжить?"),
+                tr("Защита применяется к релизной копии. Сохраните исходную карту "
+                   "для дальнейшего редактирования. Продолжить?"),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
 

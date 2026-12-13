@@ -3,8 +3,8 @@
 from utils.i18n import tr
 import json
 from pathlib import Path
-import shutil
-from PIL import Image
+from io import BytesIO
+from PIL import Image, ImageOps
 from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import (QPixmap, QImage, QPainter, QColor, QFont,
                            QIcon, QKeySequence, QShortcut)
@@ -122,11 +122,15 @@ class MapInfoEditor(QDialog):
         tabs.addTab(self._make_env_tab(), "Параметры")
         tabs.addTab(self._make_bounds_tab(), "Размер и границы карты")
         tabs.addTab(self._make_loading_tab(), "Экран загрузки")
+        self._lobby_preview = None
+        tabs.addTab(self._make_lobby_preview_tab(), "Превью в лобби")
         tabs.addTab(self._make_advanced_tab(), "Дополнительно")
+        self._initial_values = self._read_values()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Применить")
+        self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.apply_button.setText("Применить")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Отмена")
         buttons.button(QDialogButtonBox.StandardButton.Ok).setIcon(
             _loading_icon("apply.svg"))
@@ -306,6 +310,7 @@ class MapInfoEditor(QDialog):
         self.loading_background.currentIndexChanged.connect(self._loading_background_changed)
         image_row = QHBoxLayout()
         self.loading_image_path = QLineEdit()
+        self.loading_image_path.setReadOnly(True)
         self.loading_image_path.setPlaceholderText(
             "Картинка встроена в карту; выберите файл, чтобы заменить её…")
         image_button = QPushButton("Выбрать изображение…")
@@ -412,12 +417,9 @@ class MapInfoEditor(QDialog):
             # Keep the unmodified source beside the map's work directory. This
             # lets the owner edit typography/effects repeatedly without
             # stacking them onto the already-rasterized MPQ texture.
-            source_candidates = [
-                Path(self.session.extracted_dir) / "war3mapImported" / "WC3ObjectEditor" / "LoadingScreen" / "source.png",
-                Path(self.session.work_dir) / "loading_screen_source.png",
-            ]
-            source_path = next((path for path in source_candidates if path.is_file()), None)
-            if source_path is not None:
+            source_path = (Path(self.session.extracted_dir)
+                           / "war3mapImported" / "WC3ObjectEditor" / "LoadingScreen" / "source.png")
+            if source_path.is_file():
                 self._loading_screen_source_path = source_path
                 self._loading_screen_image = QPixmap(str(source_path))
                 self._show_loading_thumbnail()
@@ -635,8 +637,7 @@ class MapInfoEditor(QDialog):
         if value in (None, 0xFFFFFFFF):
             return
         entry = next((row for row in _loading_screen_entries() if row[0] == value), None)
-        if entry:
-            self._widgets["loading_screen_path"].setText(entry[2])
+        self._widgets["loading_screen_path"].setText(entry[2] if entry else "")
 
     def _browse_loading_image(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -679,139 +680,179 @@ class MapInfoEditor(QDialog):
                 "Фон будет пересобран при сохранении")
         self._refresh_loading_render_preview()
 
-    def _on_ok(self):
+    def _make_lobby_preview_tab(self):
+        page = QWidget()
+        form = self._form_layout(page)
+        self._lobby_preview_label = QLabel("Используется стандартное превью карты.")
+        self._lobby_preview_label.setAlignment(Qt.AlignCenter)
+        self._lobby_preview_label.setMinimumHeight(256)
+        choose = QPushButton("Выбрать изображение…")
+        choose.setEnabled(self.session is not None)
+        choose.clicked.connect(self._choose_lobby_preview)
+        reset = QPushButton("Вернуть стандартное превью")
+        existing = (Path(self.session.extracted_dir) / "war3mapPreview.tga"
+                    if self.session else None)
+        reset.setEnabled(bool(existing and existing.is_file()))
+        if reset.isEnabled():
+            try:
+                self._show_lobby_preview(existing.read_bytes())
+            except (OSError, ValueError):
+                self._lobby_preview_label.setText("Не удалось прочитать текущее превью.")
+
+        def clear_preview():
+            self._lobby_preview = b""
+            self._lobby_preview_label.setText("Используется стандартное превью карты.")
+            reset.setEnabled(False)
+
+        reset.clicked.connect(clear_preview)
+        self._reset_lobby_preview = reset
+        form.addRow(QLabel("Изображение 256 × 256 для списка карт и лобби."))
+        form.addRow(self._lobby_preview_label)
+        form.addRow(choose, reset)
+        return self._wrap_scroll(page)
+
+    def _show_lobby_preview(self, data):
+        with Image.open(BytesIO(data)) as image:
+            if image.width > 256 or image.height > 256:
+                image.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            rgba = image.convert("RGBA")
+        preview = QImage(rgba.tobytes(), rgba.width, rgba.height,
+                         rgba.width * 4, QImage.Format_RGBA8888)
+        self._lobby_preview_label.setPixmap(QPixmap.fromImage(preview))
+
+    def _choose_lobby_preview(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Выбрать превью карты", "",
+            "Изображения (*.png *.jpg *.jpeg *.bmp *.webp *.tga);;Все файлы (*)")
+        if not path:
+            return
+        try:
+            with Image.open(path) as image:
+                preview = ImageOps.fit(
+                    ImageOps.exif_transpose(image).convert("RGB"),
+                    (256, 256), Image.Resampling.LANCZOS)
+                output = BytesIO()
+                preview.save(output, format="TGA")
+            self._show_lobby_preview(output.getvalue())
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Ошибка"), str(exc))
+            return
+        self._lobby_preview = output.getvalue()
+        self._reset_lobby_preview.setEnabled(True)
+
+    def _read_values(self):
         updates = {}
         for key, widget in self._widgets.items():
             if key in self._json_fields:
                 text = widget.toPlainText().strip()
                 if text:
                     try:
-                        json.loads(text) # Валидация
-                        updates[key] = text
-                    except json.JSONDecodeError as e:
-                        QMessageBox.critical(self, "Ошибка JSON", 
-                            f"Неверный формат JSON в поле '{key}':\n{e}")
-                        return
-                else:
-                    updates[key] = None
+                        json.loads(text)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(f"Неверный формат JSON в поле {key}: {exc}") from exc
+                updates[key] = text or None
             elif isinstance(widget, QComboBox):
                 updates[key] = widget.currentData()
             elif isinstance(widget, QDoubleSpinBox):
-                if widget.decimals() == 0:
-                    updates[key] = int(widget.value()) # Кастуем в int для БД
-                else:
-                    updates[key] = widget.value()
+                updates[key] = int(widget.value()) if widget.decimals() == 0 else widget.value()
             elif isinstance(widget, QPlainTextEdit):
                 updates[key] = widget.toPlainText()
             elif isinstance(widget, QLineEdit):
                 updates[key] = widget.text().strip() or None
+        return updates
 
+    def _prepare_loading(self, updates):
+        loading = {}
+        background = updates["loading_screen_background"]
+        if background != 0xFFFFFFFF:
+            return loading
+        if not updates["loading_screen_path"]:
+            updates["loading_screen_background"] = 1
+            return loading
+        map_text = self._map_loading_text()
+        rebuild = (self._loading_screen_image_dirty or self._rebuild_embedded_loading_image
+                   or (self._has_loading_layout
+                       and map_text != self._loading_layout.get("map_parameters", {})))
+        if rebuild and not self._loading_screen_image.isNull():
+            if int(self._info.get("format_version") or 0) < 20:
+                raise ValueError("Импортированная модель требует формат W3I 20 или новее.")
+            from core.loading_screen import PRESET_OUTPUT_SIZE
+            from ui.loading_screen_editor import compose_loading_artwork
+
+            base = self._pixmap_to_pil(self._loading_screen_image).convert("RGB")
+            if self._loading_screen_source_path:
+                with Image.open(self._loading_screen_source_path) as image:
+                    base = image.convert("RGB")
+            preset = self.loading_preset.currentData()
+            model = f"war3mapImported\\WC3ObjectEditor\\LoadingScreen\\LS_{preset}.mdx"
+            updates["loading_screen_path"] = model
+            self._loading_layout["enabled"] = True
+            self._loading_layout["map_parameters"] = map_text
+            artwork = compose_loading_artwork(
+                base, self._loading_layout, map_text, size=PRESET_OUTPUT_SIZE[preset])
+            source, rendered = BytesIO(), BytesIO()
+            base.save(source, format="PNG")
+            artwork.save(rendered, format="PNG")
+            loading = {
+                "loading_screen_image": rendered.getvalue(),
+                "loading_screen_source_image": source.getvalue(),
+                "loading_screen_preset": preset,
+                "loading_screen_layout": self._loading_layout,
+            }
+        if loading:
+            for key in ("loading_screen_title", "loading_screen_subtitle", "loading_screen_text"):
+                updates[key] = None
+        return loading
+
+    def _apply(self, updates, loading, preview):
+        previous = str(self._info.get("loading_screen_path") or "").strip()
+        assets = {}
+        if loading:
+            from core.loading_screen import create_loading_screen_assets
+
+            model = updates["loading_screen_path"]
+            assets = create_loading_screen_assets(
+                BytesIO(loading["loading_screen_image"]), loading["loading_screen_preset"], model)
+            directory = model.rpartition("\\")[0]
+            assets[directory + "\\source.png"] = loading["loading_screen_source_image"]
+            assets[directory + "\\layout.json"] = json.dumps(
+                self._loading_layout, ensure_ascii=False, indent=2).encode("utf-8")
+        if loading or (
+            previous and self._info.get("loading_screen_background") in (-1, 0xFFFFFFFF)
+            and updates["loading_screen_background"] != 0xFFFFFFFF
+        ):
+            self._remove_previous_generated_loading_screen(previous)
+        if preview is not None:
+            assets["war3mapPreview.tga"] = preview
+        for name, data in assets.items():
+            relative = name.replace("\\", "/")
+            target = self.session.extracted_dir / relative
+            if not data:
+                target.unlink(missing_ok=True)
+                self.session.register_imports((), (name,))
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                self.session.register_imports((name,))
+                self.session._terrain_changes.add(relative)
+            self.session._imports_changed = True
+        if loading and self._loading_layout_dirty:
+            self.db._db.execute(
+                "INSERT OR REPLACE INTO map_config(key,value) VALUES(?,?)",
+                ("loading_screen_layout_v1", json.dumps(self._loading_layout, ensure_ascii=False)))
+        set_clause = ", ".join(f"{key}=?" for key in updates)
+        self.db._db.execute(
+            f"UPDATE map_info SET {set_clause} WHERE pk=1", list(updates.values()))
+        self.db.commit()
+
+    def _on_ok(self):
         try:
-            if (self._has_loading_layout
-                    and self._map_loading_text() != self._loading_layout.get("map_parameters", {})):
-                self._rebuild_embedded_loading_image = True
-            should_rebuild = (self._loading_screen_image_dirty
-                              or self._rebuild_embedded_loading_image)
-            image_path = self.loading_image_path.text().strip() if should_rebuild else ""
-            if should_rebuild and not self._loading_screen_image.isNull():
-                if self.session is None:
-                    raise RuntimeError(
-                        "Для пересоздания загрузочного экрана нужна открытая карта.")
-                source_path = Path(self.session.work_dir) / "loading_screen_source.png"
-                if self._loading_screen_image_dirty:
-                    original_path = Path(self.loading_image_path.text().strip())
-                    if not original_path.is_file():
-                        raise FileNotFoundError("Исходное изображение экрана загрузки не найдено.")
-                    shutil.copy2(original_path, source_path)
-                    self._loading_screen_source_path = source_path
-                elif not source_path.is_file():
-                    if not self._loading_screen_image.save(str(source_path), "PNG"):
-                        raise RuntimeError("Не удалось сохранить исходное изображение экрана загрузки.")
-
-                base = Image.open(source_path).convert("RGB")
-                preset = self.loading_preset.currentData()
-                from core.loading_screen import PRESET_OUTPUT_SIZE, create_loading_screen_assets
-                self._loading_layout["enabled"] = True
-                self._loading_layout["map_parameters"] = self._map_loading_text()
-                from ui.loading_screen_editor import compose_loading_artwork
-                artwork = compose_loading_artwork(
-                    base, self._loading_layout, self._loading_layout["map_parameters"],
-                    size=PRESET_OUTPUT_SIZE[preset])
-                embedded_source = Path(self.session.work_dir) / "loading_screen_rebuild.png"
-                artwork.save(embedded_source, format="PNG")
-                image_path = str(embedded_source)
-            if image_path:
-                if self.session is None:
-                    raise RuntimeError("Для генерации загрузочного экрана нужна открытая карта.")
-                format_version = updates.get("format_version", self._info.get("format_version", 0))
-                if int(format_version or 0) < 20:
-                    raise ValueError(
-                        "Импортированная модель загрузочного экрана поддерживается "
-                        "только в формате W3I 20 или новее.")
-                preset = self.loading_preset.currentData()
-                model_name = {"HD": "LS_HD", "FHD": "LS_FHD"}.get(
-                    preset, f"LS_{preset}")
-                model_internal = (
-                    "war3mapImported\\WC3ObjectEditor\\LoadingScreen\\"
-                    f"{model_name}.mdx")
-                assets = create_loading_screen_assets(
-                    image_path, preset, model_internal)
-                # Keep the untouched source beside the generated model and BLPs.
-                # It is editor-only and is ignored by the game, but lets later
-                # edits start from the original instead of baking text twice.
-                assets[model_internal.rpartition("\\")[0] + "\\source.png"] = source_path.read_bytes()
-                assets[model_internal.rpartition("\\")[0] + "\\layout.json"] = json.dumps(
-                    self._loading_layout, ensure_ascii=False, indent=2).encode("utf-8")
-                previous_model = str(
-                    self._info.get("loading_screen_path") or "").strip()
-                self._remove_previous_generated_loading_screen(previous_model)
-                for internal_path, data in assets.items():
-                    relative = internal_path.replace("\\", "/")
-                    target = self.session.extracted_dir / relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(data)
-                    self.session._terrain_changes.add(relative)
-                self.session._imports_changed = True
-                # W3I stores this mode as an unsigned DWORD. Keep it unsigned
-                # for db_to_map._u32, which serializes the database value.
-                updates["loading_screen_background"] = 0xFFFFFFFF
-                updates["loading_screen_path"] = model_internal
-                self.loading_background.setCurrentIndex(self.loading_background.findData(0xFFFFFFFF))
-                self._widgets["loading_screen_path"].setText(model_internal)
-                self._loading_screen_image_dirty = False
-                self._rebuild_embedded_loading_image = False
-                self.loading_image_path.clear()
-                if self._loading_layout_dirty:
-                    self.db._db.execute(
-                        "INSERT OR REPLACE INTO map_config(key,value) VALUES(?,?)",
-                        ("loading_screen_layout_v1",
-                         json.dumps(self._loading_layout, ensure_ascii=False)))
-            background = int(updates.get("loading_screen_background") or 0)
-            if (self._loading_layout.get("enabled")
-                    and background in (-1, 0xFFFFFFFF)):
-                # The text is baked into the imported image and restored to the
-                # editor from layout.json on reopen, so W3I must not draw it twice.
-                for key in ("loading_screen_title", "loading_screen_subtitle",
-                            "loading_screen_text"):
-                    updates[key] = None
-            loading_model = str(updates.get("loading_screen_path") or "").strip()
-            previous_background = self._info.get("loading_screen_background")
-            previous_model = str(self._info.get("loading_screen_path") or "").strip()
-            if (not image_path
-                    and previous_background in (-1, 0xFFFFFFFF)
-                    and background not in (-1, 0xFFFFFFFF)):
-                self._remove_previous_generated_loading_screen(previous_model)
-            if background in (-1, 0xFFFFFFFF) and not loading_model:
-                # The original editor treats the built-in screen as the
-                # normal choice. A stale custom-screen flag can remain after
-                # its files were removed in the map file browser.
-                updates["loading_screen_background"] = 1
-                updates["loading_screen_path"] = None
-            set_clause = ", ".join(f"{k}=?" for k in updates.keys())
-            values = list(updates.values())
-            self.db._db.execute(f"UPDATE map_info SET {set_clause} WHERE pk=1", values)
-
-            self.db.commit()
-            self.accept()
-        except Exception as e:
-            QMessageBox.critical(self, tr("Ошибка"), str(e))
+            updates = self._read_values()
+            loading = self._prepare_loading(updates)
+            if self._lobby_preview:
+                updates["flags"] &= ~1
+            self._apply(updates, loading, self._lobby_preview)
+        except Exception as exc:
+            QMessageBox.critical(self, tr("Ошибка"), str(exc))
+            return
+        self.accept()

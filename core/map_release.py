@@ -8,11 +8,12 @@ import shutil
 import sqlite3
 import struct
 import tempfile
+from io import BytesIO
 from pathlib import Path
 
 from .mpq import MPQ, open_mpyq_archive
 from .release_optimizer import (
-    EDITOR_ONLY_FILES, EDITOR_ONLY_SUFFIXES,
+    PROTECTED_TRIGGER_STUB, is_editor_only_file,
     read_import_table, transform_release_files, verify_extraction, write_import_table,
 )
 from .mpq_writer import write_mpq
@@ -209,28 +210,22 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
     return staging
 
 
-def _apply_release_info(db_path: Path, values: dict[str, str], work: Path,
+def _apply_release_info(db_path: Path, values: dict, work: Path,
                        original_info: Path) -> bytes:
-    """Write the quick-edit strings into a private w3i for this output only."""
+    """Apply release-only map properties to a private W3I."""
     release_db_path = work / "release-info.sqlite"
     source_db = sqlite3.connect(str(db_path))
     release_db = sqlite3.connect(str(release_db_path))
     try:
         source_db.backup(release_db)
-        release_db.execute(
-            "UPDATE map_info SET name=?, author=?, description=?, "
-            "recommended_players=?, loading_screen_background=?, "
-            "loading_screen_path=?, loading_screen_title=?, "
-            "loading_screen_subtitle=?, loading_screen_text=? WHERE pk=1",
-            (values["name"], values["author"], values["description"],
-             values["recommended_players"],
-             (0xFFFFFFFF if values.get("loading_screen_background") == -1
-              else (values.get("loading_screen_background")
-                    if values.get("loading_screen_background") is not None else 1)),
-             values.get("loading_screen_path", ""),
-             values.get("loading_screen_title", ""),
-             values.get("loading_screen_subtitle", ""),
-             values.get("loading_screen_text", "")))
+        columns = {row[1] for row in release_db.execute("PRAGMA table_info(map_info)")}
+        if not values.keys() <= columns - {"pk"}:
+            raise ValueError("Неизвестное поле свойств карты.")
+        updates = dict(values)
+        if updates.get("loading_screen_background") == -1:
+            updates["loading_screen_background"] = 0xFFFFFFFF
+        fields = ", ".join(f'"{key}"=?' for key in updates)
+        release_db.execute(f"UPDATE map_info SET {fields} WHERE pk=1", tuple(updates.values()))
         release_db.commit()
         from .db_to_map import build_w3i
         strings = original_info.with_name("war3map.wts")
@@ -398,6 +393,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 options.get("protect_scripts_and_names"), options.get("pack_mix"),
                 bool(options.get("loading_screen_image")))
 
+    warnings = []
     map_out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="map_release_", dir=map_out.parent) as name:
         work = Path(name)
@@ -417,7 +413,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
         info = options.get("info", {})
         needs_custom_loading_path = (
-            info.get("loading_screen_background") == -1
+            info.get("loading_screen_background") in (-1, 0xFFFFFFFF)
             or bool(options.get("loading_screen_image")))
         if needs_custom_loading_path:
             with sqlite3.connect(str(session.db_path)) as source_info_db:
@@ -465,39 +461,45 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         else:
             raise RuntimeError("Не удалось прочитать список файлов снимка карты.")
 
-        include_listfile = not options.get("protect_scripts_and_names")
-        changed_info = any(value is not None for value in info.values())
+        protect_editor = bool(options.get("protect_editor_data"))
+        include_listfile = not (protect_editor or options.get("protect_scripts_and_names"))
+        changed_info = bool(info)
         if changed_info:
             info_path = staging / "war3map.w3i"
             w3i = _apply_release_info(Path(session.db_path), info, work, info_path)
             info_path.write_bytes(w3i)
 
         image_path = options.get("loading_screen_image")
+        model_path = info.get("loading_screen_path") or ""
+        old_model = model_path if image_path else options.get("previous_loading_model")
+        removed_generated_assets: set[str] = set()
+        private_directory = "war3mapImported\\WC3ObjectEditor\\LoadingScreen"
+        if old_model and old_model.replace("/", "\\").rpartition("\\")[0].casefold() == private_directory.casefold():
+            old_root = staging.joinpath(*private_directory.split("\\"))
+            for old_file in old_root.glob("*"):
+                filename = old_file.name.casefold()
+                generated = (filename in {"source.png", "layout.json"}
+                             or (filename.startswith("ls_") and filename.endswith(".mdx"))
+                             or (filename.startswith("loadingscreen") and filename.endswith(".blp")))
+                if old_file.is_file() and generated:
+                    removed_generated_assets.add(
+                        old_file.relative_to(staging).as_posix().replace("/", "\\").casefold())
+                    old_file.unlink()
+
+        assets = {}
         if image_path:
             from .loading_screen import create_loading_screen_assets
-            model_path = info.get("loading_screen_path", "").strip()
-            asset_directory = model_path.replace("/", "\\").rsplit("\\", 1)[0]
-            removed_generated_assets: set[str] = set()
-            if asset_directory.casefold().endswith(
-                    "war3mapimported\\wc3objecteditor\\loadingscreen"):
-                old_root = staging.joinpath(*asset_directory.split("\\"))
-                for old_file in old_root.glob("*") if old_root.is_dir() else ():
-                    filename = old_file.name.casefold()
-                    generated = (filename in {"source.png", "layout.json"}
-                                 or (filename.startswith("ls_") and filename.endswith(".mdx"))
-                                 or (filename.startswith("loadingscreen")
-                                     and filename.endswith(".blp")))
-                    if old_file.is_file() and generated:
-                        removed_generated_assets.add(
-                            old_file.relative_to(staging).as_posix().replace("/", "\\").casefold())
-                        old_file.unlink()
+            asset_directory = model_path.replace("/", "\\").rpartition("\\")[0]
             assets = create_loading_screen_assets(
-                image_path, options.get("loading_screen_preset", "1024"), model_path)
+                BytesIO(image_path) if isinstance(image_path, bytes) else image_path,
+                options.get("loading_screen_preset", "1024"), model_path)
             if not (options.get("protect_editor_data")
                     or options.get("protect_scripts_and_names")):
-                source_image = Path(options.get("loading_screen_source_image") or image_path)
-                if source_image.is_file():
-                    assets[asset_directory + "\\source.png"] = source_image.read_bytes()
+                source_image = options.get("loading_screen_source_image") or image_path
+                if isinstance(source_image, bytes):
+                    assets[asset_directory + "\\source.png"] = source_image
+                elif Path(source_image).is_file():
+                    assets[asset_directory + "\\source.png"] = Path(source_image).read_bytes()
                 layout = options.get("loading_screen_layout")
                 if isinstance(layout, dict):
                     assets[asset_directory + "\\layout.json"] = json.dumps(
@@ -509,6 +511,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 target = staging.joinpath(*normalized.split("\\"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(payload)
+        if assets or removed_generated_assets:
             imp = staging / "war3map.imp"
             if imp.is_file():
                 version, imports = read_import_table(imp)
@@ -521,6 +524,14 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             seen = {name.replace("/", "\\").casefold() for _, name in imports}
             imports.extend((0x0D, name) for name in assets if name.replace("/", "\\").casefold() not in seen)
             write_import_table(imp, version, imports)
+
+        preview = options.get("lobby_preview")
+        if preview is not None:
+            target = staging / "war3mapPreview.tga"
+            if preview:
+                target.write_bytes(preview)
+            else:
+                target.unlink(missing_ok=True)
 
         repaired_loading_screen = _normalize_loading_screen_asset_paths(staging)
 
@@ -556,9 +567,15 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             verify_game_script(staging, None, {})
         elif "scripts\\war3map.j" in expected:
             verify_game_script(expected["scripts\\war3map.j"].parent, None, {})
-        if options.get("protect_editor_data"):
-            if any(name in EDITOR_ONLY_FILES or path.suffix.casefold() in EDITOR_ONLY_SUFFIXES
-                   for name, path in expected.items()):
+        if protect_editor:
+            if "war3mapunits.doo" in expected:
+                warnings.append(
+                    "Расстановка юнитов и предметов сохранена: сборщик не подтвердил "
+                    "классическую инициализацию карты через CreateAllUnits.")
+            stub = expected.get("war3map.wtg")
+            if stub is None or stub.read_bytes() != PROTECTED_TRIGGER_STUB:
+                raise RuntimeError("В релизе отсутствует блокировка редактора.")
+            if any(is_editor_only_file(name) for name in expected if name != "war3map.wtg"):
                 raise RuntimeError("В защищённой карте остались данные редактора.")
         if mix_out:
             from .map_split import create_system_only_map
@@ -571,7 +588,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 use_source_names=False, include_listfile=include_listfile)
         else:
             repack = (should_transform or changed_info or image_path or repaired_loading_screen
-                      or not source_names or options.get("optimize_map")
+                      or preview is not None or not source_names or options.get("optimize_map")
                       or options.get("add_attributes"))
             if repack:
                 write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
@@ -593,4 +610,4 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                         if archive.read_file(name) != path.read_bytes():
                             raise RuntimeError(f"Файл в релизной карте отличается: {name}")
             os.replace(edited, map_out)
-    return map_out, mix_out, []
+    return map_out, mix_out, warnings
