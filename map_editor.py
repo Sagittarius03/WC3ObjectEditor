@@ -3043,6 +3043,10 @@ class MainWindow(QMainWindow):
         ll.setSpacing(0)
 
         icon_root = Path(__file__).resolve().parent / "assets" / "icons" / "workspace"
+        self.act_new.setIcon(QIcon(str(icon_root / "object-add.svg")))
+        self.new_object_button = QToolButton(left)
+        self.new_object_button.setDefaultAction(self.act_new)
+        self.new_object_button.setAccessibleName(tr("Новый объект"))
         self.object_filter_button = QToolButton(left)
         self.object_filter_button.setObjectName("objectFilterButton")
         self.object_filter_button.setIcon(QIcon(str(icon_root / "filter.svg")))
@@ -3080,6 +3084,7 @@ class MainWindow(QMainWindow):
         explorer_header = QHBoxLayout()
         explorer_header.setContentsMargins(0, 3, 8, 3)
         explorer_header.addWidget(self._panel_heading(tr("Проводник объектов")), 1)
+        explorer_header.addWidget(self.new_object_button)
         explorer_header.addWidget(self.object_filter_button)
         ll.addLayout(explorer_header)
 
@@ -4388,24 +4393,28 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, f"Висячих ссылок: {len(total)}", text)
 
     def _new_object(self):
-        if self.db is None or self.session is None:
-            return
         idx = self.tree.currentIndex()
         kind = None
+        folder_path = None
         if idx.isValid():
             node = self.tree_model.node_from_index(idx)
             t = node.data.get("type")
             if t in ("kind", "section", "group"):
                 kind = node.data.get("kind")
+                folder_path = self._folder_for_drop_node(node)
             elif t == "object":
                 kind = node.data["obj"].kind
         if not kind:
             kind = self._object_kind() or "unit"
+        self._create_object_in_folder(kind, folder_path)
 
+    def _create_object_in_folder(self, kind, folder_path):
+        if self.db is None or self.session is None:
+            return
         dlg = ObjectListPickerDialog(
             self.db, kinds=[kind], current_value="",
-            work_dir=self.session.extracted_dir if self.session else None,
-            parent=self, multi=False, icon_cache=self.icons)
+            work_dir=self.session.extracted_dir,
+            parent=self, multi=False, icon_cache=self.icons, show_templates=True)
         if dlg.exec() != QDialog.Accepted:
             return
         base_id = (dlg.selected() or "").strip()
@@ -4416,12 +4425,12 @@ class MainWindow(QMainWindow):
             suggested = self.db.suggest_id(kind, prefix=base_id[:1].lower())
         except Exception:
             suggested = ""
-            
-        new_id, ok = QInputDialog.getText(
-            self, tr("Новый объект"),
-            f"Новый ID для {kind} (4 символа):\n"
-            f"(Чтобы создать героя, введите ID с ЗАГЛАВНОЙ буквы, например: H000)",
-            text=suggested)
+
+        prompt = f"Новый ID для {kind} (4 символа)\n"
+        prompt += "Для героя введите ID с заглавной буквы, например H000."
+        if folder_path:
+            prompt += f"\n\nПапка · {folder_path}"
+        new_id, ok = QInputDialog.getText(self, tr("Новый объект"), prompt, text=suggested)
         if not ok or not new_id:
             return
         new_id = new_id.strip()
@@ -4429,20 +4438,20 @@ class MainWindow(QMainWindow):
         if not okv:
             QMessageBox.warning(self, tr("Неверный ID"), reason)
             return
-        folder, ok = QInputDialog.getText(
-            self, tr("Папка (опционально)"),
-            "folder_path (например: Авалон/Пехота):", text="")
+        if folder_path is None:
+            folder, ok = QInputDialog.getText(
+                self, tr("Папка (опционально)"),
+                "folder_path (например: Авалон/Пехота):", text="")
+            folder_path = folder if ok and folder else None
         try:
-            self.db.create_object(
-                kind, base_id, new_id,
-                folder_path=(folder if ok and folder else None))
+            self.db.create_object(kind, base_id, new_id, folder_path=folder_path)
         except Exception as e:
             QMessageBox.critical(self, tr("Ошибка"), str(e))
             return
         self._dirty = True
         self._update_title()
+        self._selection = (kind, new_id)
         self._reload_tree()
-        self._select_object(kind, new_id)
 
     def _do_undo(self):
         if self.undo.undo():
@@ -4729,6 +4738,10 @@ class MainWindow(QMainWindow):
         t = node.data.get("type")
 
         menu = QMenu(self)
+        container = t in ("group", "section", "kind")
+        if container:
+            a_new = menu.addAction(tr("Новый объект"))
+            a_new.setIcon(self.act_new.icon())
         a_preview = menu.addAction(tr("Предпросмотр моделей"))
         menu.addSeparator()
 
@@ -4801,12 +4814,15 @@ class MainWindow(QMainWindow):
             elif a == a_delete:
                 self._bulk_delete()
 
-        elif t in ("group", "section", "kind"):
+        elif container:
+            kind = node.data["kind"]
             target_folder = self._folder_for_drop_node(node)
             a_paste = menu.addAction(tr("Вставить сюда"))
             a_paste.setEnabled(bool(self._clipboard))
             a = menu.exec(self.tree.viewport().mapToGlobal(pos))
-            if a == a_preview:
+            if a == a_new:
+                self._create_object_in_folder(kind, target_folder)
+            elif a == a_preview:
                 self._show_model_gallery()
             elif a == a_paste:
                 self._paste(target_folder=target_folder)
@@ -6502,6 +6518,7 @@ class MainWindow(QMainWindow):
             if self.undo.can_redo() else tr("Повторить"))
 
     def _update_title(self):
+        self.act_new.setEnabled(self.session is not None and self.db is not None)
         if self.session is None:
             self.setWindowTitle("WC3 Map Editor")
             self.workspace_map.setText(tr("Карта не открыта"))

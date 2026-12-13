@@ -10,14 +10,13 @@ object_list_picker.py — обозреватель объектов карты.
 from __future__ import annotations
 
 from utils.i18n import tr
-import hashlib
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QSettings, QSignalBlocker, QSize, Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
     QLineEdit, QPushButton, QLabel, QDialogButtonBox, QComboBox,
+    QListView, QListWidget, QListWidgetItem, QTabWidget, QWidget,
 )
 
 from core.object_db import ObjectDB, KIND_LABELS, ObjectRow
@@ -25,45 +24,46 @@ from core.object_db import ObjectDB, KIND_LABELS, ObjectRow
 
 #: Роль для хранения search_text (для поиска)
 ROLE_SEARCH = Qt.UserRole + 1
-ROLE_ICON_PATH = Qt.UserRole + 2
 
 
-def _try_load_icon(icon_path: str, size: int,
-                   work_dir: Path | None,
-                   game_cache: Path) -> QPixmap | None:
-    """Локальный BLP → кэш игры (без обращения к MPQ)."""
-    if not icon_path:
-        return None
-    from ui.blp_picker import _blp_pixmap
+class _ObjectTreeItem(QTreeWidgetItem):
+    def __init__(self, parent, labels, icon_path, icon_cache):
+        self.icon_path = icon_path
+        self.icon_cache = icon_cache
+        super().__init__(parent, labels)
 
-    rel = icon_path.replace("\\", "/")
-    # 1) локальный файл в work_dir
-    if work_dir:
-        for cand in (work_dir / rel, work_dir / rel.lower(),
-                     work_dir / Path(rel).name):
-            if cand.is_file():
-                pm = _blp_pixmap(cand, size)
-                if pm:
-                    return pm
-    # 2) кэш игры (пополняется главным окном через IconCache)
-    if game_cache.is_dir():
-        base = Path(rel).name
-        key = hashlib.sha1(rel.lower().encode("utf-8")).hexdigest()
-        for cand in (game_cache / key / base,
-                     game_cache / key / base.lower(),
-                     game_cache / base, game_cache / base.lower()):
-            if cand.is_file():
-                pm = _blp_pixmap(cand, size)
-                if pm:
-                    return pm
-    return None
+    def data(self, column, role):
+        value = super().data(column, role)
+        if column == 0 and role == Qt.DecorationRole and value is None:
+            return self.icon_cache.get(self.icon_path)
+        return value
+
+
+class _TemplateItem(QListWidgetItem):
+    def __init__(self, label, icon_path, icon_cache):
+        self.icon_path = icon_path
+        self.icon_cache = icon_cache
+        super().__init__(label)
+
+    def data(self, role):
+        value = super().data(role)
+        if role == Qt.DecorationRole and value is None and self.icon_path and self.icon_cache:
+            return self.icon_cache.get(self.icon_path)
+        return value
+
+
+def _object_label(obj: ObjectRow) -> str:
+    label = obj.display_name
+    if obj.editor_suffix and obj.editor_suffix.lower() not in label.lower():
+        return f"{label} [{obj.editor_suffix}]"
+    return label
 
 
 class ObjectListPickerDialog(QDialog):
     def __init__(self, db: ObjectDB, kind: str | None = None,
                  current_value: str = "", work_dir: Path | None = None,
                  parent=None, *, kinds: list[str] | None = None,
-                 multi: bool = True, icon_cache=None):
+                 multi: bool = True, icon_cache=None, show_templates: bool = False):
         super().__init__(parent)
         if kinds is None:
             kinds = [kind] if kind else ["unit"]
@@ -74,6 +74,8 @@ class ObjectListPickerDialog(QDialog):
         self._icon_cache = icon_cache
         self._result = current_value
         self._icon_items = {}
+        self._template_items = {}
+        self._tree_objects = {}
         if self._icon_cache is not None:
             self._icon_cache.signals.loaded.connect(self._on_icon_loaded)
 
@@ -97,12 +99,18 @@ class ObjectListPickerDialog(QDialog):
             self.kind_combo.currentIndexChanged.connect(self._populate)
 
         self.tree = QTreeWidget()
+        self.tree.setUniformRowHeights(True)
         self.tree.setHeaderLabels([tr("Объект"), "ID"])
         self.tree.setColumnWidth(0, 480)
         self.tree.itemChanged.connect(self._on_item_changed)
         self.tree.itemDoubleClicked.connect(self._on_double_clicked)
         if not multi:
             self.tree.setSelectionMode(QTreeWidget.SingleSelection)
+
+        self.tabs = None
+        self.templates = None
+        if show_templates and not multi:
+            self._setup_templates()
 
         self.manual_edit = QLineEdit()
         self.manual_edit.setPlaceholderText(
@@ -134,7 +142,7 @@ class ObjectListPickerDialog(QDialog):
 
         lay = QVBoxLayout(self)
         lay.addLayout(top)
-        lay.addWidget(self.tree, 1)
+        lay.addWidget(self.tabs if self.tabs is not None else self.tree, 1)
         lay.addLayout(manual_row)
         if multi:
             lay.addWidget(QLabel("Выбранные ID (через запятую):"))
@@ -146,25 +154,116 @@ class ObjectListPickerDialog(QDialog):
 
     # ── иконки ─────────────────────────────────────────────
 
-    def _set_object_icon(self, item, path):
-        if not path or self._icon_cache is None:
-            return
-        key = self._icon_cache._normalize_icon_path(path).lower()
-        self._icon_items.setdefault(key, []).append(item)
-        item.setIcon(0, self._icon_cache.get(path))
-
     def _on_icon_loaded(self, key: str, width: int, height: int, rgba: bytes):
-        items = self._icon_items.get(key)
-        if not items:
+        items = self._icon_items.get(key, ())
+        templates = self._template_items.get(key, ())
+        if not items and not templates:
             return
         icon = self._icon_cache.get(key)
-        for item in items:
-            item.setIcon(0, icon)
+        with QSignalBlocker(self.tree):
+            for item in items:
+                item.setIcon(0, icon)
+        for item in templates:
+            item.setIcon(icon)
+
+    def _setup_templates(self):
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.tree, tr("Папки"))
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        self.templates = QListWidget()
+        self.templates.setUniformItemSizes(True)
+        self.templates.setLayoutMode(QListView.LayoutMode.Batched)
+        self.templates.setResizeMode(QListView.ResizeMode.Adjust)
+        self.templates.itemActivated.connect(self._accept_template)
+
+        self._settings = QSettings("wc3tools", "map_editor")
+        self.template_mode = QComboBox()
+        self.template_mode.setAccessibleName(tr("Вид шаблонов"))
+        self.template_mode.addItem(tr("Список"), False)
+        self.template_mode.addItem(tr("Плитка"), True)
+        self.template_mode.setCurrentIndex(int(self._settings.value(
+            "object_picker/template_tiles", False, type=bool)))
+        self._set_template_view()
+        self.template_mode.currentIndexChanged.connect(self._save_template_view)
+        layout.addWidget(self.template_mode, alignment=Qt.AlignRight)
+        layout.addWidget(self.templates, 1)
+        self.tabs.addTab(page, tr("Шаблоны"))
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self._template_objects = None
+
+    def _set_template_view(self):
+        tiles = self.template_mode.currentData()
+        self.templates.setViewMode(QListView.IconMode if tiles else QListView.ListMode)
+        self.templates.setMovement(QListView.Static)
+        self.templates.setWrapping(tiles)
+        self.templates.setWordWrap(tiles)
+        self.templates.setIconSize(QSize(48, 48) if tiles else QSize(24, 24))
+        self.templates.setGridSize(QSize(144, 88) if tiles else QSize())
+        current = self.templates.currentItem()
+        if current is not None:
+            self.templates.scrollToItem(current)
+
+    def _save_template_view(self):
+        self._set_template_view()
+        self._settings.setValue("object_picker/template_tiles",
+                                self.template_mode.currentData())
+
+    def _on_tab_changed(self, index):
+        if index == 1:
+            if self._template_objects is None:
+                self._populate_templates()
+                self._filter_templates(self.search_edit.text().strip().lower())
+            current = self.tree.currentItem()
+            oid = current.data(0, Qt.UserRole) if current else None
+            item = self._template_objects.get(oid)
+            if item is not None and not item.isHidden():
+                self.templates.setCurrentItem(item)
+                self.templates.scrollToItem(item)
+        else:
+            current = self.templates.currentItem()
+            oid = current.data(Qt.UserRole) if current else None
+            item = self._tree_objects.get(oid)
+            if item is not None and not item.isHidden():
+                self.tree.setCurrentItem(item)
+                self.tree.scrollToItem(item)
+
+    def _populate_templates(self):
+        self._template_objects = {}
+        self._template_items.clear()
+        self.templates.clear()
+        for obj in sorted(self._available_objects,
+                          key=lambda obj: (obj.display_name.casefold(), obj.object_id)):
+            label = f"{_object_label(obj)} ({obj.object_id})"
+            item = _TemplateItem(label, obj.icon_path, self._icon_cache)
+            item.setToolTip(label)
+            item.setData(Qt.UserRole, obj.object_id)
+            item.setData(ROLE_SEARCH, obj.search_text)
+            self.templates.addItem(item)
+            self._template_objects[obj.object_id] = item
+            if obj.icon_path and self._icon_cache is not None:
+                key = self._icon_cache._normalize_icon_path(obj.icon_path).lower()
+                self._template_items.setdefault(key, []).append(item)
+
+    def _filter_templates(self, text):
+        if self.templates is None or self._template_objects is None:
+            return
+        text = text.replace("ё", "е")
+        for row in range(self.templates.count()):
+            item = self.templates.item(row)
+            item.setHidden(bool(text and text not in item.data(ROLE_SEARCH)))
+
+    def _accept_template(self, item):
+        if item is not None and not item.isHidden():
+            self._result = item.data(Qt.UserRole)
+            self.accept()
 
     # ── сборка дерева ──────────────────────────────────────
 
     def _populate(self):
         self._icon_items.clear()
+        self._tree_objects.clear()
+        self._available_objects = []
         self.tree.blockSignals(True)
         self.tree.clear()
         kind_filter = (self.kind_combo.currentData()
@@ -176,9 +275,8 @@ class ObjectListPickerDialog(QDialog):
             objects = self.db.list_standard(k) + self.db.list_custom(k)
             if not objects:
                 continue
-            if self._icon_cache is not None:
-                self._icon_cache.preload(
-                    obj.icon_path for obj in objects if obj.icon_path)
+            if self.templates is not None:
+                self._available_objects.extend(objects)
 
             if len(self.kinds) > 1:
                 kind_node = QTreeWidgetItem(
@@ -203,6 +301,9 @@ class ObjectListPickerDialog(QDialog):
         else:
             self.tree.expandToDepth(1)
         self.tree.blockSignals(False)
+        if self.templates is not None and self._template_objects is not None:
+            self._populate_templates()
+        self._apply_filter()
         self._update_value()
 
     def _build_group_tree(self, parent_item, prefix: str,
@@ -224,20 +325,20 @@ class ObjectListPickerDialog(QDialog):
             group_node.setData(0, Qt.UserRole, None)
 
             for obj in groups.get(child_path, []):
-                # Показываем editor_suffix в скобках, если есть
-                label = obj.display_name
-                if obj.editor_suffix and obj.editor_suffix.lower() not in (
-                        label.lower()):
-                    label = f"{label} [{obj.editor_suffix}]"
-                item = QTreeWidgetItem(group_node, [label, obj.object_id])
+                labels = [_object_label(obj), obj.object_id]
+                if obj.icon_path and self._icon_cache is not None:
+                    item = _ObjectTreeItem(group_node, labels, obj.icon_path, self._icon_cache)
+                    key = self._icon_cache._normalize_icon_path(obj.icon_path).lower()
+                    self._icon_items.setdefault(key, []).append(item)
+                else:
+                    item = QTreeWidgetItem(group_node, labels)
                 if self.multi:
                     item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
                     item.setCheckState(0, Qt.Unchecked)
                 item.setData(0, Qt.UserRole, obj.object_id)
                 item.setData(0, ROLE_SEARCH, obj.search_text)
-                item.setData(0, ROLE_ICON_PATH, obj.icon_path)
-
-                self._set_object_icon(item, obj.icon_path)
+                if self.templates is not None:
+                    self._tree_objects[obj.object_id] = item
 
             self._build_group_tree(group_node, child_path, groups, kind)
 
@@ -245,6 +346,7 @@ class ObjectListPickerDialog(QDialog):
 
     def _apply_filter(self):
         text = self.search_edit.text().strip().lower()
+        self._filter_templates(text)
 
         def walk(item: QTreeWidgetItem) -> bool:
             has_visible_child = False
@@ -283,6 +385,12 @@ class ObjectListPickerDialog(QDialog):
         if not text:
             return
         found = self._find_and_check(self.tree.invisibleRootItem(), text)
+        if found and self.tabs is not None and self.tabs.currentIndex() == 1:
+            item = self._template_objects.get(text)
+            if item is not None and not item.isHidden():
+                self.templates.setCurrentItem(item)
+            else:
+                self.tabs.setCurrentIndex(0)
         self.manual_edit.clear()
         if not found and self.multi:
             current = self.value_edit.text().strip()
@@ -368,6 +476,9 @@ class ObjectListPickerDialog(QDialog):
     def _on_ok(self):
         if self.multi:
             self._result = self.value_edit.text()
+        elif self.tabs is not None and self.tabs.currentIndex() == 1:
+            self._accept_template(self.templates.currentItem())
+            return
         else:
             cur = self.tree.currentItem()
             oid = cur.data(0, Qt.UserRole) if cur else None
