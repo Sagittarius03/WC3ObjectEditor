@@ -22,7 +22,7 @@ def _model(texture):
 class AssetWarmupTests(unittest.TestCase):
     def test_preloads_unused_models_and_icons_game_first_without_overrides(self):
         with TemporaryDirectory() as work:
-            work = Path(work)
+            work = Path(work).resolve()
             game, map_root = work / "game", work / "map"
             for root, color in ((game, "red"), (map_root, "blue")):
                 (root / "CommandButtons").mkdir(parents=True)
@@ -69,7 +69,7 @@ class AssetWarmupTests(unittest.TestCase):
 
     def test_archive_cache_reuses_bytes_and_changes_with_archive(self):
         with TemporaryDirectory() as work:
-            root = Path(work)
+            root = Path(work).resolve()
             archive = root / "war3.mpq"
             archive.write_bytes(b"game archive")
             raw = _model("texture.blp")

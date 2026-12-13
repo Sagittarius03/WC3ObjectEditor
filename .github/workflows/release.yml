@@ -36,7 +36,16 @@ jobs:
             throw "MPQEditor.exe is required for a usable Windows build."
           }
       - name: Run regression tests
-        run: uv run --no-sync python -m unittest discover -s tests
+        run: |
+          $output = uv run --no-sync python -m unittest discover -s tests 2>&1
+          $result = $LASTEXITCODE
+          $output | ForEach-Object { Write-Output "$_" }
+          if ($result -ne 0) {
+            $failure = ($output | Select-Object -Last 40) -join "`n"
+            $failure = $failure.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Regression tests::$failure"
+            exit $result
+          }
       - name: Set release version
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
