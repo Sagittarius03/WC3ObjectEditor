@@ -22,6 +22,27 @@ def tr(source: str, **values) -> str:
 
 
 ENGLISH = {
+    "Просмотр ресурсов списком": "Resource previews as list",
+    "Просмотр ресурсов плиткой": "Resource previews as tiles",
+    "Массовое изменение поля": "Bulk edit field",
+    "Добавить в шаблоны…": "Add to templates…",
+    "Удалить из шаблонов": "Remove from templates",
+    "Все объекты уже добавлены.": "All objects are already in the templates.",
+    "Добавить объект в шаблоны": "Add object to templates",
+    "Изменить пути…": "Edit paths…",
+    "Редактирование доступно для файла модели внутри карты.": "Only model files in the map can be edited.",
+    "Текстуры модели · {name}": "Model textures · {name}",
+    "Текстуры модели": "Model textures",
+    "Путь текстуры в карте или игре": "Texture path in the map or game",
+    "Добавить слот": "Add slot",
+    "Изменить путь": "Change path",
+    "Удалить путь": "Remove path",
+    "Заменяемая текстура {id}": "Replaceable texture {id}",
+    "Пустой слот": "Empty slot",
+    "Изменения применяются ко всем объектам, использующим этот файл. При удалении пути слот остаётся пустым, чтобы сохранить привязки материалов.":
+        "Changes affect every object using this file. Removing a path leaves the slot empty to preserve material references.",
+    "Файл изменился. Откройте редактор текстур заново.": "The file has changed. Reopen the texture editor.",
+    "Дождитесь окончания операции с картой.": "Wait for the current map operation to finish.",
     "Игра": "Game",
     "Поиск моделей игры…": "Finding game models…",
     "Найдено в карте: {count}": "Map models: {count}",

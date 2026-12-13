@@ -10,13 +10,14 @@ object_list_picker.py — обозреватель объектов карты.
 from __future__ import annotations
 
 from utils.i18n import tr
+import hashlib
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSignalBlocker, QSize, Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
     QLineEdit, QPushButton, QLabel, QDialogButtonBox, QComboBox,
-    QListView, QListWidget, QListWidgetItem, QTabWidget, QWidget,
+    QListView, QListWidget, QListWidgetItem, QMessageBox, QTabWidget, QWidget,
 )
 
 from core.object_db import ObjectDB, KIND_LABELS, ObjectRow
@@ -24,6 +25,7 @@ from core.object_db import ObjectDB, KIND_LABELS, ObjectRow
 
 #: Роль для хранения search_text (для поиска)
 ROLE_SEARCH = Qt.UserRole + 1
+ROLE_TEMPLATE_KEY = Qt.UserRole + 2
 
 
 class _ObjectTreeItem(QTreeWidgetItem):
@@ -63,13 +65,15 @@ class ObjectListPickerDialog(QDialog):
     def __init__(self, db: ObjectDB, kind: str | None = None,
                  current_value: str = "", work_dir: Path | None = None,
                  parent=None, *, kinds: list[str] | None = None,
-                 multi: bool = True, icon_cache=None, show_templates: bool = False):
+                 multi: bool = True, icon_cache=None, show_templates: bool = False,
+                 available_objects: list[ObjectRow] | None = None):
         super().__init__(parent)
         if kinds is None:
             kinds = [kind] if kind else ["unit"]
         self.db = db
         self.kinds = kinds
         self.multi = multi
+        self._source_objects = available_objects
         self.work_dir = Path(work_dir) if work_dir else None
         self._icon_cache = icon_cache
         self._result = current_value
@@ -143,7 +147,11 @@ class ObjectListPickerDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.tabs if self.tabs is not None else self.tree, 1)
-        lay.addLayout(manual_row)
+        if self._source_objects is None:
+            lay.addLayout(manual_row)
+        else:
+            self.manual_edit.hide()
+            self.manual_add_btn.hide()
         if multi:
             lay.addWidget(QLabel("Выбранные ID (через запятую):"))
             lay.addWidget(self.value_edit)
@@ -178,6 +186,13 @@ class ObjectListPickerDialog(QDialog):
         self.templates.itemActivated.connect(self._accept_template)
 
         self._settings = QSettings("wc3tools", "map_editor")
+        scope = str(self.work_dir or self.db.db_path).replace("\\", "/").casefold()
+        self._template_key = "object_picker/templates/" + hashlib.sha256(
+            scope.encode("utf-8")).hexdigest()
+        self._added_templates = set(self._settings.value(
+            self._template_key + "/added", [], type=list))
+        self._removed_templates = set(self._settings.value(
+            self._template_key + "/removed", [], type=list))
         self.template_mode = QComboBox()
         self.template_mode.setAccessibleName(tr("Вид шаблонов"))
         self.template_mode.addItem(tr("Список"), False)
@@ -186,11 +201,66 @@ class ObjectListPickerDialog(QDialog):
             "object_picker/template_tiles", False, type=bool)))
         self._set_template_view()
         self.template_mode.currentIndexChanged.connect(self._save_template_view)
-        layout.addWidget(self.template_mode, alignment=Qt.AlignRight)
+        add = QPushButton(tr("Добавить в шаблоны…"))
+        add.clicked.connect(self._add_template)
+        self._remove_template_button = QPushButton(tr("Удалить из шаблонов"))
+        self._remove_template_button.setEnabled(False)
+        self._remove_template_button.clicked.connect(self._remove_template)
+        self.templates.currentItemChanged.connect(
+            lambda item: self._remove_template_button.setEnabled(
+                item is not None and not item.isHidden()))
+        toolbar = QHBoxLayout()
+        toolbar.addWidget(add)
+        toolbar.addWidget(self._remove_template_button)
+        toolbar.addStretch()
+        toolbar.addWidget(self.template_mode)
+        layout.addLayout(toolbar)
         layout.addWidget(self.templates, 1)
         self.tabs.addTab(page, tr("Шаблоны"))
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self._template_objects = None
+
+    def _refresh_templates(self, object_id=None):
+        self._settings.setValue(self._template_key + "/added", sorted(self._added_templates))
+        self._settings.setValue(self._template_key + "/removed", sorted(self._removed_templates))
+        self._populate_templates()
+        self._filter_templates(self.search_edit.text().strip().lower())
+        item = self._template_objects.get(object_id)
+        if item is not None and not item.isHidden():
+            self.templates.setCurrentItem(item)
+            self.templates.scrollToItem(item)
+
+    def _add_template(self):
+        available = [obj for obj in self._available_objects
+                     if obj.object_id not in self._template_objects]
+        if not available:
+            QMessageBox.information(self, tr("Шаблоны"),
+                                    tr("Все объекты уже добавлены."))
+            return
+        picker = ObjectListPickerDialog(
+            self.db, kinds=self.kinds, parent=self, multi=False,
+            icon_cache=self._icon_cache, available_objects=available)
+        picker.setWindowTitle(tr("Добавить объект в шаблоны"))
+        try:
+            if picker.exec() == QDialog.Accepted and picker.selected():
+                obj = next((obj for obj in available if obj.object_id == picker.selected()), None)
+                if obj is not None:
+                    key = f"{obj.kind}:{obj.object_id}"
+                    self._removed_templates.discard(key)
+                    if obj.is_custom:
+                        self._added_templates.add(key)
+                    self._refresh_templates(obj.object_id)
+        finally:
+            picker.deleteLater()
+
+    def _remove_template(self):
+        item = self.templates.currentItem()
+        if item is None or item.isHidden():
+            return
+        key = item.data(ROLE_TEMPLATE_KEY)
+        self._added_templates.discard(key)
+        self._removed_templates.add(key)
+        self._refresh_templates()
 
     def _set_template_view(self):
         tiles = self.template_mode.currentData()
@@ -234,11 +304,15 @@ class ObjectListPickerDialog(QDialog):
         self.templates.clear()
         for obj in sorted(self._available_objects,
                           key=lambda obj: (obj.display_name.casefold(), obj.object_id)):
+            key = f"{obj.kind}:{obj.object_id}"
+            if key in self._removed_templates or (obj.is_custom and key not in self._added_templates):
+                continue
             label = f"{_object_label(obj)} ({obj.object_id})"
             item = _TemplateItem(label, obj.icon_path, self._icon_cache)
             item.setToolTip(label)
             item.setData(Qt.UserRole, obj.object_id)
             item.setData(ROLE_SEARCH, obj.search_text)
+            item.setData(ROLE_TEMPLATE_KEY, key)
             self.templates.addItem(item)
             self._template_objects[obj.object_id] = item
             if obj.icon_path and self._icon_cache is not None:
@@ -252,6 +326,8 @@ class ObjectListPickerDialog(QDialog):
         for row in range(self.templates.count()):
             item = self.templates.item(row)
             item.setHidden(bool(text and text not in item.data(ROLE_SEARCH)))
+        current = self.templates.currentItem()
+        self._remove_template_button.setEnabled(current is not None and not current.isHidden())
 
     def _accept_template(self, item):
         if item is not None and not item.isHidden():
@@ -272,7 +348,10 @@ class ObjectListPickerDialog(QDialog):
         for k in self.kinds:
             if kind_filter is not None and k != kind_filter:
                 continue
-            objects = self.db.list_standard(k) + self.db.list_custom(k)
+            if self._source_objects is None:
+                objects = self.db.list_standard(k) + self.db.list_custom(k)
+            else:
+                objects = [obj for obj in self._source_objects if obj.kind == k]
             if not objects:
                 continue
             if self.templates is not None:

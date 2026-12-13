@@ -2793,7 +2793,7 @@ class MainWindow(QMainWindow):
         self.act_import.triggered.connect(self._open_import)
 
         self.act_bulk_edit = QAction(tr("Массово изменить поле..."), self)
-        self.act_bulk_edit.triggered.connect(self._bulk_edit_field)
+        self.act_bulk_edit.triggered.connect(lambda: self._bulk_edit_field())
 
         self.act_find_duplicates = QAction(tr("Найти похожие объекты..."), self)
         self.act_find_duplicates.triggered.connect(self._find_duplicates)
@@ -4817,6 +4817,7 @@ class MainWindow(QMainWindow):
         elif container:
             kind = node.data["kind"]
             target_folder = self._folder_for_drop_node(node)
+            a_bulk = menu.addAction(tr("Массовое изменение поля"))
             a_paste = menu.addAction(tr("Вставить сюда"))
             a_paste.setEnabled(bool(self._clipboard))
             a = menu.exec(self.tree.viewport().mapToGlobal(pos))
@@ -4824,8 +4825,23 @@ class MainWindow(QMainWindow):
                 self._create_object_in_folder(kind, target_folder)
             elif a == a_preview:
                 self._show_model_gallery()
+            elif a == a_bulk:
+                objects = self._objects_in_container(kind, node.data.get("section"),
+                                                    node.data.get("group"))
+                self._bulk_edit_field([(obj.kind, obj.object_id) for obj in objects])
             elif a == a_paste:
                 self._paste(target_folder=target_folder)
+
+    def _objects_in_container(self, kind, section, folder, objects=None):
+        if self.db is None:
+            return
+        for obj in self.db.list_all(kind) if objects is None else objects:
+            obj_section = ("custom" if obj.is_custom else
+                           "modified" if obj.is_modified else "standard")
+            group = obj.group_key or "Другое"
+            if ((section is None or section == obj_section)
+                    and (folder is None or group == folder or group.startswith(folder + "/"))):
+                yield obj
 
     def _selected_gallery_objects(self):
         members = {}
@@ -4842,13 +4858,9 @@ class MainWindow(QMainWindow):
                 containers.setdefault(data["kind"], []).append(
                     (data.get("section"), data.get("group")))
         for kind, selections in containers.items():
-            for obj in self.db.list_all(kind):
-                section = ("custom" if obj.is_custom else
-                           "modified" if obj.is_modified else "standard")
-                group = obj.group_key or "Другое"
-                if any((scope is None or scope == section) and (
-                        folder is None or group == folder or group.startswith(folder + "/"))
-                        for scope, folder in selections):
+            objects = self.db.list_all(kind)
+            for section, folder in selections:
+                for obj in self._objects_in_container(kind, section, folder, objects):
                     members[obj.kind, obj.object_id] = obj
         return sorted(members.values(), key=lambda obj: (
             EDITABLE_KINDS.index(obj.kind), (obj.group_key or "").casefold(),
@@ -5280,11 +5292,11 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(120, self._safe_reload_tree)
         return True
 
-    def _bulk_edit_field(self):
+    def _bulk_edit_field(self, objects=None):
         """Применить одно значение поля к выбранным или отфильтрованным объектам."""
         if self.db is None:
             return
-        targets = list(dict.fromkeys(self._selections))
+        targets = list(dict.fromkeys(self._selections if objects is None else objects))
         if not targets:
             QMessageBox.information(self, tr("Массовое редактирование"),
                                     tr("Выберите объекты, которые нужно изменить."))
@@ -5735,7 +5747,20 @@ class MainWindow(QMainWindow):
             model_parts = ([part.strip() for part in current_str.split(",")]
                            if meta.type_code == "modelList" else [current_str])
             model_value = model_parts[0]
-            new = pick_model(dialog_parent, model_value, work_dir, animation=animation)
+
+            def on_model_saved(changes):
+                self.session.register_imports(changes.added, changes.removed)
+                self.session._asset_revision = getattr(self.session, "_asset_revision", 0) + 1
+                self.session._terrain_preloaded = None
+                self._dirty = True
+                self._update_title()
+
+            def can_edit_textures():
+                return (self.session is not None and self._save_task is None
+                        and self._open_task is None and not self._file_import_busy())
+
+            new = pick_model(dialog_parent, model_value, work_dir, animation=animation,
+                             assets_changed=on_model_saved, can_edit_textures=can_edit_textures)
             if new is not None and new != model_value:
                 apply(kind, oid, fv, ",".join([new, *model_parts[1:]]), meta)
             return

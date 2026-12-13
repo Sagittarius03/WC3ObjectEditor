@@ -8,8 +8,8 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import (
-    Qt, QEvent, QModelIndex, QDir, QSize, QSortFilterProxyModel,
-    QItemSelectionModel, QObject, QRunnable, QThreadPool, Signal,
+    Qt, QEvent, QModelIndex, QDir, QSortFilterProxyModel,
+    QItemSelectionModel, QObject, QRunnable, QSettings, QThreadPool, Signal,
 )
 from PySide6.QtGui import QAction, QKeySequence, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -25,6 +25,10 @@ from core.map_file_import import (
     update_asset_manifest,
 )
 from utils.blp import decode_blp_file
+from utils.settings import AppSettings
+from ui.resource_thumbnails import (
+    ResourceThumbnailDelegate, ResourceThumbnails, set_list_presentation, view_selector,
+)
 
 
 # ─────────────────────────── helpers ───────────────────────────
@@ -239,10 +243,6 @@ class FileBrowserDialog(QDialog):
         # Правый list
         self.list_view = QListView()
         self.list_view.setModel(self.proxy)
-        self.list_view.setViewMode(QListView.IconMode)
-        self.list_view.setIconSize(QSize(32, 32))
-        self.list_view.setGridSize(QSize(100, 80))
-        self.list_view.setResizeMode(QListView.Adjust)
         self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
         self.list_view.setDefaultDropAction(Qt.MoveAction)
         self.list_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -250,6 +250,17 @@ class FileBrowserDialog(QDialog):
         self.list_view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list_view.customContextMenuRequested.connect(self._list_menu)
         self.list_view.doubleClicked.connect(self._on_double_click)
+        self._view_settings = QSettings("wc3tools", "map_editor")
+        self.view_mode = view_selector()
+        self.view_mode.setCurrentIndex(max(0, min(3, self._view_settings.value(
+            "files/view_mode", 1, type=int))))
+        self.thumbnails = ResourceThumbnails(
+            self.list_view, self._root, AppSettings().discovered_game_mpqs())
+        self.list_view.setItemDelegate(ResourceThumbnailDelegate(
+            self.list_view, self.thumbnails, self._thumbnail_path))
+        self.view_mode.currentIndexChanged.connect(self._set_view_mode)
+        self._set_view_mode(self.view_mode.currentIndex())
+        self.finished.connect(lambda: self.thumbnails.reset(False))
 
         # Навигация
         self.root_btn = QToolButton()
@@ -273,6 +284,8 @@ class FileBrowserDialog(QDialog):
         nav_bar.addWidget(self.root_btn)
         nav_bar.addWidget(self.up_btn)
         nav_bar.addWidget(self.breadcrumb_widget, 1)
+        nav_bar.addWidget(QLabel(tr("Вид")))
+        nav_bar.addWidget(self.view_mode)
 
         # Splitter
         splitter = QSplitter(Qt.Horizontal)
@@ -283,7 +296,7 @@ class FileBrowserDialog(QDialog):
         right_l = QVBoxLayout(right_w)
         right_l.setContentsMargins(0, 0, 0, 0)
         right_l.addLayout(nav_bar)
-        right_l.addWidget(self.list_view, 1)
+        right_l.addWidget(self.thumbnails, 1)
 
         splitter.addWidget(right_w)
         splitter.setStretchFactor(0, 1)
@@ -382,6 +395,20 @@ class FileBrowserDialog(QDialog):
         source_index = self._source_index(index)
         return Path(self.model.filePath(source_index)) if source_index.isValid() else self._root
 
+    def _thumbnail_path(self, index):
+        source = self._source_index(index)
+        if source.isValid() and not self.model.isDir(source):
+            return self.model.filePath(source)
+        return None
+
+    def _set_view_mode(self, mode):
+        self._view_settings.setValue("files/view_mode", mode)
+        self.thumbnails.reset(mode >= 2)
+        set_list_presentation(self.list_view, mode)
+        self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
+        self.list_view.setDragEnabled(True)
+        self.list_view.viewport().update()
+
     def _set_show_system_files(self, show: bool):
         self.proxy.show_system_files = bool(show)
         self.proxy.invalidateFilter()
@@ -402,6 +429,7 @@ class FileBrowserDialog(QDialog):
         source = self.model.index(str(path))
         index = self.proxy.mapFromSource(source)
         if index.isValid() and index != self.list_view.rootIndex():
+            self.thumbnails.reset(self.view_mode.currentIndex() >= 2)
             self.list_view.clearSelection()
             self.list_view.setRootIndex(index)
 
@@ -467,8 +495,11 @@ class FileBrowserDialog(QDialog):
         layout = QVBoxLayout(dialog)
         try:
             from ui.model_preview import ModelPreview
-            from utils.settings import AppSettings
-            preview = ModelPreview(self._root, AppSettings().discovered_game_mpqs(), dialog)
+            preview = ModelPreview(self._root, AppSettings().discovered_game_mpqs(), dialog,
+                                   edit_textures=True,
+                                   can_edit_textures=lambda: not self.is_importing and self._can_import())
+            preview.model_saved.connect(self._notify_changes)
+            dialog.finished.connect(preview.clear)
             layout.addWidget(preview, 1)
             preview.load(str(path))
         except Exception as exc:
@@ -478,7 +509,10 @@ class FileBrowserDialog(QDialog):
         buttons.rejected.connect(dialog.reject)
         buttons.accepted.connect(dialog.accept)
         layout.addWidget(buttons)
-        dialog.exec()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def _preview_image(self, path: Path):
         try:
@@ -706,6 +740,8 @@ class FileBrowserDialog(QDialog):
         if not changes.changed:
             return
         self._modified = True
+        self.thumbnails.reset(self.view_mode.currentIndex() >= 2, refresh=True)
+        self.list_view.viewport().update()
         self.assets_changed.emit(changes)
 
     def _delete(self, paths):

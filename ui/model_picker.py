@@ -15,15 +15,20 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QRunnable, QSettings, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QPushButton,
     QTreeWidget, QTreeWidgetItem, QLabel, QFileDialog, QInputDialog,
     QMessageBox, QDialogButtonBox, QTabWidget, QWidget, QSplitter, QStyle,
+    QListWidget, QListWidgetItem, QStackedWidget,
 )
 
 from core.mpq import MPQ
 from ui.model_preview import MODEL_EXTS, ModelPreview
+from ui.resource_thumbnails import (
+    ResourceThumbnailDelegate, ResourceThumbnails, set_list_presentation, view_selector,
+)
 from utils.settings import AppSettings
 
 
@@ -122,14 +127,18 @@ def _populate_model_tree(tree, paths):
 
 
 class ModelPickerDialog(QDialog):
+    assets_changed = Signal(object)
+
     def __init__(self, current_value: str = "",
-                 extracted_dir: Path | None = None, parent=None, *, animation=""):
+                 extracted_dir: Path | None = None, parent=None, *, animation="",
+                 can_edit_textures=lambda: True):
         super().__init__(parent)
         self.setWindowTitle(tr("Выбор модели (MDX/MDL)"))
         self.resize(1080, 670)
         self._root = Path(extracted_dir) if extracted_dir else None
         self._result = current_value
         self._game_mpqs = AppSettings().discovered_game_mpqs()
+        self._paths = [[], []]
 
         self.value_edit = QLineEdit(current_value)
         self.browse_btn = QPushButton(tr("С диска..."))
@@ -148,7 +157,11 @@ class ModelPickerDialog(QDialog):
         map_w = QWidget()
         lay_map = QVBoxLayout(map_w)
         lay_map.setContentsMargins(0, 0, 0, 0)
-        lay_map.addWidget(self.list_map, 1)
+        self.map_resources = QListWidget()
+        self.map_stack = QStackedWidget()
+        self.map_stack.addWidget(self.list_map)
+        self.map_stack.addWidget(self.map_resources)
+        lay_map.addWidget(self.map_stack, 1)
         lay_map.addWidget(self.info_map)
 
         # Вкладка "Стандартные (MPQ игры)"
@@ -162,7 +175,11 @@ class ModelPickerDialog(QDialog):
         std_w = QWidget()
         lay_std = QVBoxLayout(std_w)
         lay_std.setContentsMargins(0, 0, 0, 0)
-        lay_std.addWidget(self.list_std, 1)
+        self.game_resources = QListWidget()
+        self.game_stack = QStackedWidget()
+        self.game_stack.addWidget(self.list_std)
+        self.game_stack.addWidget(self.game_resources)
+        lay_std.addWidget(self.game_stack, 1)
         lay_std.addWidget(self.info_std)
 
         self.tabs = QTabWidget()
@@ -170,7 +187,22 @@ class ModelPickerDialog(QDialog):
         self.tabs.addTab(std_w, tr("Игра"))
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
-        self.preview = ModelPreview(self._root, self._game_mpqs)
+        self.thumbnails = ResourceThumbnails(self.tabs, self._root, self._game_mpqs)
+        self.view_mode = view_selector()
+        self._view_settings = QSettings("wc3tools", "map_editor")
+        self.view_mode.setCurrentIndex(max(0, min(3, self._view_settings.value(
+            "model_picker/view_mode", 0, type=int))))
+        self.view_mode.currentIndexChanged.connect(self._set_view_mode)
+        for view, map_model in ((self.map_resources, True), (self.game_resources, False)):
+            view.setItemDelegate(ResourceThumbnailDelegate(
+                view, self.thumbnails,
+                lambda index, on_map=map_model: self._resource_path(index, on_map)))
+            view.currentItemChanged.connect(self._resource_selected)
+            view.itemActivated.connect(self._resource_activated)
+
+        self.preview = ModelPreview(self._root, self._game_mpqs, edit_textures=True,
+                                    can_edit_textures=can_edit_textures)
+        self.preview.model_saved.connect(self._model_saved)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(220)
@@ -198,8 +230,12 @@ class ModelPickerDialog(QDialog):
         browser = QWidget()
         browser_layout = QVBoxLayout(browser)
         browser_layout.setContentsMargins(0, 0, 0, 0)
-        browser_layout.addWidget(self.filter_edit)
-        browser_layout.addWidget(self.tabs)
+        search = QHBoxLayout()
+        search.addWidget(self.filter_edit, 1)
+        search.addWidget(QLabel(tr("Вид")))
+        search.addWidget(self.view_mode)
+        browser_layout.addLayout(search)
+        browser_layout.addWidget(self.thumbnails)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
         split.addWidget(browser)
@@ -214,6 +250,7 @@ class ModelPickerDialog(QDialog):
         self.import_btn.clicked.connect(self._import_to_map)
 
         self._populate_map()
+        self._set_view_mode(self.view_mode.currentIndex())
         if current_value:
             self._preview_timer.start()
 
@@ -224,6 +261,55 @@ class ModelPickerDialog(QDialog):
     def _stop_preview(self):
         self._preview_timer.stop()
         self.preview.clear()
+        self.thumbnails.reset(False)
+
+    def _model_saved(self, changes):
+        self.thumbnails.reset(self.view_mode.currentIndex() >= 2, refresh=True)
+        self.map_resources.viewport().update()
+        self.assets_changed.emit(changes)
+
+    def _resource_path(self, index, on_map):
+        value = index.data(Qt.UserRole)
+        if value and on_map and self._root is not None:
+            return str(self._root / value.replace("\\", "/"))
+        return value
+
+    def _resource_selected(self, item, _previous=None):
+        if item is not None:
+            self.value_edit.setText(item.data(Qt.UserRole))
+
+    def _resource_activated(self, item):
+        self._resource_selected(item)
+        self._on_ok()
+
+    def _set_view_mode(self, mode):
+        self._view_settings.setValue("model_picker/view_mode", mode)
+        self.thumbnails.reset(mode >= 2)
+        for stack, view in ((self.map_stack, self.map_resources),
+                            (self.game_stack, self.game_resources)):
+            stack.setCurrentIndex(int(mode != 0))
+            if mode:
+                set_list_presentation(view, mode)
+        self._apply_filter(self.filter_edit.text())
+
+    def _fill_resources(self, query):
+        tab = self.tabs.currentIndex()
+        view = (self.map_resources, self.game_resources)[tab]
+        current = self.value_edit.text().casefold().replace("/", "\\")
+        view.setUpdatesEnabled(False)
+        view.clear()
+        icon = QIcon(str(Path(__file__).resolve().parents[1] /
+                         "assets" / "icons" / "map-files" / "model.svg"))
+        for path in self._paths[tab]:
+            if query and query not in path.casefold():
+                continue
+            item = QListWidgetItem(icon, path.rsplit("\\", 1)[-1])
+            item.setData(Qt.UserRole, path)
+            item.setToolTip(path)
+            view.addItem(item)
+            if path.casefold() == current:
+                view.setCurrentItem(item)
+        view.setUpdatesEnabled(True)
 
     def _preview_selection(self, item, _column):
         path = item.data(0, Qt.UserRole) if item is not None else None
@@ -237,6 +323,7 @@ class ModelPickerDialog(QDialog):
 
     def _populate_map(self):
         models = _scan_folder_models(self._root)
+        self._paths[0] = models
         _populate_model_tree(self.list_map, models)
         if self._root is None:
             self.info_map.setText(tr("Папка карты не указана."))
@@ -245,6 +332,8 @@ class ModelPickerDialog(QDialog):
         self._apply_filter(self.filter_edit.text())
 
     def _on_tab_changed(self, idx: int):
+        self.thumbnails.reset(self.view_mode.currentIndex() >= 2)
+        self._apply_filter(self.filter_edit.text())
         if idx == 1 and not self._std_loaded:
             self._std_loaded = True
             self.info_std.setText(tr("Поиск моделей игры…"))
@@ -253,6 +342,7 @@ class ModelPickerDialog(QDialog):
             QThreadPool.globalInstance().start(job)
 
     def _show_game_models(self, paths):
+        self._paths[1] = sorted(paths, key=str.casefold)
         _populate_model_tree(self.list_std, paths)
         self.info_std.setText(tr("Найдено в игре: {count}", count=len(paths)))
         if not paths and not self._game_mpqs:
@@ -261,6 +351,9 @@ class ModelPickerDialog(QDialog):
 
     def _apply_filter(self, text):
         query = text.strip().casefold().replace("/", "\\")
+        if self.view_mode.currentIndex():
+            self._fill_resources(query)
+            return
 
         def reveal(item):
             path = item.data(0, Qt.UserRole)
@@ -318,8 +411,12 @@ class ModelPickerDialog(QDialog):
 
 
 def pick_model(parent, current: str,
-               extracted_dir: Path | None, *, animation="") -> str | None:
-    dlg = ModelPickerDialog(current, extracted_dir, parent, animation=animation)
+               extracted_dir: Path | None, *, animation="", assets_changed=None,
+               can_edit_textures=lambda: True) -> str | None:
+    dlg = ModelPickerDialog(current, extracted_dir, parent, animation=animation,
+                            can_edit_textures=can_edit_textures)
+    if assets_changed is not None:
+        dlg.assets_changed.connect(assets_changed)
     try:
         return dlg.selected() if dlg.exec() == QDialog.Accepted else None
     finally:

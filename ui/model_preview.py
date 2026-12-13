@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from html import escape
 import io
 import logging
 import re
@@ -15,10 +16,11 @@ from pathlib import Path, PurePosixPath
 from threading import Event, Lock
 
 from PIL import Image
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton,
                                 QVBoxLayout, QWidget, QListWidget, QListWidgetItem,
-                                QFileDialog)
+                                QFileDialog, QMessageBox)
 
 from core.mpq import HAS_MPYQ, MPQ, open_mpyq_archive
 from utils.blp import decode_blp
@@ -207,10 +209,11 @@ class _Assets:
                         continue
         return None
 
-    def model(self, value: str, stop: Event):
+    def model(self, value: str, stop: Event, *, with_path=False):
         disk = Path(value)
         if disk.is_absolute() and disk.suffix.lower() in MODEL_EXTS:
-            return _read(disk), disk.parent, None, None
+            result = (_read(disk), disk.parent, None, None)
+            return (*result, disk) if with_path else result
         name = _internal_path(value)
         if name is None:
             raise FileNotFoundError
@@ -232,12 +235,14 @@ class _Assets:
                 for candidate in group:
                     path = _under(root, candidate)
                     if path:
-                        return _read(path), path.parent, root, None
+                        result = (_read(path), path.parent, root, None)
+                        return (*result, path) if with_path else result
             for candidate in group:
                 result = self._extract(candidate, self.archives, stop)
                 if result:
                     data, archive = result
-                    return data, None, candidate.parent, archive
+                    resolved = (data, None, candidate.parent, archive)
+                    return (*resolved, None) if with_path else resolved
         raise FileNotFoundError
 
     def texture(self, value: str, source, stop: Event) -> bytes | None:
@@ -331,7 +336,7 @@ class _ModelLoad(QRunnable):
 
     def run(self):
         try:
-            data, *source = self.assets.model(self.value, self.stop)
+            data, *source = self.assets.model(self.value, self.stop, with_path=True)
             encoded = base64.b64encode(data).decode("ascii")
             payload = encoded, source, ""
         except FileNotFoundError:
@@ -436,15 +441,36 @@ def local_model_view(owner, bridge, files):
     return view, QUrl.fromLocalFile(str(root / files[0]))
 
 
+def texture_tooltip(path, encoded=""):
+    label = f"<p>{escape(path)}</p>"
+    if not encoded:
+        return label
+    image = QImage.fromData(QByteArray.fromBase64(encoded.encode("ascii")), "PNG")
+    if image.isNull():
+        return label
+    image = image.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    buffer = QBuffer()
+    buffer.open(QIODevice.WriteOnly)
+    if not image.save(buffer, "PNG"):
+        return label
+    return label + f'<img src="data:image/png;base64,{bytes(buffer.data().toBase64()).decode("ascii")}">'
+
+
 class ModelPreview(QWidget):
     snapshot_ready = Signal(str)
+    model_saved = Signal(object)
 
-    def __init__(self, root, archives, parent=None):
+    def __init__(self, root, archives, parent=None, *, snapshot_only=False,
+                 edit_textures=False, can_edit_textures=lambda: True):
         super().__init__(parent)
         self._assets = _Assets(root, archives)
         self._generation = 0
         self._stop = Event()
         self._source = None
+        self._model_file = None
+        self._allow_texture_edit = edit_textures
+        self._can_edit_textures = can_edit_textures
+        self._texture_icons = {}
         self._page_ready = False
         self._pending = ""
         self._view = None
@@ -480,6 +506,12 @@ class ModelPreview(QWidget):
         self.reset_texture.clicked.connect(self._reset_texture)
         texture_buttons.addWidget(self.assign_texture)
         texture_buttons.addWidget(self.reset_texture)
+        self.edit_textures = QPushButton(tr("Изменить пути…"))
+        self.edit_textures.setEnabled(False)
+        self.edit_textures.setToolTip(tr("Редактирование доступно для файла модели внутри карты."))
+        self.edit_textures.clicked.connect(self._edit_texture_paths)
+        if edit_textures:
+            texture_buttons.addWidget(self.edit_textures)
         self.animations.setEnabled(False)
         self.play.setEnabled(False)
         self.reset.setEnabled(False)
@@ -491,6 +523,13 @@ class ModelPreview(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.addStretch(1)
+        if snapshot_only:
+            for widget in (self.status, self.animations, self.play, self.reset,
+                           self.texture_list, self.assign_texture, self.reset_texture,
+                           self.edit_textures):
+                widget.setParent(self)
+                widget.hide()
+            return
         self._layout.addLayout(tools)
         self._layout.addWidget(QLabel(tr("Пути текстур модели:")))
         self._layout.addWidget(self.texture_list)
@@ -529,6 +568,9 @@ class ModelPreview(QWidget):
         self._stop = Event()
         self._generation += 1
         self._source = None
+        self._model_file = None
+        self.edit_textures.setEnabled(False)
+        self._texture_icons.clear()
         self._pending = ""
         self.animations.clear()
         self.texture_list.clear()
@@ -562,7 +604,17 @@ class ModelPreview(QWidget):
             self.status.setText(error)
             self._finish_snapshot()
             return
-        self._source = source
+        self._source = source[:3]
+        model_file = source[3]
+        root = self._assets.map_root
+        if model_file is not None and root is not None and self._allow_texture_edit:
+            try:
+                resolved = model_file.resolve()
+                if resolved.is_relative_to(root.resolve()):
+                    self._model_file = resolved
+            except OSError:
+                pass
+        self.edit_textures.setEnabled(self._model_file is not None)
         if self._page_ready:
             self._bridge.model.emit(generation, encoded)
         else:
@@ -599,8 +651,9 @@ class ModelPreview(QWidget):
         self.texture_list.clear()
         for path in paths:
             item = QListWidgetItem(path)
-            item.setToolTip(path)
+            item.setToolTip(texture_tooltip(path))
             self.texture_list.addItem(item)
+            self._texture_icons[path] = item
         self._textures_pending = len(paths)
         self._textures_missing = 0
         self.status.setText(tr("Загрузка текстур…") if paths else self._help())
@@ -616,6 +669,8 @@ class ModelPreview(QWidget):
         if generation != self._generation or self._source is None:
             return
         self._bridge.texture.emit(generation, path, encoded)
+        if not self._snapshot and path in self._texture_icons:
+            self._texture_icons[path].setToolTip(texture_tooltip(path, encoded))
         self._textures_pending -= 1
         self._textures_missing += not bool(encoded)
         if not self._textures_pending:
@@ -642,7 +697,7 @@ class ModelPreview(QWidget):
             texture_path = self._texture_paths[row]
             self._bridge.texture.emit(self._generation, texture_path, encoded)
             self.texture_list.item(row).setText(f"{texture_path}  ←  {Path(path).name}")
-            self.texture_list.item(row).setToolTip(f"{texture_path}\n{path}")
+            self.texture_list.item(row).setToolTip(texture_tooltip(path, encoded))
         except Exception as exc:
             self.status.setText(tr("Не удалось загрузить текстуру: {error}", error=str(exc)))
 
@@ -650,6 +705,9 @@ class ModelPreview(QWidget):
     def _reset_texture_loaded(self, generation, path, encoded):
         if generation == self._generation:
             self._bridge.texture.emit(generation, path, encoded)
+            item = self._texture_icons.get(path)
+            if item is not None:
+                item.setToolTip(texture_tooltip(path, encoded))
 
     def _reset_texture(self):
         row = self.texture_list.currentRow()
@@ -660,7 +718,30 @@ class ModelPreview(QWidget):
         job.result.texture.connect(self._reset_texture_loaded)
         QThreadPool.globalInstance().start(job)
         self.texture_list.item(row).setText(path)
-        self.texture_list.item(row).setToolTip(path)
+        self.texture_list.item(row).setToolTip(texture_tooltip(path))
+
+    def _edit_texture_paths(self):
+        from core.map_file_import import AssetChanges, asset_name
+        from ui.model_texture_editor import ModelTextureEditor
+
+        path = self._model_file
+        if path is None or self._source is None or not self._can_edit_textures():
+            return
+        try:
+            dialog = ModelTextureEditor(path, self._assets, self._source, self,
+                                        can_save=self._can_edit_textures)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Текстуры модели"), str(exc))
+            return
+        try:
+            dialog.exec()
+            if dialog.changed:
+                self.model_saved.emit(AssetChanges(added=(
+                    asset_name(path, self._assets.map_root.resolve()),)))
+                animation = self.animations.currentText()
+                self.load(str(path), animation=animation)
+        finally:
+            dialog.deleteLater()
 
     @staticmethod
     def _help():
