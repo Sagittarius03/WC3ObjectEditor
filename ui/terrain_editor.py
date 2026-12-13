@@ -9,6 +9,7 @@ from time import monotonic
 import hashlib
 import json
 import math
+import re
 import sys
 import struct
 import zlib
@@ -17,12 +18,12 @@ import numpy as np
 
 from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QItemSelection, QItemSelectionModel,
                             QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTime, QTimer, Slot)
-from PySide6.QtGui import QAction, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
+from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
     QFileDialog, QFormLayout, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QInputDialog,
     QGridLayout, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QProgressBar, QPlainTextEdit,
     QScrollArea, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget, QListView, QListWidget, QListWidgetItem,
-    QTimeEdit, QToolBar, QSizePolicy)
+    QTimeEdit, QToolBar, QSizePolicy, QLayout)
 from PySide6.QtWidgets import QRubberBand
 from PySide6.QtWidgets import QDockWidget, QMainWindow
 from PySide6.QtWidgets import QAbstractItemView
@@ -346,6 +347,10 @@ class QuickObjectEditDialog(QDialog):
             self.fields[f"scale_{axis}"] = control
             form.addRow(f"Масштаб {axis.upper()}", control)
         self.owner = QComboBox()
+        self.owner.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.owner.setMinimumContentsLength(6)
+        self.owner.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.owner.currentTextChanged.connect(self.owner.setToolTip)
         for index in range(editor.owner.count()):
             self.owner.addItem(editor.owner.itemText(index), editor.owner.itemData(index))
         owner_index = self.owner.findData(anchor.owner)
@@ -774,6 +779,7 @@ class TerrainEditorDialog(QDialog):
         super().__init__(None)
         self._object_editor = parent
         self._path_files = {}
+        self._decoration_helpers = {}
         self._path_profiles = {}
         self._placement_rules = {}
         self._valid_types = {}
@@ -870,7 +876,6 @@ class TerrainEditorDialog(QDialog):
         self._overview_timer.timeout.connect(self._start_overview)
         self.placements_2d_dirty = True
         self.setWindowTitle("Ландшафт карты")
-        self.resize(1210, 800)
         self._ui_settings = QSettings("wc3tools", "map_editor")
         self._load_marks()
         from core.regions import read_regions
@@ -880,6 +885,10 @@ class TerrainEditorDialog(QDialog):
         self.marks_visible = self._ui_settings.value(
             self._bookmark_setting_key() + "/visible", True, type=bool)
         self.make_ui()
+        area = (parent.screen() if parent else self.screen()).availableGeometry()
+        width = min(1210, area.width() - 24)
+        self._update_minimap_layout(width)
+        self.resize(width, min(800, area.height() - 56))
         self.refresh_palette()
         self.refresh_scene()
         self._make_loading_overlay()
@@ -912,6 +921,7 @@ class TerrainEditorDialog(QDialog):
             return
         self._object_revision = revision
         self._placement_kind_cache.clear()
+        self._decoration_helpers.clear()
         self._placed_name_cache.clear()
         self._path_profiles.clear()
         self.viewport3d.descriptions.clear()
@@ -966,9 +976,34 @@ class TerrainEditorDialog(QDialog):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "hint"):
+            self.hint.setVisible(event.size().height() >= 630)
+            compact = event.size().width() < 940
+            self.minimap_scroll.setMaximumWidth(195 if compact else 280)
+            self._update_minimap_layout(event.size().width())
+            self.actions_toolbar.setToolButtonStyle(
+                Qt.ToolButtonStyle.ToolButtonIconOnly if compact
+                else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            if compact != getattr(self, "_compact_layout", None):
+                self._compact_layout = compact
+                if compact:
+                    dock = self.tool_docks["Объекты"]
+                    self.panel_host.resizeDocks([dock], [270], Qt.Orientation.Horizontal)
         if hasattr(self, "_loading_overlay") and self._loading_overlay.isVisible():
             self._loading_overlay.setGeometry(self.rect())
             self._loading_overlay.raise_()
+
+    def _update_minimap_layout(self, width):
+        narrow = width < 800
+        if narrow == getattr(self, "_narrow_layout", False):
+            return
+        self._narrow_layout = narrow
+        if narrow and not self.minimap_scroll.isHidden():
+            self.minimap_scroll.hide()
+            self._minimap_hidden_for_width = True
+        elif not narrow and getattr(self, "_minimap_hidden_for_width", False):
+            self.minimap_scroll.show()
+            self._minimap_hidden_for_width = False
 
     def refresh_managed(self):
         markers = RUNTIME_ID.findall(decode(self.script or b""))
@@ -1017,7 +1052,9 @@ class TerrainEditorDialog(QDialog):
 
     def make_ui(self):
         root = QVBoxLayout(self)
-        actions = QToolBar(self)
+        root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.setMinimumSize(550, 320)
+        actions = self.actions_toolbar = QToolBar(self)
         actions.setMovable(False)
         actions.setFloatable(False)
         actions.setIconSize(QSize(18, 18))
@@ -1059,27 +1096,19 @@ class TerrainEditorDialog(QDialog):
         add_action("Вся карта", "fit", self.fit)
         add_action("Отменить", "undo", self.undo)
         add_action("Повторить", "redo", self.redo)
-        menu_button = QToolButton()
-        menu_button.setText("Вид")
-        _set_svg_icon(menu_button, "view")
-        menu_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.view_menu = QMenu(menu_button)
-        menu_button.setMenu(self.view_menu)
-        actions.addWidget(menu_button)
+        self.view_menu = QMenu("Вид", self)
+        self.view_menu.setIcon(_svg_icon("view", actions.palette().color(QPalette.ColorRole.ButtonText)))
+        actions.addAction(self.view_menu.menuAction())
         actions.addSeparator()
         add_action("Миникарта", "map", self.open_minimap)
         add_action("Поставить метку", "pin", lambda: self.set_tool("mark"))
         add_action("Метки карты", "map", self.open_bookmarks)
         add_action("Области карты", "select", self.open_regions)
-        self.help_button = QToolButton()
-        self.help_button.setText("Клавиши")
-        _set_svg_icon(self.help_button, "keyboard")
-        self.help_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.help_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.help_menu = QMenu(self.help_button)
-        self.help_button.setMenu(self.help_menu)
-        actions.addWidget(self.help_button)
+        self.help_menu = QMenu("Клавиши", self)
+        self.help_menu.setIcon(_svg_icon("keyboard", actions.palette().color(QPalette.ColorRole.ButtonText)))
+        actions.addAction(self.help_menu.menuAction())
+        for menu in (self.view_menu, self.help_menu):
+            actions.widgetForAction(menu.menuAction()).setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         root.addWidget(actions)
         self.panel_host = QMainWindow(self)
         # QMainWindow defaults to a top-level window even with a parent;
@@ -1090,6 +1119,8 @@ class TerrainEditorDialog(QDialog):
                                        QMainWindow.DockOption.AnimatedDocks)
         self.canvas = TerrainCanvas(self)
         self.views = QTabWidget()
+        self.views.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.views.setMinimumWidth(185)
         self.viewport3d = TerrainViewport(self)
         self.views.addTab(self.viewport3d, "3D-сцена")
         self.views.addTab(self.canvas, "Обзор карты")
@@ -1163,8 +1194,14 @@ class TerrainEditorDialog(QDialog):
         side_lists.setStretchFactor(1, 1)
         minimap_layout.addWidget(side_lists, 1)
         self._refresh_mark_list()
-        self.minimap_panel.setMaximumWidth(270)
-        workspace_layout.addWidget(self.minimap_panel)
+        self.minimap_scroll = QScrollArea()
+        self.minimap_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.minimap_scroll.setWidgetResizable(True)
+        self.minimap_scroll.setWidget(self.minimap_panel)
+        self.minimap_scroll.setMaximumWidth(280)
+        self.minimap_scroll.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        self.minimap_scroll.setMinimumWidth(152)
+        workspace_layout.addWidget(self.minimap_scroll)
         workspace_layout.addWidget(self.views, 1)
         self.panel_host.setCentralWidget(workspace)
         common = QWidget()
@@ -1206,7 +1243,7 @@ class TerrainEditorDialog(QDialog):
         form.addRow(self.palette_label)
         self.tile_buttons.idClicked.connect(self.pick_terrain_tile)
         tiles = QWidget()
-        row = QHBoxLayout(tiles)
+        row = QVBoxLayout(tiles)
         row.setContentsMargins(0,0,0,0)
         for label, callback in (("Добавить", lambda: self.choose_tile(False)),
                                 ("Заменить", lambda: self.choose_tile(True)),
@@ -1236,8 +1273,8 @@ class TerrainEditorDialog(QDialog):
             button.setToolTip(f"Радиус {size}")
             button.clicked.connect(lambda _=False, n=size: self.radius.setValue(n))
             brush_row.addWidget(button)
-        brush_row.addWidget(self.radius)
-        brush_form.addRow("Радиус", brush)
+        brush_form.addRow("Радиус", self.radius)
+        brush_form.addRow(brush)
         self.brush_shape = QComboBox()
         self.brush_shape.addItem("●  Круг", "circle")
         self.brush_shape.addItem("■  Квадрат", "square")
@@ -1260,11 +1297,11 @@ class TerrainEditorDialog(QDialog):
             row.addWidget(box, index // 2, index % 2)
         path_form.addRow("Флаги прохода", layers)
         self.make_tool_group(path_form, "Кисть проходимости", (
-            ("＋", "Заблокировать клетки", "block"), ("−", "Разблокировать клетки", "unblock")))
+            ("＋", "Заблокировать", "block"), ("−", "Разблокировать", "unblock")))
         self.path_overlay = QCheckBox("Показать блокировки")
         self.path_overlay.toggled.connect(lambda: self.refresh_ground())
         path_form.addRow(self.path_overlay)
-        for name, block in (("Блокировать выбранное покрытие", True), ("Разблокировать выбранное покрытие", False)):
+        for name, block in (("Блокировать покрытие", True), ("Разблокировать покрытие", False)):
             button = QPushButton(name)
             button.clicked.connect(lambda _checked=False, value=block: self.apply_tile_pathing(value))
             path_form.addRow(button)
@@ -1283,21 +1320,37 @@ class TerrainEditorDialog(QDialog):
             self.kind.addItem(name,value)
         self.kind.currentIndexChanged.connect(self._update_owner_editability)
         self.kind.currentIndexChanged.connect(self._change_object_kind)
-        actions.addSeparator()
-        actions.addWidget(QLabel("Тип объектов "))
-        actions.addWidget(self.kind)
+        type_label = QLabel("Тип объекта")
+        type_label.setBuddy(self.kind)
+        object_form.insertRow(0, self.kind)
+        object_form.insertRow(0, type_label)
+        self.kind.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.kind.setMinimumContentsLength(6)
+        self.kind.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.kind.currentTextChanged.connect(self.kind.setToolTip)
+        self.kind.setToolTip(self.kind.currentText())
+        type_menu = QMenu("Тип объекта", self)
+        type_group = QActionGroup(type_menu)
+        for index in range(self.kind.count()):
+            action = type_menu.addAction(self.kind.itemText(index))
+            action.setCheckable(True)
+            type_group.addAction(action)
+            action.triggered.connect(lambda _checked=False, i=index: self.kind.setCurrentIndex(i))
+        type_menu.aboutToShow.connect(
+            lambda: type_group.actions()[self.kind.currentIndex()].setChecked(True))
+        type_menu.setIcon(_svg_icon("select", actions.palette().color(QPalette.ColorRole.ButtonText)))
+        actions.insertAction(self.view_menu.menuAction(), type_menu.menuAction())
+        actions.widgetForAction(type_menu.menuAction()).setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.rawcode = QLineEdit()
         self.rawcode.setMaxLength(4)
         object_form.addRow("ID объекта", self.rawcode)
         pick = QPushButton("Выбрать объект…")
         pick.clicked.connect(self.pick_object)
-        row = QHBoxLayout()
-        row.addWidget(pick)
+        object_form.addRow(pick)
         definition = QPushButton("Редактор объекта")
         _set_svg_icon(definition, "view")
         definition.clicked.connect(self.focus_object_definition)
-        row.addWidget(definition)
-        object_form.addRow(row)
+        object_form.addRow(definition)
         self.owner = QComboBox()
         try:
             player_rows = self.db._db.execute(
@@ -1311,7 +1364,10 @@ class TerrainEditorDialog(QDialog):
             self.owner.addItem(f"{i+1} — {name}", i)
         self.owner.addItem("Нейтральный враждебный", 12)
         self.owner.addItem("Нейтральный пассивный", 15)
-        object_form.addRow("Владелец",self.owner)
+        owner_label = QLabel("Владелец")
+        owner_label.setBuddy(self.owner)
+        object_form.addRow(owner_label)
+        object_form.addRow(self.owner)
         self._update_owner_editability()
         self.object_x = QDoubleSpinBox(); self.object_y = QDoubleSpinBox(); self.object_z = QDoubleSpinBox()
         for coordinate in (self.object_x, self.object_y, self.object_z):
@@ -1353,7 +1409,7 @@ class TerrainEditorDialog(QDialog):
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             action.triggered.connect(self.edit_selection)
             self.placed_list.addAction(action)
-        self.snap_grid = QCheckBox("Привязка перемещения к сетке")
+        self.snap_grid = QCheckBox("Привязать к сетке")
         self.snap_grid.setChecked(self._ui_settings.value("terrain_snap_enabled", True, type=bool))
         self.snap_grid.toggled.connect(
             lambda checked: self._ui_settings.setValue("terrain_snap_enabled", checked))
@@ -1368,7 +1424,7 @@ class TerrainEditorDialog(QDialog):
         object_form.addRow("Шаг сетки", self.grid_size)
         self.move_step = QSpinBox(); self.move_step.setRange(1, 4096)
         self.move_step.setValue(self._ui_settings.value("terrain_move_step", 32, type=int))
-        object_form.addRow("Шаг клавиш перемещения", self.move_step)
+        object_form.addRow("Шаг перемещения", self.move_step)
         self.rotation_step = QSpinBox(); self.rotation_step.setRange(1, 360)
         self.rotation_step.setSuffix("°")
         self.rotation_step.setValue(self._ui_settings.value("terrain_rotation_step", 15, type=int))
@@ -1382,59 +1438,65 @@ class TerrainEditorDialog(QDialog):
                             (self.rotation_step, "terrain_rotation_step"),
                             (self.scale_step, "terrain_scale_step")):
             widget.valueChanged.connect(lambda value, setting=key: self._ui_settings.setValue(setting, value))
-        apply = QPushButton("Применить к выбранному объекту")
+        apply = QPushButton("Применить к объекту")
         _set_svg_icon(apply, "apply")
         apply.setMinimumHeight(24)
         apply.clicked.connect(self.apply_selection)
         object_form.addRow(apply)
-        terrain_height = QPushButton("Подогнать декорации к рельефу")
+        terrain_height = QPushButton("Высота по рельефу")
         terrain_height.setToolTip("Установить выбранным декорациям и разрушаемым объектам высоту поверхности под ними")
         terrain_height.clicked.connect(self.align_decorations_to_terrain)
         object_form.addRow(terrain_height)
-        quick_edit = QPushButton("Быстро редактировать…")
+        quick_edit = QPushButton("Свойства…")
         _set_svg_icon(quick_edit, "view")
         quick_edit.clicked.connect(self.edit_selection)
         object_form.addRow(quick_edit)
-        remove = QPushButton("Удалить выбранный объект")
+        remove = QPushButton("Удалить объект")
         _set_svg_icon(remove, "close")
         remove.clicked.connect(self.remove_selection)
         object_form.addRow(remove)
         self.selection_label = QLabel()
         self.selection_label.setWordWrap(True)
         object_form.addRow(self.selection_label)
+        for panel_form in (object_form, path_form, form, brush_form):
+            panel_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        for field in (self.kind, self.owner):
+            field.setMinimumWidth(self.fontMetrics().horizontalAdvance("Масштаб XYZ"))
         dock_features = QDockWidget.DockWidgetFeature.DockWidgetClosable
         self.tool_docks = {}
         for content, title in pages:
             dock = QDockWidget(title, self.panel_host)
             dock.setObjectName("terrainToolDock_" + str(len(self.tool_docks)))
             dock.setFeatures(dock_features)
-            dock.setMinimumWidth(275)
-            dock.setMaximumWidth(365)
             dock.setWidget(content)
+            dock.setMinimumWidth(max(220, content.widget().minimumSizeHint().width()
+                                     + content.verticalScrollBar().sizeHint().width() + 4))
             self.panel_host.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
             self.tool_docks[title] = dock
-        common.setParent(None)
-        brush_dock = QDockWidget("Параметры кисти", self.panel_host)
+        brush_dock = QDockWidget("Кисть", self.panel_host)
         brush_dock.setObjectName("terrainBrushDock")
         brush_dock.setFeatures(dock_features)
-        brush_dock.setMinimumWidth(275)
-        brush_dock.setMaximumWidth(365)
-        brush_dock.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        brush_dock.setWidget(common)
+        brush_scroll = QScrollArea()
+        brush_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        brush_scroll.setWidgetResizable(True)
+        brush_scroll.setWidget(common)
+        brush_dock.setWidget(brush_scroll)
+        brush_dock.setMinimumWidth(max(220, common.minimumSizeHint().width()
+                                      + brush_scroll.verticalScrollBar().sizeHint().width() + 4))
         self.panel_host.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, brush_dock)
-        self.tool_docks["Параметры кисти"] = brush_dock
-        saved_layout = self._ui_settings.value("terrain_panel_layout_v5")
-        restored = bool(saved_layout and self.panel_host.restoreState(saved_layout, 5))
+        self.tool_docks["Кисть"] = brush_dock
+        saved_layout = self._ui_settings.value("terrain_panel_layout_v6")
+        restored = bool(saved_layout and self.panel_host.restoreState(saved_layout, 6))
         if not restored or all(dock.isHidden() for dock in self.tool_docks.values()):
-            terrain_dock, object_dock, path_dock = (self.tool_docks[name] for name in
-                                                   ("Рельеф", "Объекты", "Проходимость"))
-            self.panel_host.tabifyDockWidget(terrain_dock, object_dock)
-            self.panel_host.tabifyDockWidget(terrain_dock, path_dock)
+            terrain_dock = self.tool_docks["Рельеф"]
+            for dock in self.tool_docks.values():
+                if dock is not terrain_dock:
+                    self.panel_host.tabifyDockWidget(terrain_dock, dock)
+            self.panel_host.resizeDocks([terrain_dock], [340], Qt.Orientation.Horizontal)
             terrain_dock.raise_()
         # restoreState() can leave an embedded QMainWindow explicitly hidden
         # when its saved dock state was captured while the dialog was closing.
         self.panel_host.show()
-        self.panel_host.resizeDocks([brush_dock], [brush_dock.sizeHint().height()], Qt.Orientation.Vertical)
         self.view_menu.addSeparator()
         show_panels = self.view_menu.addAction("Показать все панели")
         show_panels.triggered.connect(self.show_all_panels)
@@ -1451,6 +1513,7 @@ class TerrainEditorDialog(QDialog):
         root.addWidget(self.status)
         self.hint = QLabel(self.CAMERA_HINT)
         self.hint.setWordWrap(True)
+        self.hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         root.addWidget(self.hint)
         self.finished.connect(self.viewport3d.close_work)
         self.finished.connect(self._save_panel_layout)
@@ -1604,7 +1667,7 @@ class TerrainEditorDialog(QDialog):
         self.set_tool("select")
 
     def focus_placed_selection(self):
-        self.minimap_panel.show()
+        self.minimap_scroll.show()
         self._schedule_placed_list_refresh()
         self.placed_list.setFocus()
 
@@ -1639,7 +1702,7 @@ class TerrainEditorDialog(QDialog):
 
     def _save_panel_layout(self, *_):
         if hasattr(self, "panel_host"):
-            self._ui_settings.setValue("terrain_panel_layout_v5", self.panel_host.saveState(5))
+            self._ui_settings.setValue("terrain_panel_layout_v6", self.panel_host.saveState(6))
             self._ui_settings.sync()
 
     def show_all_panels(self):
@@ -2220,8 +2283,7 @@ class TerrainEditorDialog(QDialog):
         grid.setContentsMargins(3, 5, 3, 3)
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(6)
-        columns = 1 if any(len(description) > 14 for _, description, _ in specs) else 2
-        for index, (symbol, description, key) in enumerate(specs):
+        for index, (_, description, key) in enumerate(specs):
             button = QToolButton()
             button.setText(description)
             _set_svg_icon(button, key if key in _ICON_PATHS else "apply")
@@ -2234,7 +2296,7 @@ class TerrainEditorDialog(QDialog):
             button.clicked.connect(lambda _=False, target=button, tool=key: self.set_tool(tool, target))
             self.mode.currentIndexChanged.connect(
                 lambda _=0, target=button, tool=key: target.setChecked(self.mode.currentData() == tool))
-            grid.addWidget(button, index // columns, index % columns)
+            grid.addWidget(button, index, 0)
         form.addRow(box)
 
     def install_view_options(self):
@@ -2245,7 +2307,7 @@ class TerrainEditorDialog(QDialog):
             ("units", "Войска и предметы", True, "Ctrl+U"),
             ("regions", "Области карты", True, ""),
             ("marks", "Метки карты", self.marks_visible, ""),
-            ("helpers", "Блокираторы", False, ""),
+            ("helpers", "Блокираторы и платформы", True, ""),
             ("water", "Вода", True, "W"),
             ("shadows", "Тени объектов", True, "S"),
             ("lighting", "Освещение сцены", True, "L"),
@@ -2314,7 +2376,8 @@ class TerrainEditorDialog(QDialog):
         self.canvas.fitInView(self.canvas.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
     def open_minimap(self):
-        self.minimap_panel.setVisible(self.minimap_panel.isHidden())
+        self._minimap_hidden_for_width = False
+        self.minimap_scroll.setVisible(self.minimap_scroll.isHidden())
 
     def _change_object_kind(self, *_):
         if self.kind.currentData() in ("region", "mark"):
@@ -2605,6 +2668,13 @@ class TerrainEditorDialog(QDialog):
             path = QPainterPath()
             for entry in files.entries:
                 x,y = self.scene_point(*entry.xy)
+                helper = self.decoration_helper(entry)
+                if helper:
+                    if self.visibility["helpers"].isChecked():
+                        marker = scene.addRect(x-.30, y-.30, .60, .60,
+                                               QPen(QColor("#d98cff"), .12))
+                        marker.setZValue(1)
+                    continue
                 if entry.rawcode == "sloc":
                     team_color = PLAYER_COLORS[entry.owner] if 0 <= entry.owner < len(PLAYER_COLORS) else color
                     marker = scene.addEllipse(x-.67, y-.67, 1.34, 1.34, QPen(QColor(team_color), .19))
@@ -3152,8 +3222,31 @@ class TerrainEditorDialog(QDialog):
                 kind = self._placement_kind(entry)
                 if kind != self.kind.currentData():
                     continue
+                if not self.visibility["helpers"].isChecked() and self.decoration_helper(entry):
+                    continue
                 entries.append(entry)
         return entries
+
+    def decoration_helper(self, entry):
+        if entry.unit_file:
+            return None
+        kind, raw = self._placement_kind(entry), entry.rawcode
+        key = kind, raw
+        if key in self._decoration_helpers:
+            return self._decoration_helpers[key]
+        model = self.viewport3d.describe(entry, kind)[0]
+        path, _ = self.path_profile(kind, raw)
+        descriptor = re.sub(r"[^a-z0-9]", "", f"{model} {path}".casefold())
+        walkable = self.db.effective_value(kind, raw, "bwal" if kind == "destructable" else "dwlk")
+        if any(token in descriptor for token in ("losblocker", "lineofsightblocker",
+                                                   "pathblocker", "camerablocker")):
+            helper = "blocker"
+        elif str(walkable).casefold() in ("1", "true", "1.0") or "platform" in descriptor:
+            helper = "platform"
+        else:
+            helper = None
+        self._decoration_helpers[key] = helper
+        return helper
 
     def _placement_kind(self, entry):
         if entry.unit_file and entry.id in self.managed:

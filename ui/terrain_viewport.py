@@ -204,6 +204,7 @@ class TerrainBridge(QObject):
     waterArt = Signal(int, int, str)
     lightProfiles = Signal(str, str)
     model = Signal(int, str, int, str)
+    unavailableModel = Signal(int)
     retire = Signal(str)
     texture = Signal(int, str, str)
     controls = Signal(str, int, bool)
@@ -667,6 +668,7 @@ class TerrainViewport(QWidget):
     def model_failed(self, key, reason):
         label = self.model_paths.get(key, f"модель {key}")
         self.missing_assets.add(f"{label}: {reason[:180]}")
+        self.bridge.unavailableModel.emit(key)
         self.model_ready(key)
         if self.initial_announced:
             self._update_asset_status()
@@ -850,6 +852,12 @@ class TerrainViewport(QWidget):
             z = self.editor.terrain.height_at(*entry.xy)
         return z / TILE_SIZE
 
+    @staticmethod
+    def _world_scaled_mask(path):
+        # These void masks are sized against the map X/Y axes. In Vier,
+        # neighboring masks laid at 270° span the width given by their X scale.
+        return PureWindowsPath(path.split("|")[-1]).stem.casefold() == "dungeonwall_empty"
+
     def send_ground_payload(self, area, *, full):
         editor = self.editor
         terrain = editor.terrain
@@ -926,6 +934,7 @@ class TerrainViewport(QWidget):
             obj = next((row for category in categories if (row := db.get_object(category, raw))), None)
             path, label, scale, replacement, animation = "", raw, 1., (0, ""), ""
             variations = 0
+            tilt = None
             if obj is not None:
                 path = db.preview_model_paths([obj]).get((obj.kind, raw), "")
                 # Multiply each placement axis by the model's base scale.
@@ -950,8 +959,22 @@ class TerrainViewport(QWidget):
                     variations = int(db.effective_value(obj.kind, raw, count_field) or 0) if count_field else 0
                 except (ValueError, TypeError):
                     variations = 0
-            self.descriptions[identity] = path, label, scale, replacement, variations, animation, (obj.kind if obj else None)
-        path, label, scale, replacement, variations, animation, kind = self.descriptions[identity]
+                prefix = {"doodad": "d", "destructable": "b"}.get(obj.kind)
+                if prefix:
+                    # Negative limits encode fixed angles in radians. Positive
+                    # limits describe terrain alignment, rather than fixed tilt.
+                    angles = []
+                    for suffix in ("map", "mar"):
+                        try:
+                            value = float(db.effective_value(obj.kind, raw, prefix + suffix))
+                        except (TypeError, ValueError):
+                            value = 0.
+                        angles.append(value if math.isfinite(value) and value < 0 else 0.)
+                    if any(angles):
+                        tilt = angles
+            self.descriptions[identity] = (path, label, scale, replacement, variations,
+                                           animation, obj.kind if obj else None, tilt)
+        path, label, scale, replacement, variations, animation, kind, tilt = self.descriptions[identity]
         if variations > 1 and path and not entry.unit_file:
             model = PureWindowsPath(path)
             path = str(model.with_name(
@@ -980,14 +1003,9 @@ class TerrainViewport(QWidget):
                         team = color
                 except (TypeError, ValueError):
                     pass
-        result = path, label, scale, replacement, animation, tint, team
+        result = path, label, scale, replacement, animation, tint, team, tilt
         self.description_variants[variant_key] = result
         return result
-
-    @staticmethod
-    def is_helper(entry, path):
-        return any(
-            token in path for token in ("losblocker", "pathblocker", "camerablocker"))
 
     def preview_at(self, x, y, point):
         from core.terrain import Placement
@@ -1003,14 +1021,17 @@ class TerrainViewport(QWidget):
         entry.scales = tuple(c.value()/100 for c in editor.scale_values)
         if unit:
             entry.scales = (entry.scales[0],)*3
-        path,name,scale,replacement,animation,_,team = self.describe(entry,kind)
-        key = self.queue_model((path.casefold(),replacement,animation),selected=True) if path else -1
+        path,name,scale,replacement,animation,_,team,tilt = self.describe(entry,kind)
+        helper = editor.decoration_helper(entry)
+        key = (self.queue_model((path.casefold(),replacement,animation),selected=True)
+               if path and not helper else -1)
         valid = editor.placement_allowed(point)
         color = [.35,1,.35] if valid else [1,.18,.16]
         z = editor.terrain.height_at(*editor.world_point(point))/TILE_SIZE
         self.bridge.placementPreview.emit(json.dumps([
             x,y,z,key,"preview",name,editor.owner.currentData(),editor.angle.value(),
-            self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team]))
+            self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team,None,
+            helper,tilt,self._world_scaled_mask(path)]))
 
     def send_placements(self):
         x, y, right, top = self.area
@@ -1035,17 +1056,17 @@ class TerrainViewport(QWidget):
         show_helpers = self.editor.visibility["helpers"].isChecked()
         for px, py, key, entry in nearby:
             description = self.describe(entry)
-            path = description[0].casefold()
-            if not show_helpers and self.is_helper(entry, path):
+            helper = self.editor.decoration_helper(entry)
+            if not show_helpers and helper:
                 continue
-            visible.append((px, py, key, entry, description))
+            visible.append((px, py, key, entry, description, helper))
         selected_entries = {id(entry) for entry in self.editor.selection}
         # Load every model in the current region, starting with the selection
         # and then the placements nearest the camera.
         ordered = sorted(visible, key=lambda row: id(row[3]) not in selected_entries)
         keep = {}
-        for _, _, _, entry, (path, _, _, replacement, animation, _, _) in ordered:
-            if entry.rawcode == "sloc":
+        for _, _, _, entry, (path, _, _, replacement, animation, _, _, _), helper in ordered:
+            if entry.rawcode == "sloc" or helper:
                 continue
             if path:
                 keep.setdefault((path.casefold(), replacement, animation),
@@ -1056,18 +1077,19 @@ class TerrainViewport(QWidget):
         model_keys = {identity: self.queue_model(identity, selected=selected)
                       for identity, selected in keep.items()}
         manifest = []
-        for px, py, key, entry, (path, name, scale, replacement, animation, tint, team) in visible:
+        for px, py, key, entry, (path, name, scale, replacement, animation, tint, team, tilt), helper in visible:
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
             identity = path.casefold(), replacement, animation
             selected = id(entry) in selected_entries
-            model = model_keys.get(identity, -1)
+            model = -1 if helper else model_keys.get(identity, -1)
             manifest.append([
                 px, py, self.placement_height(entry), model, key, name, entry.owner,
                 entry.angle if math.isfinite(entry.angle) else 0.,
                 self.scene_scales(entry, scale),
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
-                None, None, animation, tint, team, self.ground_decal(entry),
+                None, None, animation, tint, team, self.ground_decal(entry), helper, tilt,
+                self._world_scaled_mask(path),
             ])
         editor = self.editor
         if editor.marks_visible:
