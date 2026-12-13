@@ -8,7 +8,7 @@ from threading import Event
 from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ui.model_preview import _Assets, _ModelLoad, _TextureLoad, animation_tags, local_model_view
+from ui.model_preview import _ModelLoad, _TextureLoad, animation_tags, local_model_view, shared_assets
 from utils.i18n import tr
 
 
@@ -63,7 +63,7 @@ class ModelScene(QWidget):
 
     def __init__(self, root, archives, parent=None):
         super().__init__(parent)
-        self.assets = _Assets(root, archives)
+        self.assets = shared_assets(root, archives)
         self._bridge = _SceneBridge(self)
         self._bridge.ready.connect(self._ready)
         self._bridge.request_textures.connect(self._request_textures)

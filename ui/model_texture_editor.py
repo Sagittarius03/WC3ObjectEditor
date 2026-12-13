@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QToolTip, QVBoxLayout,
 )
 
-from core.mpq import MPQ
 from ui.model_preview import TEXTURE_EXTS, _TextureLoad, _read, texture_tooltip
 from utils.i18n import tr
 from utils.model_textures import ModelTextureData
@@ -34,29 +33,18 @@ class _TexturePaths(QRunnable):
             if path.casefold().endswith(TEXTURE_EXTS):
                 known.setdefault(path.casefold(), path)
 
-        for root in (self.assets.map_root, *self.assets.loose):
-            if not root:
-                continue
-            try:
-                for path in root.rglob("*"):
-                    if self.stop.is_set():
-                        return
-                    if path.suffix.casefold() in TEXTURE_EXTS and path.is_file():
-                        add(path.relative_to(root).as_posix())
-            except OSError:
-                continue
+        root = self.assets.map_root
+        if root:
+            for path in root.rglob("*"):
+                if self.stop.is_set():
+                    return
+                if path.suffix.casefold() in TEXTURE_EXTS and path.is_file():
+                    add(path.relative_to(root).as_posix())
         self.result.loaded.emit(sorted(known.values(), key=str.casefold))
-        for archive in self.assets.archives:
+        for entry in self.assets.game_inventory(self.stop).values():
             if self.stop.is_set():
                 return
-            try:
-                with TemporaryDirectory(prefix="wc3_texture_paths_") as temp, MPQ(archive) as mpq:
-                    for entry in mpq.listfile(Path(temp)):
-                        if self.stop.is_set():
-                            return
-                        add(entry)
-            except Exception:
-                continue
+            add(entry)
         if not self.stop.is_set():
             self.result.loaded.emit(sorted(known.values(), key=str.casefold))
 

@@ -11,9 +11,8 @@ model_picker.py — обозреватель моделей карты (MDX/MDL)
 from __future__ import annotations
 
 from utils.i18n import tr
-import shutil
-import tempfile
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QObject, QRunnable, QSettings, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QIcon
@@ -24,7 +23,6 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QStackedWidget,
 )
 
-from core.mpq import MPQ
 from ui.model_preview import MODEL_EXTS, ModelPreview
 from ui.resource_thumbnails import (
     ResourceThumbnailDelegate, ResourceThumbnails, set_list_presentation, view_selector,
@@ -55,42 +53,21 @@ def _scan_folder_models(root: Path) -> list[str]:
     return result
 
 
-def _scan_mpq_models(mpq_path: Path) -> list[str]:
-    """Возвращает список .mdx/.mdl из (listfile) MPQ. Без извлечения."""
-    tmp = Path(tempfile.mkdtemp(prefix="mpq_models_"))
-    try:
-        with MPQ(mpq_path) as mpq:
-            names = mpq.listfile(tmp)
-    except Exception:
-        return []
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return sorted(
-        (n for n in names if n.lower().endswith(MODEL_EXTS)),
-        key=lambda x: x.lower(),
-    )
-
-
 class _GameModelsResult(QObject):
     finished = Signal(list)
 
 
 class _GameModelsJob(QRunnable):
-    def __init__(self, archives, folders):
+    def __init__(self, assets, stop):
         super().__init__()
-        self.archives, self.folders = archives, folders
+        self.assets, self.stop = assets, stop
         self.result = _GameModelsResult()
 
     def run(self):
-        paths = {}
-        for folder in self.folders:
-            for path in _scan_folder_models(folder):
-                paths.setdefault(path.casefold(), path)
-        for archive in self.archives:
-            for path in _scan_mpq_models(Path(archive)):
-                normalized = path.replace("/", "\\")
-                paths.setdefault(normalized.casefold(), normalized)
-        self.result.finished.emit(list(paths.values()))
+        paths = self.assets.game_inventory(self.stop)
+        if not self.stop.is_set():
+            self.result.finished.emit([path.replace("/", "\\") for key, path in paths.items()
+                                       if key.endswith(MODEL_EXTS)])
 
 
 class _ModelTreeItem(QTreeWidgetItem):
@@ -139,6 +116,7 @@ class ModelPickerDialog(QDialog):
         self._result = current_value
         self._game_mpqs = AppSettings().discovered_game_mpqs()
         self._paths = [[], []]
+        self._stop_inventory = Event()
 
         self.value_edit = QLineEdit(current_value)
         self.browse_btn = QPushButton(tr("С диска..."))
@@ -259,6 +237,7 @@ class ModelPickerDialog(QDialog):
         self._preview_timer.start()
 
     def _stop_preview(self):
+        self._stop_inventory.set()
         self._preview_timer.stop()
         self.preview.clear()
         self.thumbnails.reset(False)
@@ -337,7 +316,7 @@ class ModelPickerDialog(QDialog):
         if idx == 1 and not self._std_loaded:
             self._std_loaded = True
             self.info_std.setText(tr("Поиск моделей игры…"))
-            job = _GameModelsJob(self._game_mpqs, self.preview._assets.loose)
+            job = _GameModelsJob(self.preview._assets, self._stop_inventory)
             job.result.finished.connect(self._show_game_models)
             QThreadPool.globalInstance().start(job)
 

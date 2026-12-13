@@ -6,6 +6,7 @@ import hashlib
 from html import escape
 import io
 import logging
+import os
 import re
 import sys
 import tempfile
@@ -14,6 +15,7 @@ import zlib
 from collections import OrderedDict
 from pathlib import Path, PurePosixPath
 from threading import Event, Lock
+from weakref import WeakValueDictionary
 
 from PIL import Image
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton,
 
 from core.mpq import HAS_MPYQ, MPQ, open_mpyq_archive
 from utils.blp import decode_blp
+from utils import asset_cache
 from utils.i18n import tr
 
 
@@ -41,6 +44,59 @@ def archive_priority(path):
     return ARCHIVE_PRIORITY.get(path.name.lower(), 5)
 
 MAX_ASSET_BYTES = 32 * 1024 * 1024
+_ASSET_READERS = WeakValueDictionary()
+_ASSET_READERS_LOCK = Lock()
+
+
+class _PreparedMemory:
+    def __init__(self, limit):
+        self.limit = limit
+        self.total = 0
+        self.items = OrderedDict()
+        self.lock = Lock()
+
+    def get(self, key):
+        with self.lock:
+            value = self.items.get(key)
+            if value is not None:
+                self.items.move_to_end(key)
+            return value
+
+    def add(self, key, value):
+        with self.lock:
+            if key not in self.items and len(value) <= self.limit:
+                self.items[key] = value
+                self.total += len(value)
+                while self.total > self.limit:
+                    _, expired = self.items.popitem(last=False)
+                    self.total -= len(expired)
+        return value
+
+
+_MODELS = _PreparedMemory(96 * 1024 * 1024)
+_TEXTURES = _PreparedMemory(32 * 1024 * 1024)
+
+
+def shared_assets(map_root, game_archives):
+    root = Path(map_root).resolve() if map_root else None
+    archives = tuple(sorted({Path(path).resolve() for path in game_archives},
+                            key=lambda path: (archive_priority(path), str(path).casefold())))
+    key = root, tuple(asset_cache.file_stamp(path) or path for path in archives)
+    with _ASSET_READERS_LOCK:
+        reader = _ASSET_READERS.get(key)
+        if reader is None:
+            reader = _Assets(root, archives)
+            _ASSET_READERS[key] = reader
+        return reader
+
+
+def invalidate_shared_assets(map_root):
+    root = Path(map_root).resolve()
+    with _ASSET_READERS_LOCK:
+        readers = tuple(_ASSET_READERS.values())
+    for reader in readers:
+        if reader.map_root == root:
+            reader.invalidate_map_files()
 _LOG = logging.getLogger(__name__)
 
 
@@ -112,9 +168,6 @@ class _Assets:
         self.map_root = map_root
         self.archive_readers = {}
         self.archive_lock = Lock()
-        self.preview_cache = OrderedDict()
-        self.preview_cache_bytes = 0
-        self.preview_cache_lock = Lock()
         app_root = (Path(sys.executable).parent if getattr(sys, "frozen", False)
                     else Path(__file__).resolve().parent.parent)
         search_roots = [app_root, Path.cwd()]
@@ -128,7 +181,67 @@ class _Assets:
         ]
         self.archives = sorted(map(Path, game_archives),
                                key=archive_priority)
+        self._archive_dirs = {path: asset_cache.archive_cache(path) for path in self.archives}
+        self._game_inventory = None
+        self._inventory_lock = Lock()
+        self.game_prepared = False
         self._map_texture_index = None
+        self._map_index_generation = 0
+
+    def invalidate_map_files(self):
+        self._map_index_generation += 1
+        self._map_texture_index = None
+
+    def game_inventory(self, stop):
+        with self._inventory_lock:
+            if self._game_inventory is None and not stop.is_set():
+                result = self._scan_game_inventory(stop)
+                if not stop.is_set():
+                    self._game_inventory = result
+            return self._game_inventory or {}
+
+    def _scan_game_inventory(self, stop):
+        result = {}
+        for root in self.loose:
+            try:
+                for folder, _, names in os.walk(root):
+                    if stop.is_set():
+                        return {}
+                    for name in names:
+                        if name.casefold().endswith((*MODEL_EXTS, *TEXTURE_EXTS)):
+                            path = (Path(folder) / name).relative_to(root).as_posix()
+                            result.setdefault(path.casefold(), path)
+            except OSError:
+                continue
+        for archive in self.archives:
+            if stop.is_set():
+                return {}
+            directory = self._archive_dirs[archive]
+            cache = directory / "inventory.txt" if directory else None
+            data = asset_cache.read_entry(cache)
+            if data is None:
+                try:
+                    names = MPQ(archive).listfile(verbose=False)
+                except (OSError, RuntimeError):
+                    names = []
+                if names:
+                    asset_cache.write_entry(cache, "\n".join(names).encode("utf-8"))
+            else:
+                names = data.decode("utf-8", errors="replace").splitlines()
+            for name in names:
+                name = name.replace("\\", "/")
+                if name.casefold().endswith((*MODEL_EXTS, *TEXTURE_EXTS)):
+                    result.setdefault(name.casefold(), name)
+        return result
+
+    def _read_model(self, path):
+        key = asset_cache.file_stamp(path)
+        if key is not None:
+            data = _MODELS.get(key)
+            if data is not None:
+                return data
+        data = _read(path)
+        return _MODELS.add(key, data) if key is not None else data
 
     def _find_imported_texture(self, name: PurePosixPath) -> Path | None:
         if self.map_root is None:
@@ -142,16 +255,20 @@ class _Assets:
         # Object data and custom models commonly refer to an imported bitmap
         # by basename only. Build this index once, and prefer the conventional
         # import directory to avoid selecting an unrelated same-named texture.
-        if self._map_texture_index is None:
+        cached = self._map_texture_index
+        if cached is None or cached[0] != self._map_index_generation:
+            generation = self._map_index_generation
             index = {}
             try:
                 for path in self.map_root.rglob("*"):
-                    if path.is_file() and path.suffix.lower() in TEXTURE_EXTS:
+                    if path.suffix.lower() in TEXTURE_EXTS and path.is_file():
                         index.setdefault(path.name.casefold(), []).append(path)
             except OSError:
                 pass
-            self._map_texture_index = index
-        matches = self._map_texture_index.get(name.name.casefold(), [])
+            self._map_texture_index = generation, index
+        else:
+            index = cached[1]
+        matches = list(index.get(name.name.casefold(), ()))
         if not matches:
             return None
         matches.sort(key=lambda path: (
@@ -168,6 +285,16 @@ class _Assets:
         for archive in archives:
             if stop.is_set():
                 break
+            directory = self._archive_dirs.get(archive)
+            path = (asset_cache.cache_entry(
+                directory, hashlib.sha256(internal.casefold().encode("utf-8")).hexdigest())
+                    if directory else None)
+            if path is not None:
+                try:
+                    data = (self._read_model(path) if name.suffix.lower() in MODEL_EXTS else _read(path))
+                    return data, archive
+                except (OSError, ValueError):
+                    pass
             if not HAS_MPYQ:
                 continue
             try:
@@ -193,6 +320,7 @@ class _Assets:
                     except (OSError, ValueError, RuntimeError, struct.error, zlib.error):
                         data = None
                 if data is not None and len(data) == expected:
+                    asset_cache.write_entry(path, data)
                     return data, archive
             except (OSError, ValueError, RuntimeError, struct.error):
                 continue
@@ -202,17 +330,19 @@ class _Assets:
             if sys.platform == "win32" and not stop.is_set():
                 with tempfile.TemporaryDirectory(prefix="wc3_preview_") as tmp:
                     try:
-                        path = MPQ(archive).extract(internal, Path(tmp), verbose=False)
-                        if path and path.stat().st_size == expected:
-                            return _read(path), archive
+                        extracted = MPQ(archive).extract(internal, Path(tmp), verbose=False)
+                        if extracted and extracted.stat().st_size == expected:
+                            data = _read(extracted)
+                            asset_cache.write_entry(path, data)
+                            return data, archive
                     except (OSError, RuntimeError):
                         continue
         return None
 
-    def model(self, value: str, stop: Event, *, with_path=False):
+    def model(self, value: str, stop: Event, *, with_path=False, game_only=False):
         disk = Path(value)
         if disk.is_absolute() and disk.suffix.lower() in MODEL_EXTS:
-            result = (_read(disk), disk.parent, None, None)
+            result = (self._read_model(disk.resolve()), disk.parent, None, None)
             return (*result, disk) if with_path else result
         name = _internal_path(value)
         if name is None:
@@ -223,7 +353,7 @@ class _Assets:
         # Object data sometimes points to MDL even when the archive stores MDX.
         names = ([name] if suffix else []) + [
             name.with_suffix(ext) for ext in MODEL_EXTS if ext != suffix]
-        roots = ([self.map_root] if self.map_root else []) + self.loose
+        roots = ([self.map_root] if self.map_root and not game_only else []) + self.loose
         if len(name.parts) > 1 and name.parts[0].casefold() == "war3mapimported":
             aliases = [PurePosixPath(*candidate.parts[1:]) for candidate in names]
         elif len(name.parts) == 1:
@@ -235,7 +365,7 @@ class _Assets:
                 for candidate in group:
                     path = _under(root, candidate)
                     if path:
-                        result = (_read(path), path.parent, root, None)
+                        result = (self._read_model(path), path.parent, root, None)
                         return (*result, path) if with_path else result
             for candidate in group:
                 result = self._extract(candidate, self.archives, stop)
@@ -245,7 +375,7 @@ class _Assets:
                     return (*resolved, None) if with_path else resolved
         raise FileNotFoundError
 
-    def texture(self, value: str, source, stop: Event) -> bytes | None:
+    def texture(self, value: str, source, stop: Event, *, game_only=False) -> bytes | None:
         name = _internal_path(value)
         if name is None or (name.suffix and name.suffix.lower() not in TEXTURE_EXTS):
             return None
@@ -262,7 +392,7 @@ class _Assets:
                 candidates.append((folder, texture))
             if isinstance(root, Path):
                 candidates.append((root, texture))
-            if self.map_root:
+            if self.map_root and not game_only:
                 candidates.append((self.map_root, texture))
             candidates.extend((loose, texture) for loose in self.loose)
             for directory, relative in dict.fromkeys(candidates):
@@ -276,7 +406,7 @@ class _Assets:
                 result = self._extract(relative, dict.fromkeys(archives), stop)
                 if result:
                     return result[0]
-        for texture in formats:
+        for texture in formats if not game_only else ():
             imported = self._find_imported_texture(texture)
             if imported:
                 return _read(imported)
@@ -286,22 +416,19 @@ class _Assets:
     def encode_texture(self, data, *, terrain=False):
         # Distinct models and animation variants often use the same bitmap.
         # Key decoded images by content so replaced imports refresh correctly.
-        key = hashlib.blake2b(data, digest_size=16).digest(), terrain
-        with self.preview_cache_lock:
-            cached = self.preview_cache.get(key)
-            if cached is not None:
-                self.preview_cache.move_to_end(key)
-                return cached
-        encoded = _texture_png(data, terrain=terrain)
-        with self.preview_cache_lock:
-            if key in self.preview_cache:
-                return self.preview_cache[key]
-            self.preview_cache[key] = encoded
-            self.preview_cache_bytes += len(encoded)
-            while self.preview_cache_bytes > 32 * 1024 * 1024:
-                _, expired = self.preview_cache.popitem(last=False)
-                self.preview_cache_bytes -= len(expired)
-        return encoded
+        key = hashlib.blake2b(data, digest_size=16).hexdigest(), terrain
+        cached = _TEXTURES.get(key)
+        if cached is not None:
+            return cached
+        path = asset_cache.cache_entry(
+            asset_cache.CACHE_ROOT / ("terrain-png" if terrain else "model-png"), key[0])
+        png = asset_cache.read_entry(path)
+        if png is None:
+            encoded = _texture_png(data, terrain=terrain)
+            asset_cache.write_entry(path, base64.b64decode(encoded))
+        else:
+            encoded = base64.b64encode(png).decode("ascii")
+        return _TEXTURES.add(key, encoded)
 
 
 def _texture_png(data: bytes, *, terrain=False) -> str:
@@ -328,15 +455,16 @@ class _Result(QObject):
 
 
 class _ModelLoad(QRunnable):
-    def __init__(self, assets, value, generation, stop):
+    def __init__(self, assets, value, generation, stop, *, with_path=False):
         super().__init__()
         self.assets, self.value = assets, value
         self.generation, self.stop = generation, stop
+        self.with_path = with_path
         self.result = _Result()
 
     def run(self):
         try:
-            data, *source = self.assets.model(self.value, self.stop, with_path=True)
+            data, *source = self.assets.model(self.value, self.stop, with_path=self.with_path)
             encoded = base64.b64encode(data).decode("ascii")
             payload = encoded, source, ""
         except FileNotFoundError:
@@ -463,7 +591,7 @@ class ModelPreview(QWidget):
     def __init__(self, root, archives, parent=None, *, snapshot_only=False,
                  edit_textures=False, can_edit_textures=lambda: True):
         super().__init__(parent)
-        self._assets = _Assets(root, archives)
+        self._assets = shared_assets(root, archives)
         self._generation = 0
         self._stop = Event()
         self._source = None
@@ -558,7 +686,7 @@ class ModelPreview(QWidget):
                 self._finish_snapshot()
                 return
         self.status.setText(tr("Загрузка модели…"))
-        job = _ModelLoad(self._assets, value.strip(), self._generation, self._stop)
+        job = _ModelLoad(self._assets, value.strip(), self._generation, self._stop, with_path=True)
         job.result.model.connect(self._loaded)
         QThreadPool.globalInstance().start(job)
 

@@ -25,7 +25,7 @@ from utils.spellcheck import attach_spellchecker, get_default_checker
 from PySide6.QtCore import (
     Qt, QModelIndex, QAbstractItemModel, QMimeData, QItemSelectionModel,
     QSortFilterProxyModel, QSettings, QSize,
-    QObject, Signal, QRunnable, QThreadPool, QTimer, QProcess,
+    QObject, Signal, QRunnable, QThread, QThreadPool, QTimer, QProcess,
 )
 from PySide6.QtGui import (
     QIcon, QAction, QActionGroup, QPixmap, QImage, QColor, QKeySequence, QPalette,
@@ -47,7 +47,9 @@ from core.trigger_project import requires_ujapi, verify_game_script
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
 from ui.blp_picker import pick_blp, _blp_pixmap
-import utils.blp as blp_module
+from utils import asset_cache
+from ui.asset_warmup import AssetWarmup
+from ui.model_preview import invalidate_shared_assets, shared_assets
 from ui.model_picker import pick_model
 from ui.model_gallery import ModelGallery
 from ui.color_picker import edit_text_with_colors
@@ -497,6 +499,7 @@ class IconCache(QObject):
             (Path(p) for p in (game_mpqs or []) if str(p).strip()),
             key=lambda p: (priority.get(p.name.lower(), 3), p.name.lower()),
         )
+        self.assets = shared_assets(root, self._game_mpqs)
         project_root = Path(__file__).resolve().parent
         self._loose_icon_roots = [
             p for p in (project_root / "Work", project_root / "data" / "Work")
@@ -565,8 +568,7 @@ class IconCache(QObject):
         local = self._find_local(rel)
         if local:
             try:
-                d = blp_module.decode_blp_file(local)
-                return d.width, d.height, d.rgba
+                return asset_cache.prepared_icon(local.read_bytes())
             except Exception as exc:
                 errors.append(f"cache {local}: {exc}")
 
@@ -576,8 +578,7 @@ class IconCache(QObject):
             loose_path = self._loose_icons_by_name.get(Path(rel).name.lower())
         if loose_path and loose_path.is_file():
             try:
-                d = blp_module.decode_blp_file(loose_path)
-                return d.width, d.height, d.rgba
+                return asset_cache.prepared_icon(loose_path.read_bytes())
             except Exception as exc:
                 errors.append(f"Work {loose_path}: {exc}")
 
@@ -586,6 +587,12 @@ class IconCache(QObject):
                       "MPQ игры не настроены, а в Work файл не найден")
             self._report_icon_failure(blp_path, reason)
             return None
+        try:
+            data = self.assets.texture(rel, (None, None, None), threading.Event(), game_only=True)
+            if data:
+                return asset_cache.prepared_icon(data)
+        except (OSError, ValueError) as exc:
+            errors.append(str(exc))
         internal = rel.replace("/", "\\")
         cache_key = hashlib.sha1(rel.lower().encode("utf-8")).hexdigest()
         cache_dir = self._game_cache_dir / cache_key
@@ -596,8 +603,7 @@ class IconCache(QObject):
                 cached = _game_icon_cache_dir(mpq_path) / rel
                 if cached.is_file():
                     try:
-                        d = blp_module.decode_blp_file(cached)
-                        return d.width, d.height, d.rgba
+                        return asset_cache.prepared_icon(cached.read_bytes())
                     except (OSError, ValueError) as exc:
                         errors.append(f"{cached}: {exc}")
                 with MPQ(mpq_path) as mpq:
@@ -610,8 +616,7 @@ class IconCache(QObject):
                         p = mpq._extract_via_mpyq(
                             internal, cache_dir, verbose=False)
                 if p and Path(p).is_file():
-                    d = blp_module.decode_blp_file(p)
-                    return d.width, d.height, d.rgba
+                    return asset_cache.prepared_icon(Path(p).read_bytes())
                 errors.append(f"{mpq_path.name}: файл не извлечён")
             except Exception as exc:
                 errors.append(f"{mpq_path.name}: {exc}")
@@ -828,7 +833,6 @@ class _TerrainPreloadTask(QRunnable):
             from core.mpq import MPQ
             from core.terrain import FILES, Pathing, Placements, Terrain, read_tile_catalog
             from importers.assemble_slk import parse_slk
-            from ui.model_preview import _Assets
             from core.terrain_texture_cache import decode_terrain_texture
             root = self.session.extracted_dir
             self.signals.progress.emit(self.session, "Чтение файлов ландшафта карты…", 5)
@@ -900,7 +904,7 @@ class _TerrainPreloadTask(QRunnable):
                                 break
                     except (OSError, RuntimeError, KeyError, ValueError):
                         continue
-                assets = _Assets(root, self.game_archives)
+                assets = shared_assets(root, self.game_archives)
                 if water_art:
                     try:
                         water_path = water_art if water_art.lower().endswith(".blp") else water_art+"00.blp"
@@ -2631,6 +2635,10 @@ class MainWindow(QMainWindow):
         self._terrain_preload_pool = QThreadPool(self)
         self._terrain_preload_pool.setMaxThreadCount(1)
         self._terrain_preload_session = None
+        self._asset_warmup_pool = QThreadPool(self)
+        self._asset_warmup_pool.setMaxThreadCount(1)
+        self._asset_warmup_pool.setThreadPriority(QThread.LowPriority)
+        self._asset_warmup = None
         self._open_task = None
         self._save_task = None
         self._terrain_open_task = None
@@ -3349,12 +3357,14 @@ class MainWindow(QMainWindow):
             return
         try:
             self.session = session
+            invalidate_shared_assets(session.extracted_dir)
             self.db = ObjectDB(self.session.db_path)
             self.db.connect()
             game_mpqs = self.app_settings.discovered_game_mpqs()
             self.icons = IconCache(self.session.extracted_dir, game_mpqs)
             self.icons.signals.loaded.connect(self._on_icon_loaded)
             self.tree_model.set_icon_cache(self.icons)
+            self._start_asset_warmup()
             self.field_model.set_db(self.db)
             if self._delegate is not None:
                 self.field_table.setItemDelegate(None)
@@ -3973,6 +3983,7 @@ class MainWindow(QMainWindow):
         def assets_changed(changes):
             self.session.register_imports(changes.added, changes.removed)
             files_changed()
+            self._refresh_warmed_assets()
 
         dlg.assets_changed.connect(assets_changed)
 
@@ -4262,6 +4273,23 @@ class MainWindow(QMainWindow):
         self._terrain_preload_task = task
         task.signals.finished.connect(self._on_terrain_preloaded)
         self._terrain_preload_pool.start(task)
+
+    def _start_asset_warmup(self):
+        self._stop_asset_warmup()
+        if self.session is not None and self.icons is not None:
+            self._asset_warmup = AssetWarmup(self.icons.assets, self.session.db_path)
+            self._asset_warmup_pool.start(self._asset_warmup)
+
+    def _stop_asset_warmup(self):
+        if self._asset_warmup is not None:
+            self._asset_warmup.stop.set()
+            self._asset_warmup = None
+        self._asset_warmup_pool.clear()
+
+    def _refresh_warmed_assets(self):
+        if self.session is not None:
+            invalidate_shared_assets(self.session.extracted_dir)
+            self._start_asset_warmup()
 
     def _on_terrain_preloaded(self, session, result):
         if session is not self.session:
@@ -5754,6 +5782,7 @@ class MainWindow(QMainWindow):
                 self.session._terrain_preloaded = None
                 self._dirty = True
                 self._update_title()
+                self._refresh_warmed_assets()
 
             def can_edit_textures():
                 return (self.session is not None and self._save_task is None
@@ -6557,6 +6586,7 @@ class MainWindow(QMainWindow):
             f"{mark}{self.session.map_path.name} — WC3 Map Editor")
 
     def _close_session(self):
+        self._stop_asset_warmup()
         self._tree_generation += 1
         self._tree_snapshots.clear()
         self._search_timer.stop()
@@ -6568,6 +6598,7 @@ class MainWindow(QMainWindow):
             pool = getattr(self, pool_name, None)
             if pool is not None:
                 pool.waitForDone()
+        self._asset_warmup_pool.waitForDone(250)
         if self.icons is not None:
             self.icons._pool.clear()
             self.icons._pool.waitForDone()

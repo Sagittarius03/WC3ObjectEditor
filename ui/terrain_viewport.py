@@ -1040,17 +1040,16 @@ class TerrainViewport(QWidget):
                 continue
             visible.append((px, py, key, entry, description))
         selected_entries = {id(entry) for entry in self.editor.selection}
-        # Admit models around the camera, with selected entries first. Distant
-        # entries continue to show their placement marker until approached.
+        # Load every model in the current region, starting with the selection
+        # and then the placements nearest the camera.
         ordered = sorted(visible, key=lambda row: id(row[3]) not in selected_entries)
         keep = {}
         for _, _, _, entry, (path, _, _, replacement, animation, _, _) in ordered:
             if entry.rawcode == "sloc":
                 continue
             if path:
-                if len(keep) < 192 or id(entry) in selected_entries:
-                    keep.setdefault((path.casefold(), replacement, animation),
-                                    id(entry) in selected_entries)
+                keep.setdefault((path.casefold(), replacement, animation),
+                                id(entry) in selected_entries)
             else:
                 self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
         self.retire_models(keep)
@@ -1113,7 +1112,7 @@ class TerrainViewport(QWidget):
         inactive = [identity for identity in self.models if identity not in keep]
         queued = [identity for identity in inactive if self.models[identity] in self.pending_models]
         warm = [identity for identity in inactive if self.models[identity] not in self.pending_models]
-        max_inactive = max(0, 256-len(keep))
+        max_inactive = max(24, 256-len(keep))
         retired = []
         for identity in queued + warm[:max(0, len(warm)-max_inactive)]:
             key = self.models.pop(identity)

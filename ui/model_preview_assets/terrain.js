@@ -946,7 +946,7 @@ function drawObjects(interacting) {
     const boundX=Math.hypot(1,halfX), boundY=Math.hypot(1,halfY);
     const preview = mode==="place" && hover && placementPreview;
     for (const entry of preview ? [...places, preview] : places) {
-        const [x,y,z,key,,,,,,selected,kind]=entry;
+        const [x,y,z,key,,,,,,selected]=entry;
         if (entry!==preview && !visibleObject(entry)) continue;
         const model=models.get(key), shape=placementShape(entry,model);
         const {radius}=shape;
@@ -957,20 +957,14 @@ function drawObjects(interacting) {
         const vertical=dx*camera.up[0]+dy*camera.up[1]+dz*camera.up[2];
         if (Math.abs(horizontal)>depth*halfX+radius*boundX ||
             Math.abs(vertical)>depth*halfY+radius*boundY) continue;
-        const diameter=radius*camera.f*renderCanvas.height/Math.max(.06,depth);
-        const preserve=entry===preview || selected || (!layers.windows && (kind==="unit" || kind==="item"));
-        visible.push([entry,depth,diameter,preserve,model,shape]);
+        visible.push([entry,depth,entry===preview || selected,model,shape]);
     }
     visible.sort((a,b)=>a[1]-b[1]);
-    const movingDetail = interacting && visible.length>64
-        ? new Set(visible.slice(0,48).map(([entry])=>entry))
-        : null;
-    const detailed = (entry,preserve)=>!movingDetail || preserve || movingDetail.has(entry);
     if (layers.shadows && layers.terrain && !(interacting && layers.windows)) {
         const shadows=[];
-        for (const [entry,depth,,preserve,model,shape] of visible) {
+        for (const [entry,depth,,model,shape] of visible) {
             const [x,y]=entry;
-            if (!model?.readySent || !detailed(entry,preserve) || depth<=0) continue;
+            if (!model?.readySent || depth<=0) continue;
             const radius=Math.min(2.7,shape.radius);
             const sx=x-radius*.45*sceneLight.direction[0], sy=y-radius*.45*sceneLight.direction[1];
             const height=groundHeight(sx,sy);
@@ -983,15 +977,17 @@ function drawObjects(interacting) {
     }
     // Blend far models before near ones.
     const animationTargets = new Map();
-    for (const [entry,,,preserve,model] of visible) {
-        if (model?.readySent && detailed(entry,preserve) && !animationTargets.has(model))
-            animationTargets.set(model, String(entry[15] || ""));
+    for (const [entry,,selected,model] of visible) {
+        if (!model?.readySent) continue;
+        const previous = animationTargets.get(model);
+        if (!previous || (selected && !previous.selected))
+            animationTargets.set(model, {tags:String(entry[15] || ""),selected});
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
     lastAnimationUpdate = animationNow;
     needsAnimationFrame = false;
-    for (const [model, tags] of animationTargets) {
+    for (const [model, {tags,selected}] of animationTargets) {
         const sequences = model.renderer.model.Sequences;
         let changed = false;
         if (model.sequence === undefined || model.sequenceTags !== tags) {
@@ -1002,11 +998,14 @@ function drawObjects(interacting) {
             model.animated = hasModelAnimation(model.renderer.model,sequence);
             changed = true;
         }
-        if (changed || model.animated) model.renderer.update(model.animated ? delta : 0);
-        needsAnimationFrame ||= model.animated;
+        // Preserve every mesh while navigating. Pause updates to unselected
+        // animations until the camera stops to leave time for camera frames.
+        const animate = model.animated && (!interacting || selected);
+        if (changed || animate) model.renderer.update(animate ? delta : 0);
+        needsAnimationFrame ||= animate;
     }
     for (let index=visible.length-1; index>=0; index--) {
-        const [entry,,diameter,preserve,model,shape] = visible[index];
+        const [entry,,,model,shape] = visible[index];
         const [x,y,z,key,,,owner,,,selected,kind,rgb,startLocation] = entry;
         const color=rgb || teamColors[entry[17] ?? owner] || [.75,.77,.71];
         if (startLocation) {
@@ -1019,13 +1018,6 @@ function drawObjects(interacting) {
         }
         if (!model || model.loading.size || (model.retryAfter || 0)>now) {
             markers.push(x,y,z+.12,...(selected?[1,.77,.24]:color),selected?10:5);
-            continue;
-        }
-        if (!detailed(entry,preserve)) {
-            // Keep a lightweight indication of small distant objects during interaction.
-            const pointSize=Math.min(8,Math.max(2,diameter/3));
-            const tint=kind==="doodad" || kind==="destructable" ? [.29,.35,.21] : color;
-            markers.push(x,y,z+.18,...tint,pointSize);
             continue;
         }
         const {renderer}=model;

@@ -35,7 +35,7 @@ from core.terrain import (FILES, PATH_BUILD, PATH_FLY, PATH_WALK, RUNTIME_CALL, 
                           update_placement_scripts, update_start_locations)
 from core.trigger_project import decode, read_wct
 from importers.assemble_slk import parse_slk
-from ui.model_preview import _Assets
+from ui.model_preview import shared_assets
 from ui.terrain_viewport import TerrainViewport, tile_heights
 from utils.blp import decode_blp
 from core.terrain_texture_cache import decode_terrain_texture
@@ -841,7 +841,7 @@ class TerrainEditorDialog(QDialog):
             game = Path(r"D:\Games\Warcraft III")
             self.archives = [game / name for name in ("war3patch.mpq", "war3x.mpq", "war3.mpq")
                              if (game / name).is_file()]
-        self.assets = _Assets(self.root, self.archives)
+        self.assets = shared_assets(self.root, self.archives)
         if self.catalog is None:
             self.catalog = self.load_catalog()
         if self.water_offset is None:

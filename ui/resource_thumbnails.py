@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.model_preview import MODEL_EXTS, ModelPreview
-from utils.blp import decode_blp_file
+from utils.asset_cache import prepared_icon
 from utils.i18n import tr
 
 
@@ -53,10 +53,8 @@ class _BitmapJob(QRunnable):
     def run(self):
         image = QImage()
         try:
-            decoded = decode_blp_file(self.path)
-            image = QImage(decoded.rgba, decoded.width, decoded.height,
-                           QImage.Format_RGBA8888).copy()
-            image = image.scaled(128, 128, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            width, height, rgba = prepared_icon(Path(self.path).read_bytes())
+            image = QImage(rgba, width, height, QImage.Format_RGBA8888).copy()
         except Exception:
             pass
         self.result.received.emit(self.key, image)
