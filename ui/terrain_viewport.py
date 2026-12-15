@@ -853,10 +853,16 @@ class TerrainViewport(QWidget):
         return z / TILE_SIZE
 
     @staticmethod
-    def _world_scaled_mask(path):
-        # These void masks are sized against the map X/Y axes. In Vier,
-        # neighboring masks laid at 270° span the width given by their X scale.
-        return PureWindowsPath(path.split("|")[-1]).stem.casefold() == "dungeonwall_empty"
+    def _uses_world_xy_scale(path, rawcode):
+        model = PureWindowsPath(path.rsplit("|", 1)[-1])
+        name = model.stem.casefold()
+        if name == "dungeonwall_empty":
+            return True
+        # These ReErebus cuboids were sized along the corridor's map axes.
+        # Match both the type and the import to avoid changing other doodads
+        # with a coincidentally identical rawcode or model filename.
+        return (model.parent.name.casefold() == "war3mapimported"
+                and (rawcode, name) in {("D0BP", "am15"), ("D0BW", "attsr2"), ("D0CD", "rts10")})
 
     def send_ground_payload(self, area, *, full):
         editor = self.editor
@@ -1031,7 +1037,7 @@ class TerrainViewport(QWidget):
         self.bridge.placementPreview.emit(json.dumps([
             x,y,z,key,"preview",name,editor.owner.currentData(),editor.angle.value(),
             self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team,None,
-            helper,tilt,self._world_scaled_mask(path)]))
+            helper,tilt,self._uses_world_xy_scale(path, entry.rawcode)]))
 
     def send_placements(self):
         x, y, right, top = self.area
@@ -1089,7 +1095,7 @@ class TerrainViewport(QWidget):
                 self.scene_scales(entry, scale),
                 selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
                 None, None, animation, tint, team, self.ground_decal(entry), helper, tilt,
-                self._world_scaled_mask(path),
+                self._uses_world_xy_scale(path, entry.rawcode),
             ])
         editor = self.editor
         if editor.marks_visible:
