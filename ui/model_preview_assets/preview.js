@@ -51,6 +51,7 @@ function draw(time, snapshot = false) {
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
 
+        if (window.orbitPreview && lastTime !== undefined) azimuth += Math.min(60,time-lastTime)*.0007;
         const cosA = Math.cos(azimuth), sinA = Math.sin(azimuth);
         const cosE = Math.cos(elevation), sinE = Math.sin(elevation);
         const right = [-sinA, cosA, 0];
@@ -85,7 +86,7 @@ function draw(time, snapshot = false) {
         gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         renderer.render(view, projection, {});
-        if (playing) schedule();
+        if (playing || window.orbitPreview) schedule();
     } catch (error) {
         console.error(error.stack || String(error));
         clear();

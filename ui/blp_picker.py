@@ -92,6 +92,7 @@ class IconGroup:
 
 
 _KIND_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("disatc", "disatc"), ("atc","atc"),
     ("dispasbtn", "dispasbtn"),
     ("pasbtn",    "pasbtn"),
     ("disbtn",    "disbtn"),
@@ -100,6 +101,7 @@ _KIND_PREFIXES: tuple[tuple[str, str], ...] = (
 
 VARIANT_ORDER: tuple[tuple[str, str], ...] = (
     ("btn", "none"), ("disbtn", "none"),
+    ("atc","none"), ("disatc","none"),
     ("pasbtn", "none"), ("dispasbtn", "none"),
     ("btn", "on"), ("disbtn", "on"),
     ("pasbtn", "on"), ("dispasbtn", "on"),
@@ -108,6 +110,7 @@ VARIANT_ORDER: tuple[tuple[str, str], ...] = (
 )
 
 VARIANT_KIND_LABELS = {
+    "atc":"autocast", "disatc":"autocast/dis",
     "btn": "normal", "disbtn": "disabled",
     "pasbtn": "passive", "dispasbtn": "passive/dis",
 }
@@ -257,6 +260,7 @@ def _scan_game_mpq(mpq_path: Path) -> list[IconFile]:
 
 def _strip_kind_prefix(stem: str, kind: str) -> str:
     prefixes = {
+        "atc": ("atc",), "disatc": ("disatc",),
         "btn":       ("disbtn", "btn"),
         "disbtn":    ("disbtn", "btn"),
         "pasbtn":    ("dispasbtn", "pasbtn"),
@@ -443,7 +447,7 @@ class BlpPane(QWidget):
 
         files: list[IconFile] = []
         seen: set[str] = set()
-        for p in folder_path.rglob("*.blp"):
+        for p in folder_path.rglob("*.[bB][lL][pP]"):
             if not p.is_file(): continue
             try:
                 rel = p.relative_to(folder_path)
@@ -567,7 +571,7 @@ class BlpPane(QWidget):
 
 class BlpPickerDialog(QDialog):
     def __init__(self, current_value: str = "",
-                 work_dir: Path | None = None, parent=None):
+                 work_dir: Path | None = None, parent=None, owner=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Выбор иконки (BLP)"))
         self.resize(1000, 720)
@@ -576,6 +580,9 @@ class BlpPickerDialog(QDialog):
         self.settings = AppSettings()
 
         self._buttons = QDialogButtonBox()
+        if owner and work_dir:
+            upload = self._buttons.addButton(tr("Загрузить…"), QDialogButtonBox.ActionRole)
+            upload.clicked.connect(lambda: self.open_studio(owner))
         self._apply_btn = self._buttons.addButton(
             tr("Применить выбранную иконку"), QDialogButtonBox.AcceptRole)
         self._apply_btn.setStyleSheet(
@@ -703,6 +710,12 @@ class BlpPickerDialog(QDialog):
         self.value_edit.setText(path)
         self._on_ok()
 
+    def open_studio(self,owner):
+        from ui.icon_studio import IconStudio
+        studio = IconStudio(owner,self)
+        if studio.exec():
+            self._on_apply_requested(studio.selected)
+
     def _on_ok(self):
         path = self.value_edit.text().strip()
         if not path:
@@ -714,8 +727,8 @@ class BlpPickerDialog(QDialog):
         return self._result
 
 
-def pick_blp(parent, current: str, work_dir: Path | None) -> str | None:
-    dlg = BlpPickerDialog(current, work_dir, parent)
+def pick_blp(parent, current: str, work_dir: Path | None, *, owner=None) -> str | None:
+    dlg = BlpPickerDialog(current, work_dir, parent, owner)
     if dlg.exec() == QDialog.Accepted:
         return dlg.selected()
     return None

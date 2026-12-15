@@ -386,6 +386,11 @@ class TerrainBridge(QObject):
         if editor.mode.currentData() == "select":
             self.object_gesture = editor.begin_object_gesture(self.viewport.entries.get(key), rotate=rotate)
 
+    @Slot(int,float)
+    def updateAxis(self,axis,amount):
+        if self.object_gesture is not None:
+            self.viewport.editor.update_axis(self.object_gesture,axis,amount)
+
     @Slot(float, float, float)
     def updateObjectGesture(self, dx, dy, degrees):
         if self.object_gesture is not None:
@@ -416,7 +421,7 @@ class TerrainBridge(QObject):
                 RegionEditorDialog(editor, editor, selected_key=region_id).exec()
             return
         entry = self.viewport.entries.get(key)
-        if entry is not None and editor._placement_kind(entry) == editor.kind.currentData():
+        if entry is not None and (editor.mixed.isChecked() or editor.selection_kind(entry) == editor.kind.currentData()):
             if entry not in editor.selection:
                 editor.select_entry(entry)
             QTimer.singleShot(0, editor, editor.edit_selection)
@@ -770,6 +775,20 @@ class TerrainViewport(QWidget):
             self.need_ground = self.need_objects = True
         self.flush()
 
+    def axis_controls(self):
+        editor = self.editor
+        entries = editor.selection
+        mode = editor.axis_mode
+        if not mode or not entries:
+            return {"axis":""}
+        unit = any(e.unit_file for e in entries)
+        axes = editor.available_axes(mode,entries)
+        points = [editor.scene_point(*e.xy) for e in entries]
+        x,y = (sum(axis)/len(entries) for axis in zip(*points))
+        z = sum(self.placement_height(e) for e in entries)/len(entries)
+        return {"axis":mode,"axes":axes,"uniform":unit and mode=="scale",
+                "pivot":[x,editor.terrain.height-1-y,z]}
+
     def send_controls(self, *_):
         if self.ready:
             editor = self.editor
@@ -778,6 +797,8 @@ class TerrainViewport(QWidget):
             self.bridge.layers.emit(json.dumps({
                 **{key: action.isChecked() for key, action in editor.visibility.items()},
                 "selectionKind": editor.kind.currentData(),
+                "mixed": editor.mixed.isChecked(),
+                **self.axis_controls(),
                 "windows": sys.platform == "win32",
                 "minutes": editor.preview_time.time().hour()*60 + editor.preview_time.time().minute(),
             }))
@@ -817,6 +838,8 @@ class TerrainViewport(QWidget):
             area = max(l,x), max(b,y), min(r,right), min(t,top)
             if area[0] <= area[2] and area[1] <= area[3]:
                 self.send_ground_payload(area, full=False)
+        if self.editor.axis_mode:
+            self.send_controls()
         if self.need_objects:
             self.need_objects = self.need_transforms = False
             self.send_placements()
@@ -853,16 +876,9 @@ class TerrainViewport(QWidget):
         return z / TILE_SIZE
 
     @staticmethod
-    def _uses_world_xy_scale(path, rawcode):
+    def _uses_world_xy_scale(path):
         model = PureWindowsPath(path.rsplit("|", 1)[-1])
-        name = model.stem.casefold()
-        if name == "dungeonwall_empty":
-            return True
-        # These ReErebus cuboids were sized along the corridor's map axes.
-        # Match both the type and the import to avoid changing other doodads
-        # with a coincidentally identical rawcode or model filename.
-        return (model.parent.name.casefold() == "war3mapimported"
-                and (rawcode, name) in {("D0BP", "am15"), ("D0BW", "attsr2"), ("D0CD", "rts10")})
+        return model.stem.casefold() == "dungeonwall_empty"
 
     def send_ground_payload(self, area, *, full):
         editor = self.editor
@@ -1037,7 +1053,7 @@ class TerrainViewport(QWidget):
         self.bridge.placementPreview.emit(json.dumps([
             x,y,z,key,"preview",name,editor.owner.currentData(),editor.angle.value(),
             self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team,None,
-            helper,tilt,self._uses_world_xy_scale(path, entry.rawcode)]))
+            helper,tilt,self._uses_world_xy_scale(path)]))
 
     def send_placements(self):
         x, y, right, top = self.area
@@ -1093,9 +1109,9 @@ class TerrainViewport(QWidget):
                 px, py, self.placement_height(entry), model, key, name, entry.owner,
                 entry.angle if math.isfinite(entry.angle) else 0.,
                 self.scene_scales(entry, scale),
-                selected, self.editor._placement_kind(entry), None, entry.rawcode == "sloc",
+                selected, self.editor.selection_kind(entry), None, entry.rawcode == "sloc",
                 None, None, animation, tint, team, self.ground_decal(entry), helper, tilt,
-                self._uses_world_xy_scale(path, entry.rawcode),
+                self._uses_world_xy_scale(path),
             ])
         editor = self.editor
         if editor.marks_visible:

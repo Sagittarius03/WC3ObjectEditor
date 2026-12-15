@@ -122,7 +122,7 @@ function initEditorBlocks() {
             vec2 cell = floor(clamp(uv, 0., .999) * 5.);
             bool dark = mod(cell.x + cell.y, 2.) > .5;
             vec3 pigment = failed > .5 ? vec3(.30, .94, .15) : vec3(.77, .19, .65);
-            color = vec4((dark ? vec3(.065, .050, .075) : pigment) * light, 1.);
+            color = vec4((dark ? vec3(.065, .050, .075) : pigment) * light, failed > .5 ? 1. : .27);
         }`, ["view","projection"]);
     const vertices=[];
     for (const [axis,side,light] of [[0,0,.69],[0,1,.79],[1,0,.78],[1,1,.90],[2,0,.56],[2,1,1]]) {
@@ -151,11 +151,14 @@ function initEditorBlocks() {
     return result;
 }
 
-function drawEditorBlocks(instances) {
+function drawEditorBlocks(instances, transparent=false) {
     if (!instances.length) return;
-    gl.disable(gl.BLEND);
+    if (transparent) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    } else gl.disable(gl.BLEND);
     gl.disable(gl.CULL_FACE);
-    gl.depthMask(true);
+    gl.depthMask(!transparent);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(editorBlocks.program);
     gl.uniformMatrix4fv(editorBlocks.uniforms.view,false,viewMatrix());
@@ -164,6 +167,8 @@ function drawEditorBlocks(instances) {
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(instances),gl.DYNAMIC_DRAW);
     gl.bindVertexArray(editorBlocks.vao);
     gl.drawArraysInstanced(gl.TRIANGLES,0,36,instances.length/9);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
 }
 
@@ -922,7 +927,7 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         const lightDistance = Math.max(1, bounds.radius) * 3;
         renderer.setLightPosition([bounds.center[0]+lightDistance, bounds.center[1]-lightDistance, bounds.center[2]+lightDistance*2]);
         const paths=[...new Set(model.Textures.map(texture=>texture.Image).filter(Boolean))];
-        const instance={renderer,bounds,loading:new Set(paths),readySent:false,sequenceTags:""};
+        const instance={renderer,bounds,blockMesh:constructionBlock(model,bounds),loading:new Set(paths),readySent:false,sequenceTags:""};
         models.set(key,instance);
         if (paths.length) bridge.texturesNeeded(key,paths);
         else markModelReady(key,instance);
@@ -998,6 +1003,26 @@ function multiplyQuaternion([x,y,z,w],[a,b,c,d]) {
     return [w*a+x*d+y*c-z*b, w*b-x*c+y*d+z*a, w*c+x*b-y*a+z*d, w*d-x*a-y*b-z*c];
 }
 
+// Construction blocks are authored as square prisms with world-aligned
+// dimensions. Detect their actual corner mesh instead of map-specific IDs.
+function constructionBlock(model,bounds) {
+    const {min,max}=bounds;
+    const width=max[0]-min[0],depth=max[1]-min[1];
+    if (width<=0 || Math.abs(width-depth)>.001*width || max[2]<=min[2]) return false;
+    let corners=0;
+    for (const {Vertices:v} of model.Geosets) {
+        for (let i=0;i<v.length;i+=3) {
+            let mask=0;
+            for (let j=0;j<3;j++) {
+                if (Math.abs(v[i+j]-max[j])<.001*width) mask|=1<<j;
+                else if (Math.abs(v[i+j]-min[j])>.001*width) return false;
+            }
+            corners|=1<<mask;
+        }
+    }
+    return corners===255;
+}
+
 function placementShape(entry, model) {
     const bounds=model?.bounds, angle=entry[7];
     const cached=entry[13];
@@ -1013,7 +1038,7 @@ function placementShape(entry, model) {
         [cos*sp*sr-sin*cr,sin*sp*sr+cos*cr,cp*sr],
         [cos*sp*cr+sin*sr,sin*sp*cr-cos*sr,cp*cr],
     ];
-    const worldScaled=entry[21];
+    const worldScaled=entry[21] || (entry[10]==="doodad" && model?.blockMesh && !pitch && !roll);
     const axes=basis.map((axis,i)=>axis.map((value,j)=>value*scale[worldScaled ? j : i]));
     const inverseAxes=basis.map((axis,i)=>axis.map((value,j)=>value/(scale[worldScaled ? j : i] || 1e-8)));
     let inverseRotation;
@@ -1069,7 +1094,7 @@ let placementPreview;
 
 function drawObjects(interacting) {
     const markers=[];
-    const blocks=[];
+    const blocks=[], helpers=[];
     const visible = [];
     const now=performance.now();
     const halfX=camera.aspect/camera.f, halfY=1/camera.f;
@@ -1155,7 +1180,7 @@ function drawObjects(interacting) {
         }
         const block=editorBlockKind(entry,model);
         if (block && (!model?.renderIssue || model.textureFailed || model.retryAfter>now)) {
-            addEditorBlock(blocks,entry,block);
+            addEditorBlock(block==="blocker" ? helpers : blocks,entry,block);
             continue;
         }
         if (!model || model.loading.size || (model.retryAfter || 0)>now) {
@@ -1198,6 +1223,7 @@ function drawObjects(interacting) {
         }
     }
     drawEditorBlocks(blocks);
+    drawEditorBlocks(helpers,true);
     drawPoints(markers);
     return visible.filter(([entry])=>entry[9] && !["mark","region"].includes(entry[10]));
 }
@@ -1400,6 +1426,65 @@ function drawPoints(markers, shadows=false) {
     }
 }
 
+// Screen-sized handles use projected world directions for both paint and hit testing.
+let handles=[];
+function drawAxes() {
+    handles=[];
+    if (!layers.axis || mode!=="select" || !layers.pivot) return;
+    const origin=layers.pivot;
+    const p=projectionPoint(...origin);
+    if (!p) return;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const x=(1+p[0])*w/2,y=(1-p[1])*h/2;
+    const length=76;
+    display.save();
+    display.scale(canvas.width/w,canvas.height/h);
+    display.lineWidth=3;
+    display.shadowColor="#111";
+    display.shadowBlur=4;
+    for (const axis of layers.axes) {
+        const color=["#ff6255","#75e17c","#60baff"][axis];
+        display.strokeStyle=display.fillStyle=color;
+        display.beginPath();
+        if (layers.axis==="rotate") {
+            display.arc(x,y,length,0,Math.PI*2);
+            display.stroke();
+            handles.push({axis,x,y,ring:true,length});
+            display.fillText("Z",x+5,y-length-5);
+            continue;
+        }
+        let dx=camera.right[axis],dy=-camera.up[axis];
+        const projected=Math.hypot(dx,dy);
+        if (projected<.04) continue;
+        dx/=projected; dy/=projected;
+        const endX=x+dx*length,endY=y+dy*length;
+        display.moveTo(x,y);
+        display.lineTo(endX,endY);
+        display.stroke();
+        display.beginPath();
+        if (layers.axis==="scale") display.rect(endX-5,endY-5,10,10);
+        else {
+            display.moveTo(endX+dx*9,endY+dy*9);
+            display.lineTo(endX-6*dy-3*dx,endY+6*dx-3*dy);
+            display.lineTo(endX+6*dy-3*dx,endY-6*dx-3*dy);
+        }
+        display.fill();
+        display.fillText(layers.uniform ? "XYZ" : "XYZ"[axis],endX+dx*16-3,endY+dy*16+4);
+        handles.push({axis,x,y,dx,dy,length,scale:2*p[2]/(h*camera.f*projected)});
+    }
+    display.restore();
+}
+function pickAxis(event) {
+    const rect=canvas.getBoundingClientRect();
+    for (const handle of handles) {
+        const x=event.clientX-rect.left-handle.x, y=event.clientY-rect.top-handle.y;
+        const along=x*handle.dx+y*handle.dy;
+        if (handle.ring ? Math.abs(Math.hypot(x,y)-handle.length)<9
+            : along>=8 && along<handle.length+10 && Math.abs(x*handle.dy-y*handle.dx)<9)
+            return {...handle,initialX:x,initialY:y,mode:layers.axis};
+    }
+}
+
 function draw() {
     frame=0;
     if (!active) return;
@@ -1450,6 +1535,7 @@ function draw() {
     drawRegionOverlays();
     drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
+    drawAxes();
     if (needsAnimationFrame) scheduleAnimation();
     if (initialRenderRequested) {
         initialRenderRequested=false;
@@ -1519,7 +1605,9 @@ function visibleObject(entry) {
 }
 
 function selectableObject(entry) {
-    return visibleObject(entry) && entry[10]===layers.selectionKind;
+    return visibleObject(entry) && (entry[10]===layers.selectionKind ||
+        (layers.mixed && !["mark","region"].includes(entry[10]) &&
+            !["mark","region"].includes(layers.selectionKind)));
 }
 
 function pointInPolygon(x,y,polygon) {
@@ -1773,7 +1861,15 @@ canvas.addEventListener("pointerdown",event=>{
     lastCell="";
     if (event.button!==0 || (event.shiftKey && mode!=="select") || mode==="pan") return;
     if (mode==="select") {
+        pointer.handle=pickAxis(event);
+        if (pointer.handle) {
+            pointer.gesture="axis";
+            pointer.lastUpdate=-Infinity;
+            bridge.beginObjectGesture("",pointer.handle.mode==="rotate");
+            return;
+        }
         const hit=pickObject(event);
+        pointer.hit=hit?.[4];
         if (["mark","region"].includes(hit?.[10]) && !event.shiftKey && hit[9]) {
             pointer.gesture="mapFeatureMove";
             pointer.ground=pickGround(event);
@@ -1841,6 +1937,16 @@ function updateGesture(event, state, force=false) {
     const now=performance.now();
     if (!force && now-state.lastUpdate<28) return;
     state.lastUpdate=now;
+    if (state.handle) {
+        const a=state.handle;
+        const dx=event.clientX-state.startX, dy=event.clientY-state.startY;
+        const distance=dx*a.dx+dy*a.dy;
+        const amount=a.ring ? (Math.atan2(a.initialY,a.initialX)-
+            Math.atan2(a.initialY+dy,a.initialX+dx))*180/Math.PI :
+            distance*(a.mode==="scale" ? .01 : a.scale);
+        bridge.updateAxis(a.axis,amount);
+        return;
+    }
     if (state.gesture==="mapFeatureMove") {
         const ground=pickGround(event);
         if (ground && state.ground) {
@@ -1867,6 +1973,8 @@ function release(event, canceled=false) {
         if (current.gesture==="mapFeatureMove") bridge.endMapFeatureGesture();
         const facing=!canceled && !current.dragged && current.gesture==="rotate" && pickGround(event);
         if (current.gesture!=="mapFeatureMove") bridge.endObjectGesture(...(facing || [0,0]),!!facing);
+        if (!canceled && !current.dragged && current.gesture==="move" && current.hit)
+            bridge.selectObjects(JSON.stringify([current.hit]),false);
     } else if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
         const additive=current.additive;
         if (current.selectRect) {
@@ -1901,7 +2009,7 @@ canvas.addEventListener("pointerup",event=>release(event));
 canvas.addEventListener("pointercancel",event=>release(event,true));
 canvas.addEventListener("lostpointercapture",event=>release(event,true));
 canvas.addEventListener("dblclick",event=>{
-    if (!active || mode!=="select") return;
+    if (!active || mode!=="select" || pickAxis(event)) return;
     const entry=pickObject(event);
     if (entry) bridge.editObject(entry[4]);
 });
