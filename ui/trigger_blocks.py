@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QScrollArea,
 )
 from core.trigger_blocks import Argument, Block, GROUPS, RAW_TYPES, Variable
+from core import memhack_api
 from core.trigger_codegen import Generator, BlockError
 from core.regions import read_regions, region_jass_symbols
 from core.map_to_db import parse_wts
@@ -85,9 +86,10 @@ class Picker(QDialog):
             group = self.cat.categories.get(spec.category, spec.category.removeprefix("TC_"))
             groups.add(group)
             self.options.append((name, self.cat.title(name), group))
-        if kind == 2 and self.cat.ujapi:
-            groups.add("UjAPI")
-            self.options.extend((name, name, "UjAPI") for name in self.cat.ujapi)
+        if kind == 2 and (2, "CustomScriptCode") in self.cat.defs:
+            groups.add("MemHack v1.7")
+            self.options.extend((name, name, "MemHack v1.7") for name in memhack_api.catalogue()
+                                if (2, name) not in self.cat.defs)
         for group in sorted(groups - {""}):
             self.select.addItem(group, group)
         row.addWidget(self.select)
@@ -104,11 +106,15 @@ class Picker(QDialog):
     def refresh(self):
         self.listing.clear()
         q, group = self.query.text().casefold(), self.select.currentData()
+        selected = 0
         for name, caption, category in self.options:
             if group == "*" and name not in self.favorites or group not in ("", "*", category):
                 continue
             if q not in (caption + " " + name + " " + category).casefold():
                 continue
+            # SetUnitNameMemHack is also a substring of ResetUnitNameMemHack.
+            if q and name.casefold() == q:
+                selected = self.listing.count()
             text = ("★  " if name in self.favorites else "") + caption
             if caption != name:
                 text += "   ·   " + name
@@ -116,8 +122,8 @@ class Picker(QDialog):
             symbol = block_icon(self.kind, name, spec.category) if spec else icon("jass")
             item = QListWidgetItem(symbol, text, self.listing)
             item.setData(Qt.ItemDataRole.UserRole, name)
-            item.setToolTip(category)
-        self.listing.setCurrentRow(0)
+            item.setToolTip(memhack_api.catalogue()[name].signature if category == "MemHack v1.7" else category)
+        self.listing.setCurrentRow(selected)
 
     def favorite(self):
         if self.listing.currentItem():
@@ -129,8 +135,8 @@ class Picker(QDialog):
         if not self.exec() or not self.listing.currentItem():
             return None
         name = self.listing.currentItem().data(Qt.ItemDataRole.UserRole)
-        if self.kind == 2 and name in self.cat.ujapi:
-            params = self.cat.ujapi[name]
+        if self.kind == 2 and (2, name) not in self.cat.defs and name in memhack_api.catalogue():
+            params = memhack_api.catalogue()[name].parameters
             return Block(2, "CustomScriptCode", [Argument(3, f"call {name}({', '.join(params)})")])
         return self.cat.new(self.kind, name)
 

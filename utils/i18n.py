@@ -22,6 +22,34 @@ def tr(source: str, **values) -> str:
 
 
 ENGLISH = {
+    "AdicHelper не создал переведённый скрипт карты.": "AdicHelper did not produce a translated map script.",
+    "Для AdicHelper редактор автоматически подготавливает временную карту и аргументы JNGP.":
+        "The editor prepares a temporary map and JNGP arguments automatically for AdicHelper.",
+    "Выберите файл в дереве триггеров": "Select a file in the trigger tree",
+    "Сигнатуры проверены. Для сборки нужна основа MemHack v1.7.":
+        "Signatures checked. Building requires the MemHack v1.7 runtime.",
+    "Проверено с игровым API MemHack v1.7. Установка при сохранении.":
+        "Checked with the MemHack v1.7 gameplay API. Installation will be offered on save.",
+    "Установка MemHack отменена. Изменения остались в редакторе.":
+        "MemHack installation cancelled. Your edits remain in the editor.",
+    "Для {names} нужна карта с исходниками и инициализацией MemHack v1.7. "
+    "В этой карте основа не найдена. Доступна проверка сигнатур.":
+        "{names} requires a map with the MemHack v1.7 runtime sources and initialization. "
+        "This map lacks the runtime. Signature checking is available.",
+    "В установленном MemHack v1.7 отсутствуют функции {names}. Проверьте версию библиотек.":
+        "The installed MemHack v1.7 is missing {names}. Check your library versions.",
+    "Конфликт имён с игровым API MemHack v1.7 — {names}. Существующий код сохранён.":
+        "MemHack v1.7 gameplay API name conflict — {names}. Existing code was left untouched.",
+    "Найдены вызовы {names}.\n\nВ карту будет установлен весь игровой API MemHack v1.7, "
+    "включая переименование. Будет добавлено библиотек — {count}. "
+    "Имеющиеся реализации останутся без изменений.\n\n"
+    "Для одиночной игры. Переименование героев проверено на Warcraft III 1.26a "
+    "(1.26.0.6401). Другая сборка может завершиться с ошибкой.\n\nУстановить и сохранить?":
+        "Found calls to {names}.\n\nThe full MemHack v1.7 gameplay API, including unit renaming, "
+        "will be installed in the map. {count} libraries will be added. "
+        "Existing implementations will be preserved.\n\n"
+        "Single-player only. Hero renaming was tested on Warcraft III 1.26a "
+        "(1.26.0.6401). Other builds may crash.\n\nInstall and save?",
     "Просмотр ресурсов списком": "Resource previews as list",
     "Просмотр ресурсов плиткой": "Resource previews as tiles",
     "Массовое изменение поля": "Bulk edit field",
@@ -521,7 +549,31 @@ ENGLISH = {
     "Встроенные объявления Warcraft III Classic": "Bundled Warcraft III Classic declarations",
     "Аргументы {title}:": "{title} arguments:",
     "Редактор триггеров...": "Trigger editor...",
-    "Триггеры и игровой скрипт сохранены": "Triggers and game script saved",
+    "Триггеры и игровой скрипт сохранены в карте": "Triggers and game script saved to the map",
+    "Изменений в триггерах нет": "No trigger changes",
+    "Запись триггеров в карту…": "Saving triggers to the map…",
+    "Отсутствует результат компиляции карты.": "No compiled map script was produced.",
+    "Карта недоступна для записи. Дождитесь завершения текущей операции.":
+        "The map cannot be written. Wait for the current operation to finish.",
+    "Правки триггеров ещё не попали в карту. Запустить последнюю сохранённую версию?":
+        "The map does not include the latest trigger edits. Test the last saved version?",
+    " Карта не изменена. Исходники сохранены в черновике и откроются повторно.":
+        " The map was left unchanged. Your sources will reopen from the saved draft.",
+    "Состояние MemHack v1.7…": "MemHack v1.7 status…",
+    "Состояние MemHack v1.7": "MemHack v1.7 status",
+    "Исходники основы MemHack v1.7 найдены.": "Found MemHack v1.7 runtime sources.",
+    "В активных исходниках нет полной основы MemHack v1.7.":
+        "The active sources lack the complete MemHack v1.7 runtime.",
+    "Игровых библиотек в исходниках — {count} из {total}.":
+        "Gameplay libraries in the source — {count} of {total}.",
+    "Активные исходники": "Active sources",
+    "Сохранённый war3map.j": "Saved war3map.j",
+    "есть реализация SetUnitNameMemHack.": "SetUnitNameMemHack is implemented.",
+    "реализация SetUnitNameMemHack не найдена.": "No implementation of SetUnitNameMemHack found.",
+    "Для вызовов {names} редактор предложит подключить библиотеки после проверки.":
+        "After validation, the editor will offer to install libraries for {names}.",
+    "Проверяются объявления в коде. Инициализацию и поведение в игре проверьте через «Тест карты».":
+        "This report checks declarations. Use Test Map to verify initialization and in-game behavior.",
     "Включить триггер": "Enable trigger",
     "Включить блок": "Enable block",
     "Выбор блока · ": "Choose a block · ",
@@ -759,7 +811,6 @@ ENGLISH = {
     "{name} изменился после открытия редактора.": "{name} has changed since the editor was opened.",
     "В war3map.j отсутствует main или config.": "war3map.j is missing main or config.",
     "В war3map.j есть необработанный импорт. Скомпилируйте скрипт карты.": "war3map.j contains an unresolved import. Compile the map script.",
-    "В установленном UjAPI.mpq отсутствует Scripts/common.j.": "The installed UjAPI.mpq does not contain Scripts/common.j.",
     "Неожиданный конец данных триггера.": "Unexpected end of trigger data",
     "Лишние данные в конце списка триггеров.": "Unexpected trailing trigger data",
     "Неподдерживаемая версия WTG.": "Unsupported WTG version",

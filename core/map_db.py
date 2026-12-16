@@ -36,7 +36,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 
-from .mpq import MPQ, repack, _write_imp
+from .mpq import MPQ, open_mpyq_archive, repack, _write_imp
 from importers.init_db import init_db, SCHEMA_VERSION
 from .object_db import EDITABLE_KINDS
 import core.map_to_db as map_to_db
@@ -641,6 +641,55 @@ class MapSession:
             self.log(f"  ! не удалось проверить экран загрузки: {exc}")
         return False
 
+    def save_triggers(self, files: dict[str, bytes]) -> bool:
+        """Commit only the editor sources and game script, preserving unrelated work."""
+        if set(files) not in ({"war3map.j"}, {"war3map.j", "war3map.wct", "war3map.wtg"}):
+            raise ValueError("Неполный набор файлов триггеров.")
+        original = self.map_path
+        signature = self._source_signature
+        if not signature or self._archive_signature(original) != signature:
+            raise RuntimeError("Карта изменилась после открытия. Изменения не записаны.")
+        # Older versions may have saved only the workspace. Compare with
+        # the archive even when the editor buffers have not changed.
+        try:
+            with open_mpyq_archive(original) as mpq:
+                if all(mpq.read_file(name) == data for name, data in files.items()):
+                    return False
+        except (OSError, ValueError, RuntimeError, NotImplementedError, KeyError):
+            # The regular writer also handles archives unsupported by mpyq.
+            pass
+        # The archive and its backup must be replaced on their own volume.
+        with TemporaryDirectory(dir=original.parent, prefix="wc3_triggers_",
+                                ignore_cleanup_errors=True) as tmp, TemporaryDirectory(
+                dir=self._source_snapshot.parent, ignore_cleanup_errors=True) as snapshot_tmp:
+            staging = Path(tmp)
+            inputs = staging / "files"
+            inputs.mkdir()
+            for name, data in files.items():
+                (inputs / name).write_bytes(data)
+            staged = staging / original.name
+            # repack reads each updated member back and compares it byte for byte.
+            repack(original, inputs, staged, also_add=files, update_imp=False,
+                   drop_missing=False, allow_no_listfile=True, verbose=False)
+            backup = staging / (original.name + ".bak")
+            shutil.copy2(original, backup)
+            snapshot = Path(snapshot_tmp) / "new"
+            previous = Path(snapshot_tmp) / "previous"
+            shutil.copy2(staged, snapshot)
+            new_signature = self._archive_signature(staged)
+            if self._archive_signature(original) != signature:
+                raise RuntimeError("Карта изменилась во время записи триггеров.")
+            backup.replace(original.with_name(backup.name))
+            self._source_snapshot.replace(previous)
+            try:
+                snapshot.replace(self._source_snapshot)
+                staged.replace(original)
+            except OSError:
+                previous.replace(self._source_snapshot)
+                raise
+            self._source_signature = new_signature
+        return True
+
     def save(self, *, in_place=True, out_path=None, only=None) -> Path:
         """
         Сохранить карту.
@@ -831,9 +880,13 @@ class MapSession:
             os.chmod(path, 0o700)
             func(path)
 
-        if self._open_cache.is_file():
+        # A draft is the only copy of edits that failed to compile. Keep it
+        # across close/reopen, even if the extracted cache has to be discarded.
+        retained = {self._open_cache, self.work_dir / "trigger-draft.json",
+                    self.work_dir / "trigger-block-backups.json"}
+        if any(path.is_file() for path in retained):
             for child in self.work_dir.iterdir():
-                if child == self._open_cache or (keep_extracted and child == self.extracted_dir):
+                if child in retained or (keep_extracted and child == self.extracted_dir):
                     continue
                 if child.is_dir():
                     shutil.rmtree(child, onerror=remove_readonly)

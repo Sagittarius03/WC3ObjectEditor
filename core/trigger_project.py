@@ -138,6 +138,8 @@ FUNCTION = re.compile(r"(?m)^\s*function[ \t]+(\w+)\s+takes[^\n]*\n"
 INIT_HELPER = re.compile(
     r'(?m)^[ \t]*call\s+(?:ExecuteFunc\(\s*"jasshelper__\w+"\s*\)|'
     r'jasshelper__\w+\(\s*\))[ \t]*(?://[^\n]*)?\n?')
+LIBRARY_INIT = re.compile(r"(?m)^[ \t]*library(?:_once)?[ \t]+(\w+)[ \t]+initializer[ \t]+(\w+)")
+INIT_CALL = re.compile(r'(?m)^[ \t]*call[ \t]+ExecuteFunc\(\s*"(\w+)"\s*\)[ \t]*\n?')
 TERRAIN_FUNCTIONS = {"EvialTerrainPlacements", "EvialRunTerrainPlacements", "EvialScheduleTerrainPlacements"}
 TERRAIN_CALL = re.compile(r"(?m)^[ \t]*call[ \t]+EvialTerrainPlacements\(\)[ \t]*\n")
 GLOBALS = re.compile(r"(?ms)^[ \t]*globals[^\n]*\n(.*?)^[ \t]*endglobals\b")
@@ -581,11 +583,18 @@ class TriggerProject:
                 existing.add(handle)
         parts = ["globals\n" + "\n".join(generated_globals) + "\nendglobals\n"]
         spans = []
+        source_functions = set()
+        initializers = set()
         line = parts[0].count("\n") + 1
         for index in (self.HEADER, *range(len(self.triggers))):
             if index in self.deleted_triggers or index not in edits or (index >= 0 and not self.triggers[index].enabled):
                 continue
             code = edits[index].replace("\r\n", "\n")
+            # A custom trigger may own several free functions besides InitTrig_*.
+            # JassHelper sometimes emits those after InitGlobals in war3map.j.
+            source_functions.update(m[1] for m in FUNCTION.finditer(code))
+            for library, function in LIBRARY_INIT.findall(code):
+                initializers.update((f"{library}__{function}", f"{library}___{function}"))
             part = code.rstrip("\n") + "\n"
             count = part.count("\n")
             spans.append((line, line + count, index))
@@ -613,6 +622,8 @@ class TriggerProject:
                 earlier.append(match)
         for match in [*earlier, *functions[start:stop + 1]]:
             name = match[1]
+            if name in source_functions and name not in {"main", "config", "InitGlobals"}:
+                continue
             if terrain_source and name in TERRAIN_FUNCTIONS:
                 continue
             owner = trigger_function.match(name) if trigger_function else None
@@ -620,6 +631,9 @@ class TriggerProject:
                     or owner and owner[1] in skipped):
                 continue
             code = INIT_HELPER.sub("", match[0]).strip()
+            if name == "main" and initializers:
+                # JassHelper inserts these calls again for library initializers.
+                code = INIT_CALL.sub(lambda m: "" if m[1] in initializers else m[0], code)
             if terrain_source and name == "main":
                 code = TERRAIN_CALL.sub("", code)
             if name == "InitGlobals" and init_vars is not None:
@@ -646,14 +660,17 @@ class TriggerProject:
             parts.append(code + "\n")
         return "".join(parts), spans
 
-    def write(self, edits, compiled):
+    def write(self, edits, compiled, *, commit=None):
         """Stage trigger metadata, sources and the game script before replacing them."""
         if self.error:
             raise ValueError(self.error)
+        if not isinstance(compiled, bytes) or not compiled.strip():
+            raise ValueError(tr("Отсутствует результат компиляции карты."))
         updates = [(self.script_path, self.script_bytes, compiled)]
         if self.structured:
             updates.extend(((self.wct_path, self.wct_bytes, self.serialize(edits)),
                             (self.wtg_path, self.wtg_bytes, self.serialize_wtg())))
+        archive_files = {target.name: data for target, _, data in updates}
         if self.backup_dirty:
             previous = self.backup_bytes
             updates.append((self.backup_path, previous, json.dumps(self.backups, ensure_ascii=False,
@@ -663,8 +680,9 @@ class TriggerProject:
                 raise ValueError(tr("{name} изменился после открытия редактора.", name=target.name))
         updates = [(target, before, after) for target, before, after in updates if before != after]
         if not updates:
-            return False
-        with TemporaryDirectory(prefix="wc3_save_", dir=self.script_path.parent) as temp:
+            return bool(commit(archive_files)) if commit is not None else False
+        with TemporaryDirectory(prefix="wc3_save_", dir=self.script_path.parent,
+                                ignore_cleanup_errors=True) as temp:
             staging = Path(temp)
             applied = []
             for target, before, after in updates:
@@ -675,7 +693,10 @@ class TriggerProject:
                 for target, _, _ in updates:
                     (staging / target.name).replace(target)
                     applied.append(target)
-            except OSError:
+                # Keep the previous working files until the archive has been verified.
+                if commit is not None:
+                    commit(archive_files)
+            except Exception:
                 for target in reversed(applied):
                     backup = staging / (target.name + ".previous")
                     if backup.is_file():
@@ -686,15 +707,7 @@ class TriggerProject:
         return True
 
 
-def requires_ujapi(root):
-    script = root / "war3map.j"
-    if not script.is_file():
-        return False
-    code = re.sub(r'"(?:[^"\\]|\\.)*"|//[^\n]*', " ", decode(script.read_bytes()))
-    return bool(re.search(r"\b(?:ConvertUnitStringField|SetUnitStringField)\s*\(", code))
-
-
-def verify_game_script(root, helper, scripts, *, ujapi_archive=None):
+def verify_game_script(root, helper, scripts):
     """Validate the exact JASS payload used by Warcraft before the test launch."""
     path = root / "war3map.j"
     if not path.is_file():
@@ -709,20 +722,12 @@ def verify_game_script(root, helper, scripts, *, ujapi_archive=None):
     checker = Path(helper).with_name("pjass.exe")
     if not checker.is_file() or not Path(scripts.get("blizzard", "")).is_file():
         return
-    if ujapi_archive is None and not Path(scripts.get("common", "")).is_file():
+    if not Path(scripts.get("common", "")).is_file():
         return
     with TemporaryDirectory(prefix="wc3_map_check_") as temp:
         # Older pJass builds accept only system-encoded command line paths.
         folder = Path(temp)
         script_files = dict(scripts)
-        if ujapi_archive is not None:
-            from core.mpq import MPQ
-
-            with MPQ(ujapi_archive) as archive:
-                api = archive.extract(r"Scripts\common.j", folder, verbose=False)
-            if api is None:
-                raise ValueError(tr("В установленном UjAPI.mpq отсутствует Scripts/common.j."))
-            script_files["common"] = api
         script_files["war3map"] = path
         paths = []
         for name, source in ((name, script_files[name]) for name in ("common", "blizzard", "war3map")):

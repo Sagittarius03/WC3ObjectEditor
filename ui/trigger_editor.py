@@ -4,9 +4,11 @@ from __future__ import annotations
 from utils.i18n import tr
 from ui.trigger_icons import icon, tool_icon
 from core.trigger_project import FUNCTION, TriggerProject, decode, verify_game_script
-from core.mpq import MPQ
+from core.mpq import MPQ, open_mpyq_archive
+from core.mpq_writer import write_mpq
 from core.regions import read_regions, region_jass_symbols
 from core.jass_diagnostics import check_source, check_types, symbols
+from core import memhack_api
 from core.jass_cleanup import analyse
 from core.trigger_codegen import BlockError
 from ui.trigger_blocks import BlockPanel, VariablesDialog
@@ -729,7 +731,8 @@ class _CompileTask(QRunnable):
         self.scripts = scripts
         self.map_root = map_root
         self.runtime = runtime
-        self.ujapi_common = None
+        self.check_only = False
+        self.memhack = memhack_api.LinkPlan()
         self.signals = _CompileSignals()
 
     def run(self):
@@ -760,9 +763,20 @@ class _CompileTask(QRunnable):
                 translated = root / "translated.j"
                 self._run_command("cjass", source, translated, root)
                 source = translated
-            if self.ujapi_common:
-                common = root / "common-ujapi.j"
-                common.write_bytes(self.ujapi_common)
+            code = decode(source.read_bytes()) if self.language == "cjass" else self.text
+            common_bytes = Path(self.scripts["common"]).read_bytes()
+            provided = set(re.findall(r"\bnative\s+(\w+)", decode(common_bytes)))
+            self.memhack = memhack_api.plan(code, provided)
+            if self.memhack.error:
+                if not self.check_only or self.memhack.has_runtime:
+                    raise CompilerError(self.memhack.error)
+                common_bytes += ("\n" + self.memhack.check_declarations() + "\n").encode("utf-8")
+            elif self.memhack.additions:
+                with source.open("ab") as stream:
+                    stream.write(("\n" + self.memhack.source()).encode("utf-8"))
+            if self.memhack.error:
+                common = root / "common-extended.j"
+                common.write_bytes(common_bytes)
                 self.scripts = {**self.scripts, "common": str(common)}
             output = root / "compiled.j"
             self._run_command("jass", source, output, root)
@@ -770,24 +784,49 @@ class _CompileTask(QRunnable):
             required = {"main", "config"}
             if not required.issubset(match[1] for match in FUNCTION.finditer(decode(result))):
                 raise CompilerError(tr("В результате компиляции отсутствует main или config."))
-            return result
+            return None if self.memhack.error else result
 
-    def _run_command(self, kind, source, output, root):
+    def _prepare_compiler(self, kind, work):
         compiler = Path(self.compilers[kind])
         if kind == "jass" and compiler.stem.lower().startswith("pjass"):
             raise CompilerError(tr("Для сборки выберите clijasshelper.exe. pJass проверяет готовый JASS."))
         if not compiler.is_file():
             raise FileNotFoundError(tr("Укажите компилятор {kind} в настройках.", kind=kind))
-        work = root / kind
         work.mkdir()
         local = work / compiler.name
         shutil.copy2(compiler, local)
         for item in compiler.parent.iterdir():
+            if compiler.stem.lower() == "adichelper" and item.suffix.lower() == ".j" and (
+                    item.name.lower() not in {"cj_null.j", "bj_null.j"}):
+                continue
             if item.is_file() and (item.suffix.lower() in {".dll", ".conf", ".j"}
                                    or item.name.lower() == "pjass.exe"):
                 shutil.copy2(item, work / item.name)
             elif item.is_dir() and item.name.lower() in {"bin", "lib"}:
                 shutil.copytree(item, work / item.name)
+        return local
+
+    def _adic_command(self, local, source, root):
+        # JNGP's AdicHelper operates on an MPQ in place. Give it only the
+        # temporary script, never the open map or the user's JNGP directory.
+        helper = self._prepare_compiler("jass", root / "jasshelper")
+        (root / "scripts").mkdir()
+        for key in ("common", "blizzard"):
+            shutil.copy2(self.scripts[key], root / "scripts" / (key + ".j"))
+        for directory in ("logs", "backups"):
+            (local.parent / directory).mkdir()
+        # AdicHelper consumes the rest of an LF-only map after //! nocjass.
+        code = memhack_api.protect_vjass(source.read_text(encoding="utf-8"))
+        source.write_bytes(code.replace("\n", "\r\n").encode("utf-8"))
+        archive = write_mpq([("war3map.j", source)], root / "input.w3x", hash_table_size=64)
+        # This legacy parser expects literal quotes after '=' on the Windows command line.
+        command = f'"{local}" /tmcrpre="{helper}" /mappars="{archive}"'
+        return command, archive
+
+    def _run_command(self, kind, source, output, root):
+        adic = kind == "cjass" and Path(self.compilers[kind]).stem.lower() == "adichelper"
+        work = root / ("AdicHelper" if adic else kind)
+        compiler = self._prepare_compiler(kind, work)
         # JassHelper resolves imports from its working directory.
         if kind == "jass":
             for path in self.map_root.iterdir():
@@ -803,11 +842,18 @@ class _CompileTask(QRunnable):
                 if not target.exists():
                     shutil.copy2(path, target)
 
-        values = dict(input=str(source), output=str(output), **self.scripts)
-        args = [arg.strip('"').format(**values)
-                for arg in shlex.split(self.args[kind], posix=False)]
+        if adic:
+            command, archive = self._adic_command(compiler, source, root)
+        else:
+            values = dict(input=str(source), output=str(output), **self.scripts)
+            args = [arg.strip('"').format(**values)
+                    for arg in shlex.split(self.args[kind], posix=False)]
+            # Preserve unused exports and the host map's compatibility directives.
+            if kind == "jass" and self.memhack.has_runtime and "--nooptimize" not in args:
+                args.insert(0, "--nooptimize")
+            command = [str(compiler), *args]
         try:
-            proc = subprocess.run([str(local), *args], capture_output=True, cwd=work, timeout=180,
+            proc = subprocess.run(command, capture_output=True, cwd=root if adic else work, timeout=180,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as exc:
             raise CompilerError(tr("{compiler}: превышено время компиляции (180 с).", compiler=compiler.name)) from exc
@@ -815,6 +861,12 @@ class _CompileTask(QRunnable):
         if status >= 0xc0000000:
             details = tr(" · ошибка доступа к памяти") if status == 0xc0000005 else ""
             raise CompilerError(tr("{compiler}: сбой процесса 0x{status:08X}{details}.", compiler=compiler.name, status=status, details=details))
+        if adic and not status:
+            with open_mpyq_archive(archive) as mpq:
+                translated = mpq.read_file("war3map.j")
+            if not translated or not (work / "parsed_war3map.j").is_file():
+                raise CompilerError(tr("AdicHelper не создал переведённый скрипт карты."))
+            output.write_bytes(translated)
         log = work / "logs" / "compileerrors.txt"
         error_log = decode(log.read_bytes()).strip() if log.is_file() else ""
         if error_log == "0":
@@ -839,7 +891,8 @@ def _folder_item(tree, name):
 
 class TriggerEditorDialog(QDialog):
     def __init__(self, path, compiler_paths, compiler_args, script_paths, map_root,
-                 parent=None, trigger_data=b"", object_db=None, work_dir=None, catalogue=None):
+                 parent=None, trigger_data=b"", object_db=None, work_dir=None, catalogue=None,
+                 save_handler=None):
         super().__init__(parent)
         self.project = TriggerProject(Path(map_root), Path(path), trigger_data, catalogue=catalogue,
                                       work_dir=Path(work_dir) if work_dir else None)
@@ -847,6 +900,7 @@ class TriggerEditorDialog(QDialog):
         self.compiler_paths, self.compiler_args = compiler_paths, compiler_args
         self.script_paths = script_paths
         self.object_db = object_db
+        self.save_handler = save_handler
         self.object_target = None
         self.work_dir = Path(work_dir) if work_dir else self.map_root.parent
         self.draft_path = self.work_dir / "trigger-draft.json"
@@ -866,8 +920,9 @@ class TriggerEditorDialog(QDialog):
         self.folder_items = {}
         self.vscode_root = None
         self.external = {}
-        self.api = {}
+        self.api = {name: entry.signature for name, entry in memhack_api.catalogue().items()}
         self.api_types, self.global_types = symbols(self.project.script)
+        self.api_types = {**symbols("\n".join(self.api.values()))[0], **self.api_types}
         self.block_pages = {}
         self.block_errors = {}
         self.block_clipboard = None
@@ -886,10 +941,6 @@ class TriggerEditorDialog(QDialog):
                 self.api_types.update(funcs)
                 self.global_types.update(variables)
         self.api.update(_signatures(self.project.script))
-        if self.project.catalogue.ujapi:
-            extended = decode(self.project.catalogue.ujapi_common)
-            self.api.update(_signatures(extended))
-            self.api_types.update(symbols(extended)[0])
         self.modified = False
         self._task = None
         self._resource_paths = None
@@ -901,6 +952,7 @@ class TriggerEditorDialog(QDialog):
         self.pool = QThreadPool(self)
         self.editors, self.items = {}, {}
         self.original = {}
+        self._new_files = set()
         self.preferences = QSettings("wc3tools", "map_editor")
         self.tab_width = max(1, min(16, self.preferences.value("trigger/tab_width", 4, type=int)))
         self.use_spaces = self.preferences.value("trigger/use_spaces", True, type=bool)
@@ -975,6 +1027,7 @@ class TriggerEditorDialog(QDialog):
         menu.addAction(icon("cleanup"), tr("Предпросмотр очистки…"), self._preview_cleanup)
         menu.addAction(icon("report"), tr("Отчёт об очистке…"), self._report_cleanup)
         menu.addAction(icon("folder"), tr("Указать папку NewGen…"), self._newgen_folder)
+        menu.addAction(icon("check"), tr("Состояние MemHack v1.7…"), self._memhack_status)
         self.sidebar_button = QToolButton()
         tool_icon(self.sidebar_button, "folder")
         self.sidebar_button.setText(tr("Проводник"))
@@ -1026,6 +1079,9 @@ class TriggerEditorDialog(QDialog):
         remove.setContext(Qt.ShortcutContext.WidgetShortcut)
         remove.activated.connect(self._delete_selected)
         self.stack = QStackedWidget()
+        self.empty_page = QLabel(tr("Выберите файл в дереве триггеров"))
+        self.empty_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stack.addWidget(self.empty_page)
         sidebar = self.sidebar = QSplitter(Qt.Orientation.Vertical)
         sidebar.addWidget(self.tree)
         self.outline = QTreeWidget()
@@ -1101,6 +1157,8 @@ class TriggerEditorDialog(QDialog):
         self.tabs.setExpanding(False)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
+        self.tabs.setTabsClosable(True)
+        self.tabs.tabCloseRequested.connect(self._close_tab)
         self.tabs.currentChanged.connect(self._select_tab)
         code_layout.addWidget(self.tabs)
         self.source_path = QLabel()
@@ -1161,6 +1219,7 @@ class TriggerEditorDialog(QDialog):
                              ("F3", self._find), ("Shift+F3", lambda: self._find(backward=True)),
                              ("Ctrl+G", self._go_to_line), ("Ctrl+/", self._toggle_comment),
                              ("Ctrl+S", self.draft_button.click),
+                             ("Ctrl+W", lambda: self._close_tab(self.tabs.currentIndex())),
                              ("F8", self._next_problem),
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
@@ -1345,6 +1404,25 @@ class TriggerEditorDialog(QDialog):
         if tab >= 0 and (item := self.items.get(self.tabs.tabData(tab))) is not None:
             self.tree.setCurrentItem(item)
             self.editors[self.tabs.tabData(tab)][1].setFocus()
+
+    def _close_tab(self, tab):
+        # Pages own the buffers and undo stacks, even when their tabs are closed.
+        if self._task is not None or not 0 <= tab < self.tabs.count():
+            return
+        active = tab == self.tabs.currentIndex()
+        previous = self.tabs.blockSignals(True)
+        self.tabs.removeTab(tab)
+        self.tabs.blockSignals(previous)
+        if not active:
+            return
+        if self.tabs.count():
+            self._select_tab(self.tabs.currentIndex())
+        else:
+            self.stack.setCurrentWidget(self.empty_page)
+            self.tree.clearSelection()
+            self.tree.setCurrentItem(None)
+            self.source_path.clear()
+            self._select(None, None)
 
     def _update_position(self):
         editor = self._active_editor()
@@ -1706,8 +1784,22 @@ class TriggerEditorDialog(QDialog):
         self._reschedule()
         self.status.setText(tr("Удаление будет применено при сохранении карты"))
 
-    def _save_draft(self):
-        if self.draft_error or not self._read_vscode(silent=True):
+    def has_unpublished_edits(self):
+        return (self.loaded_draft is not None or self.project.structure_changed
+                or self._snapshot() != self.original)
+
+    def _mark_saved(self):
+        self.original = self._snapshot()
+        self._new_files.clear()
+        for index, item in self.items.items():
+            item.setText(0, item.text(0).removesuffix(" *"))
+            tab = self._tab_for(index)
+            if tab >= 0:
+                self.tabs.setTabText(tab, item.text(0))
+            self.editors[index][1].document().setModified(False)
+
+    def _save_draft(self, *, recovery=False):
+        if self.draft_error or (not recovery and not self._read_vscode(silent=True)):
             return False
         draft = self.project.draft(self._snapshot())
         try:
@@ -1719,6 +1811,8 @@ class TriggerEditorDialog(QDialog):
             QMessageBox.warning(self, tr("Черновик"), str(exc))
             return False
         self.loaded_draft = draft
+        if not recovery:
+            self._mark_saved()
         self.status.setText(tr("Черновик сохранён в рабочей папке карты"))
         return True
 
@@ -1963,7 +2057,9 @@ class TriggerEditorDialog(QDialog):
             editor.setFocus()
 
     def _goto_object(self):
-        editor = next(editor for page, editor in self.editors.values() if page == self.stack.currentWidget())
+        editor = self._active_editor()
+        if editor is None:
+            return
         cursor = editor.textCursor()
         line = cursor.block().text()
         literal = next((match[1] for match in re.finditer(r"'([A-Za-z0-9]{4})'", line)
@@ -2139,6 +2235,9 @@ class TriggerEditorDialog(QDialog):
         self.items[index] = item
         if not read_only:
             self.original[index] = editor.toPlainText()
+            if index >= self.project.original_trigger_count and index not in self.draft_sources:
+                self._new_files.add(index)
+                item.setText(0, name + " *")
             editor.textChanged.connect(lambda: self._changed(index, name))
 
     def _select(self, current, _previous):
@@ -2149,7 +2248,10 @@ class TriggerEditorDialog(QDialog):
             self.tabs.blockSignals(True)
             tab = self._tab_for(index)
             if tab < 0:
-                tab = self.tabs.addTab(current.icon(0), current.text(0))
+                title = current.text(0)
+                if index in self.original and title.endswith(" *"):
+                    title = title[:-2] + "  ●"
+                tab = self.tabs.addTab(current.icon(0), title)
                 self.tabs.setTabData(tab, index)
             self.tabs.setCurrentIndex(tab)
             self.tabs.blockSignals(False)
@@ -2174,7 +2276,7 @@ class TriggerEditorDialog(QDialog):
     def _changed(self, index, name):
         self._generation += 1
         self._auto_timer.stop()
-        dirty = self.editors[index][1].toPlainText() != self.original[index]
+        dirty = index in self._new_files or self.editors[index][1].toPlainText() != self.original[index]
         self.items[index].setText(0, name + (" *" if dirty else ""))
         tab = self._tab_for(index)
         if tab >= 0:
@@ -2183,7 +2285,7 @@ class TriggerEditorDialog(QDialog):
         self._live_timer.start()
         if self.project_search.isVisible():
             self.project_search_timer.start()
-        self.status.setText(tr("Есть несохранённые изменения") if self._snapshot() != self.original else "")
+        self.status.setText(tr("Есть несохранённые изменения") if dirty or self._snapshot() != self.original else "")
 
     def _set_busy(self, busy):
         self.check_button.setEnabled(not busy and not self.project.error)
@@ -2213,6 +2315,11 @@ class TriggerEditorDialog(QDialog):
         self.region_button.setEnabled(not busy and index in self.original)
         self.goto_object_button.setEnabled(not busy and self.object_db is not None and index in self.editors)
 
+    def _save_failed(self, message):
+        if self._save_on_success and self.has_unpublished_edits() and self._save_draft(recovery=True):
+            message += tr(" Карта не изменена. Исходники сохранены в черновике и откроются повторно.")
+        self.status.setText(message)
+
     def _compile(self, save, *, runtime=False):
         if not runtime and not self._read_vscode(silent=True):
             return
@@ -2234,17 +2341,17 @@ class TriggerEditorDialog(QDialog):
                 self._source = report.code
         except BlockError as exc:
             self._block_diagnostic(exc.index, exc.block, str(exc))
-            self.status.setText(tr("Исправьте параметры блока перед сборкой."))
+            self._save_failed(tr("Исправьте параметры блока перед сборкой."))
             return
         except (ValueError, OSError) as exc:
             self._diagnostic(str(exc))
-            self.status.setText(tr("Не удалось подготовить скрипт карты"))
+            self._save_failed(tr("Не удалось подготовить скрипт карты"))
             return
         self._task = _CompileTask(self._source, self.language.currentData(),
                                   self.compiler_paths, self.compiler_args,
                                   self.script_paths, self.map_root, runtime=runtime)
         if not runtime:
-            self._configure_api(self._task)
+            self._task.check_only = not save
         self._task.signals.finished.connect(self._compile_finished)
         self._set_busy(True)
         self.status.setText(tr("Проверка игрового JASS…") if runtime else tr("Компиляция исходников…"))
@@ -2296,27 +2403,69 @@ class TriggerEditorDialog(QDialog):
         self._set_busy(False)
         if error is not None:
             self._compiler_diagnostics(error, _task)
-            self.status.setText(tr("Скрипт карты не прошёл проверку"))
+            self._save_failed(tr("Скрипт карты не прошёл проверку"))
+            if self._save_on_success and _task.memhack.error:
+                QMessageBox.warning(self, "MemHack v1.7", _task.memhack.error + "\n\n" + self.status.text())
             return
         if self._save_on_success:
             try:
-                self.modified = self.project.write(self._edits, output)
-            except (OSError, ValueError) as exc:
-                self._diagnostic(str(exc))
-                self.status.setText(tr("Не удалось сохранить триггеры"))
+                project, edits = self.project, self._edits
+                if _task.memhack.additions:
+                    message = tr(
+                        "Найдены вызовы {names}.\n\nВ карту будет установлен весь игровой API MemHack v1.7, "
+                        "включая переименование. Будет добавлено библиотек — {count}. "
+                        "Имеющиеся реализации останутся без изменений.\n\n"
+                        "Для одиночной игры. Переименование героев проверено на Warcraft III 1.26a "
+                        "(1.26.0.6401). Другая сборка может завершиться с ошибкой.\n\nУстановить и сохранить?",
+                        names=_task.memhack.preview(), count=len(_task.memhack.additions))
+                    if QMessageBox.warning(self, "MemHack v1.7", message,
+                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                                           QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+                        self.status.setText(tr("Установка MemHack отменена. Изменения остались в редакторе."))
+                        return
+                    if project.structured:
+                        project, edits = deepcopy(project), dict(edits)
+                        memhack_api.add_sources(project, edits, _task.memhack.source())
+                if self.save_handler is not None:
+                    self._set_busy(True)
+                    self.status.setText(tr("Запись триггеров в карту…"))
+                    self._task = self.save_handler(self, project, edits, output)
+                    return
+                changed = project.write(edits, output)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self.finish_trigger_save(False, exc)
                 return
-            if self.loaded_draft is not None:
-                try:
-                    self.draft_path.unlink(missing_ok=True)
-                except OSError as exc:
-                    QMessageBox.warning(self, tr("Черновик"), str(exc))
-            self._closing = True
-            if self.last_report and self.parent() is not None:
-                self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
-            self.accept()
+            self.finish_trigger_save(changed, None)
+        elif _task.memhack.error:
+            self.status.setText(tr("Сигнатуры проверены. Для сборки нужна основа MemHack v1.7."))
+        elif _task.memhack.additions:
+            self.status.setText(tr("Проверено с игровым API MemHack v1.7. Установка при сохранении."))
         else:
             self.status.setText(tr("Игровой JASS прошёл проверку") if _task.runtime
                                 else tr("Исходники карты прошли компиляцию"))
+
+    def finish_trigger_save(self, changed, error):
+        self._task = None
+        self._set_busy(False)
+        if error is not None:
+            self._diagnostic(str(error))
+            self._save_failed(tr("Не удалось сохранить триггеры"))
+            return
+        self.modified = changed
+        self.status.setText(tr("Триггеры и игровой скрипт сохранены в карте"))
+        self._mark_saved()
+        if self.loaded_draft is not None:
+            try:
+                self.draft_path.unlink(missing_ok=True)
+                self.loaded_draft = None
+            except OSError as exc:
+                QMessageBox.warning(self, tr("Черновик"), str(exc))
+        self._closing = True
+        self._auto_timer.stop()
+        self._live_timer.stop()
+        if self.last_report and self.parent() is not None:
+            self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
+        self.accept()
 
     def _go_to_diagnostic(self, row, _column):
         index = self.diagnostics.item(row, 0).data(Qt.ItemDataRole.UserRole)
@@ -2537,6 +2686,15 @@ class TriggerEditorDialog(QDialog):
         layout.addWidget(close)
         dialog.exec()
 
+    def _memhack_status(self):
+        try:
+            code, _ = self.project.assemble(self._snapshot())
+            report = memhack_api.installation_report(code, self.project.script)
+        except (OSError, ValueError, BlockError) as exc:
+            QMessageBox.warning(self, "MemHack v1.7", str(exc))
+            return
+        self._view_text(tr("Состояние MemHack v1.7"), report)
+
     def _preview_cleanup(self):
         editor = self._active_editor()
         if editor:
@@ -2556,13 +2714,6 @@ class TriggerEditorDialog(QDialog):
         item = self.diagnostics.item(self.diagnostics.rowCount() - 1, 0)
         item.setData(Qt.ItemDataRole.UserRole + 1, id(block))
 
-    def _configure_api(self, task):
-        cat = self.project.catalogue
-        if cat.ujapi:
-            calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", task.text))
-            if calls.intersection(cat.ujapi):
-                task.ujapi_common = cat.ujapi_common
-
     def _auto_check(self):
         if (self._closing or self._task is not None or not self.live_check.isChecked()
                 or self.project.error or self.language.currentData() == "cjass"):
@@ -2580,7 +2731,7 @@ class TriggerEditorDialog(QDialog):
             return
         task = self._background = _CompileTask(text, self.language.currentData(), self.compiler_paths,
                                                self.compiler_args, self.script_paths, self.map_root)
-        self._configure_api(task)
+        task.check_only = True
         task.generation = self._generation
         task.spans, task.edits = spans, edits
         task.signals.finished.connect(self._auto_finished)
@@ -2595,6 +2746,10 @@ class TriggerEditorDialog(QDialog):
             self.status.setText(tr("Фоновая проверка обнаружила ошибки · F8 для перехода"))
             self._spans, self._edits, self._origins = task.spans, task.edits, []
             self._compiler_diagnostics(error, task)
+        elif task.memhack.error:
+            self.status.setText(tr("Сигнатуры проверены. Для сборки нужна основа MemHack v1.7."))
+        elif task.memhack.additions:
+            self.status.setText(tr("Проверено с игровым API MemHack v1.7. Установка при сохранении."))
         else:
             self.status.setText(tr("Фоновая проверка завершена · исходники компилируются"))
 

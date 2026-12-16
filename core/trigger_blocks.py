@@ -170,7 +170,6 @@ class Catalogue:
         self.defs, self.params, self.types, self.defaults = {}, {}, {}, {}
         self.categories, self.titles, self.words = {}, {}, {}
         self.english = i18n.language() == "en"
-        self.ujapi = {}
         for line in decode(strings).splitlines():
             key, sep, value = line.partition("=")
             if sep:

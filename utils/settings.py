@@ -154,30 +154,6 @@ class AppSettings:
                     labels = (decode(labels) + "\n" + decode(extra.read_bytes())).encode()
                 break
         catalogue = Catalogue(data, labels, words)
-        # Extended natives use a standard CustomScriptCode node in WTG. This
-        # keeps the map readable in editors without the UjAPI block extension.
-        import re
-        common = Path(self.trigger_script_path("common"))
-        if common.is_file():
-            stock = set(re.findall(r"\bnative\s+(\w+)", decode(common.read_bytes())))
-            for folder in (game / "IrinaBot" / "UjApi", game / "UjApi", game, work_dir.parent):
-                archive = folder / "UjAPIFiles" / "UjAPI.mpq"
-                if not archive.is_file():
-                    continue
-                try:
-                    with open_mpyq_archive(archive) as mpq:
-                        content = mpq.read_file(r"Scripts\common.j")
-                    if not content:
-                        continue
-                    catalogue.ujapi_common = content
-                    for name, args in re.findall(r"(?m)^\s*(?:constant\s+)?native\s+(\w+)\s+takes\s+([^\n]*?)\s+returns\b",
-                                                 decode(content)):
-                        if name not in stock and (2, name) not in catalogue.defs:
-                            catalogue.ujapi[name] = [a.split()[-1] for a in args.split(",")
-                                                     if a.strip() and a.strip() != "nothing"]
-                    break
-                except (OSError, ValueError, NotImplementedError, RuntimeError):
-                    continue
         return data, catalogue
 
     def default_import_strategy(self) -> str:
@@ -331,6 +307,14 @@ class SettingsDialog(QDialog):
             args = QLineEdit(settings.trigger_compiler_args(language))
             if language == "jass" and settings._jasshelper_dir():
                 args.setReadOnly(True)
+            if language == "cjass":
+                def update_adic_hint(path, field=args):
+                    automatic = Path(path.strip()).stem.lower() == "adichelper"
+                    field.setDisabled(automatic)
+                    field.setToolTip(tr("Для AdicHelper редактор автоматически подготавливает временную карту и аргументы JNGP.")
+                                     if automatic else "")
+                edit.textChanged.connect(update_adic_hint)
+                update_adic_hint(edit.text())
             form.addRow(tr("Аргументы {title}:", title=title), args)
             self.script_edits[f"args_{language}"] = args
         for name, title in (("common", "common.j"), ("blizzard", "blizzard.j")):

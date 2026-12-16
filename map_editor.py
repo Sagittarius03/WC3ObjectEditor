@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.map_db import MapSession
-from core.trigger_project import requires_ujapi, verify_game_script
+from core.trigger_project import verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
@@ -735,6 +735,22 @@ class _MapSaveSignals(QObject):
     finished = Signal(object, object)
 
 
+class _TriggerSaveTask(QRunnable):
+    def __init__(self, session, dialog, project, edits, output):
+        super().__init__()
+        self.session, self.dialog = session, dialog
+        self.project, self.edits, self.output = project, edits, output
+        self.signals = _MapSaveSignals()
+
+    def run(self):
+        try:
+            changed = self.project.write(self.edits, self.output, commit=self.session.save_triggers)
+        except Exception as exc:
+            self.signals.finished.emit(False, exc)
+        else:
+            self.signals.finished.emit(changed, None)
+
+
 class _MapSaveTask(QRunnable):
     def __init__(self, session, *, in_place, out_path, only,
                  offer_save_as=False, adopt_out_path=False, is_autosave=False):
@@ -942,41 +958,19 @@ class _TestMapTask(QRunnable):
 
     def run(self):
         try:
-            launcher = None
-            api_archive = None
-            if requires_ujapi(self.session.extracted_dir):
-                game = Path(self.executable).resolve()
-                game_dir = game.parent
-                for directory in (game_dir / "IrinaBot" / "UjApi", game_dir / "UjApi", game_dir):
-                    candidate = directory / "UjAPILauncher.exe"
-                    api = directory / "UjAPIFiles" / "UjAPI.mpq"
-                    if candidate.is_file() and api.is_file() and api.with_suffix(".dll").is_file():
-                        launcher, api_archive = candidate, api
-                        break
-                if launcher is None or game.name.lower() != "war3.exe":
-                    raise ValueError(
-                        "Для этой карты нужен Warcraft III Classic (war3.exe) и UjAPI "
-                        "с UjAPILauncher.exe и UjAPIFiles в папке IrinaBot/UjApi.")
-            verify_game_script(self.session.extracted_dir, self.helper, self.scripts,
-                               ujapi_archive=api_archive)
+            verify_game_script(self.session.extracted_dir, self.helper, self.scripts)
             result = self.session.save(in_place=False, out_path=self.out_path,
                 only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"})
-            self.signals.finished.emit((result, self.executable, launcher), None)
+            self.signals.finished.emit((result, self.executable), None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
 
 
-def _wine_test_launch(executable, archive, launcher=None):
+def _wine_test_launch(executable, archive):
     """Return Wine program arguments and working directory for a test map."""
     executable = Path(executable).resolve()
     archive = Path(archive).resolve()
     game_dir = executable.parent
-    if launcher is not None:
-        launcher = Path(launcher).resolve()
-        relative_path = archive.relative_to(game_dir)
-        return (str(launcher), [str(launcher), "-launch", "Warcraft", "-gamepath",
-                str(executable), "-loadfile", str(relative_path), "-window"],
-                str(launcher.parent))
     if executable.name.lower() == "war3.exe":
         relative_path = archive.relative_to(game_dir)
         return (str(executable), [str(executable), "-loadfile", str(relative_path), "-window"],
@@ -3495,7 +3489,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(
                     self, tr("Релиз карты"), tr("Дождитесь завершения компиляции триггеров."))
                 return
-            if trigger._snapshot() != trigger.original:
+            if trigger.has_unpublished_edits():
                 QMessageBox.information(
                     self, tr("Релиз карты"),
                     tr("В редакторе триггеров есть несохранённые изменения. "
@@ -3596,6 +3590,17 @@ class MainWindow(QMainWindow):
         if self._save_task is not None or self._open_task is not None or self._file_import_busy():
             QMessageBox.information(self, tr("Тест карты"), tr("Дождитесь завершения текущей операции."))
             return
+        triggers = self._tool_windows.get("triggers")
+        if triggers is not None and triggers.is_compiling:
+            self.status.showMessage(tr("Дождитесь завершения компиляции триггеров."), 5000)
+            return
+        if triggers is not None and triggers.has_unpublished_edits():
+            self._raise_tool("triggers")
+            if QMessageBox.question(triggers, tr("Тест карты"),
+                    tr("Правки триггеров ещё не попали в карту. Запустить последнюю сохранённую версию?"),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+                return
         executable = self.app_settings.wc3_executable()
         if not executable:
             QMessageBox.warning(self, tr("Тест карты"),
@@ -3649,21 +3654,12 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, tr("Тест карты"), f"Не удалось собрать копию карты:\n{error}")
             self.status.showMessage(tr("Не удалось подготовить тестовую карту"))
             return
-        archive, executable, launcher = result
+        archive, executable = result
         game_dir = Path(executable).resolve().parent
         if sys.platform.startswith("linux"):
             wine = self.app_settings.wine_executable()
-            program, args, cwd = _wine_test_launch(executable, archive, launcher)
+            program, args, cwd = _wine_test_launch(executable, archive)
             ok, _pid = QProcess.startDetached(wine, [program, *args[1:]], cwd)
-        elif launcher is not None:
-            relative_path = Path(archive).relative_to(game_dir)
-            process = QProcess(self)
-            process.setProgram(str(launcher))
-            process.setWorkingDirectory(str(launcher.parent))
-            process.setNativeArguments(
-                f'-launch "Warcraft" -gamepath "{executable}" -loadfile "{relative_path}" -window')
-            ok, _pid = process.startDetached()
-            process.deleteLater()
         elif Path(executable).name.lower() == "war3.exe":
             relative_path = Path(archive).relative_to(game_dir)
             process = QProcess(self)
@@ -4020,6 +4016,28 @@ class MainWindow(QMainWindow):
         self._show_tool("graph", self._graph_dialog,
                         lambda _result: setattr(self, "_graph_dialog", None))
 
+    def _start_trigger_save(self, dialog, project, edits, output):
+        if (self.session is None or self.session.extracted_dir.resolve() != dialog.map_root
+                or self._save_task is not None or self._open_task is not None or self._file_import_busy()):
+            raise RuntimeError(tr("Карта недоступна для записи. Дождитесь завершения текущей операции."))
+        task = _TriggerSaveTask(self.session, dialog, project, edits, output)
+        task.signals.finished.connect(self._on_triggers_saved)
+        self._save_task = task
+        self._set_busy_ui(True)
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(True)
+        self.status.showMessage(tr("Запись триггеров в карту…"))
+        self._data_pool.start(task)
+        return task
+
+    def _on_triggers_saved(self, changed, error):
+        task = self._save_task
+        self._save_task = None
+        self.progress.setVisible(False)
+        self._set_busy_ui(False)
+        self.status.clearMessage()
+        task.dialog.finish_trigger_save(changed, error)
+
     def _open_trigger_editor(self):
         if self._raise_tool("triggers"):
             return
@@ -4038,12 +4056,13 @@ class MainWindow(QMainWindow):
              "blizzard": self.app_settings.trigger_script_path("blizzard")},
             self.session.extracted_dir,
             self, trigger_data=trigger_data, catalogue=catalogue,
-            object_db=self.db, work_dir=self.session.work_dir)
+            object_db=self.db, work_dir=self.session.work_dir, save_handler=self._start_trigger_save)
         def finished(result):
-            if result == QDialog.Accepted and dialog.modified:
-                self._dirty = True
+            if result == QDialog.Accepted:
+                # This commit did not save any pending object or terrain edits.
                 self._update_title()
-                self.status.showMessage(tr("Триггеры и игровой скрипт сохранены"), 5000)
+                self.status.showMessage(tr("Триггеры и игровой скрипт сохранены в карте")
+                                        if dialog.modified else tr("Изменений в триггерах нет"), 5000)
             if dialog.object_target:
                 self._navigate_to_object(*dialog.object_target)
 

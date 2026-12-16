@@ -1,0 +1,75 @@
+// Public helpers supplied by the host map. Signatures for the editor only.
+function absI takes integer number returns integer
+function absF takes real r returns real
+function floorF takes real r returns real
+function floorI takes integer i returns integer
+function ceilF takes real r returns real
+function ceilI takes integer i returns integer
+function roundF takes real r returns real
+function roundI takes integer i returns integer
+function log takes integer number, integer base returns integer
+function PowI takes integer x, integer power returns integer
+function B2S takes boolean flag returns string
+function CharToId takes string input returns integer
+function StringToId takes string input returns integer
+function IdToChar takes integer input returns string
+function IdToString takes integer input returns string
+function GetIntHex takes integer i returns string
+function IntToHex takes integer i returns string
+function GetGameTypeSupported takes nothing returns integer
+function Player2Flag takes player p returns integer
+function IsFlagBitSet takes integer flags, integer bit returns boolean
+function ShiftLeftForBits takes integer byte, integer shiftval returns integer
+function ShiftRightForBits takes integer byte, integer shiftval returns integer
+function ShiftLeftForBytes takes integer byte, integer shiftval returns integer
+function ShiftRightForBytes takes integer byte, integer shiftval returns integer
+function BitwiseOr takes integer arg1, integer arg2 returns integer
+function BitwiseXor takes integer arg1, integer arg2 returns integer
+function BitwiseAnd takes integer arg1, integer arg2 returns integer
+function GetGameStateInstance takes nothing returns integer
+function ConvertHandleId takes integer handleid returns integer
+function ConvertHandle takes handle h returns integer
+function GetGameDataNode takes nothing returns integer
+function HandleIdToObject takes integer handleid returns integer
+function ObjectToHandleId takes integer pAgent returns integer
+function GetAgentType takes handle h returns integer
+function ObjectToAbility takes integer pObject returns ability
+function ObjectToUnit takes integer pUnit returns unit
+function GetAgentHashKey takes integer agentId returns integer
+function GetAgentUIDefById takes integer agentId returns integer
+function GetAgileDataNodeById takes integer pDataNode, integer agentId returns integer
+function GetWidgetUIDefById takes integer wid returns integer
+function jUnitToCUnit takes unit u returns integer
+function GetCObjectFromHashEx takes integer pHash1, integer pHash2 returns integer
+function GetCObjectFromHashGroupEx takes integer pHashGroup returns integer
+function GetCObjectFromHash takes integer pHash1, integer pHash2 returns integer
+function GetCAgentFromHash takes integer pHash1, integer pHash2 returns integer
+function GetCAgentFromHashGroup takes integer pHash returns integer
+function GetCObjectFromHashGroup takes integer pHashGroup returns integer
+function GetCObjectFromHashGroup2 takes integer pHash returns integer
+function GetUnitAddressFloatsRelated takes integer pObject, integer offset returns integer
+function GetAgentTimerCooldown takes integer pTimer returns real
+function GetAgentTimerExtendedCooldown takes integer pTimerExt returns real
+function GetSmartPositionAxis takes integer pSmartPos returns integer
+function SetSmartPositionAxisEx takes integer pSmartPos, real x, real y, integer flag returns integer
+function SetSmartPositionAxis takes integer pSmartPos, real x, real y returns integer
+function GetUtilityLibraryHashtable takes nothing returns hashtable
+function InitHashtableListener takes hashtable ht returns boolean
+function RemoveHashtableListeners takes nothing returns boolean
+// Optional gameplay extensions supplied by the host map.
+function GetCDTable takes nothing returns hashtable
+function GetBTableShadow takes integer buttonId, integer id returns integer
+function GetBTableText takes integer buttonId returns integer
+function DrawButtonCooldown takes integer id, integer pButton returns boolean
+function CreateButtonCooldown takes integer id, integer pButton returns boolean
+function DrawAllButtonCooldowns takes nothing returns nothing
+function DrawAllCooldownSetDelay takes real delay returns nothing
+function SetBerserkOrderByIdEx takes integer abilId, integer newabilId, integer neworderId returns nothing
+function SetBerserkOrderById takes integer abilId, integer neworderId returns nothing
+function RemoveBerserkOrderById takes integer abilId returns nothing
+function AddBerserkOrder takes integer abilId, integer orderId returns nothing
+function GetChargesTable takes nothing returns hashtable
+function EnableCustomUnitAbilityCharges takes unit u, integer aid returns nothing
+function DisableCustomUnitAbilityCharges takes unit u, integer aid returns nothing
+function GetCustomUnitAbilityCharges takes unit u, integer aid returns integer
+function SetCustomUnitAbilityCharges takes unit u, integer aid, integer charges returns nothing

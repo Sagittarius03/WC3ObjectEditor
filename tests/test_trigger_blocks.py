@@ -172,7 +172,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(argument_text(self.p.catalogue, Argument(1, arg.value), strings), "TRIGSTR_015")
 
     def test_custom_script_remains_code_even_when_based_on_string(self):
-        call = "call ConvertUnitStringField(0)"
+        call = "call SetPlayerState(Player(0), PLAYER_STATE_RESOURCE_GOLD, 100)"
         i = self.p.add_gui("Custom", 1, [Block(2, "CustomScriptCode", [Argument(3, call)])])
         self.assertIn("\n    " + call + "\n", self.p.generate(i))
         self.assertEqual(Catalogue(DATA).literal(call, "string"), '"' + call + '"')
