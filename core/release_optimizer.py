@@ -11,7 +11,7 @@ from .mpq import MPQ
 
 logger = logging.getLogger(__name__)
 
-EDITOR_ONLY_FILES = {"war3map.db", "war3map.wtg", "war3map.wct"}
+EDITOR_ONLY_FILES = {"war3map.editorgroups.json", "war3map.db", "war3map.wtg", "war3map.wct"}
 # An absent WTG can be treated as an empty trigger project by third-party
 # editors. A present WTG with a foreign signature fails trigger parsing.
 # Warcraft III executes the compiled JASS/Lua script instead.

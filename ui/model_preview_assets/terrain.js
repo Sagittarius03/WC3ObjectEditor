@@ -10,7 +10,7 @@ const teamColors = [
     [1,.03,.03], [.1,.32,1], [.1,.88,.76], [.55,.15,.8], [1,.92,.12], [1,.52,.08],
     [.16,.87,.12], [1,.52,.75], [.65,.65,.65], [.56,.8,1], [.03,.52,.32], [.55,.29,.14]
 ];
-let gl, bridge, grid, camera, floor, points, frame = 0;
+let gl, bridge, grid, camera, floor, points, editorBlocks, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
 let clipDistance = 640;
 const maxRegionRadius=192, baseRegionRadius=64;
@@ -25,6 +25,7 @@ let places = [];
 let placesByKey = new Map();
 let layers = {terrain:true, water:true, doodads:true, units:true, lighting:true, grid:false, blight:true, boundary:true};
 const models = new Map();
+const unavailableModels = new Set();
 
 function from64(value) {
     if (Uint8Array.fromBase64) return Uint8Array.fromBase64(value);
@@ -88,6 +89,86 @@ function bindFloats(vao, buffer, location, size, stride, offset) {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.enableVertexAttribArray(location);
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+    gl.bindVertexArray(null);
+}
+
+function initEditorBlocks() {
+    const result = program(`#version 300 es
+        layout(location=0) in vec3 corner;
+        layout(location=1) in vec2 faceUV;
+        layout(location=2) in float faceLight;
+        layout(location=3) in vec3 origin;
+        layout(location=4) in vec3 size;
+        layout(location=5) in vec2 rotation;
+        layout(location=6) in float errorModel;
+        uniform mat4 view, projection;
+        out vec2 uv;
+        flat out float light;
+        flat out float failed;
+        void main() {
+            vec3 p = corner * size;
+            p.xy = mat2(rotation.x, rotation.y, -rotation.y, rotation.x) * p.xy;
+            gl_Position = projection * view * vec4(origin + p, 1.);
+            uv = faceUV;
+            light = faceLight;
+            failed = errorModel;
+        }`, `#version 300 es
+        precision mediump float;
+        in vec2 uv;
+        flat in float light;
+        flat in float failed;
+        out vec4 color;
+        void main() {
+            vec2 cell = floor(clamp(uv, 0., .999) * 5.);
+            bool dark = mod(cell.x + cell.y, 2.) > .5;
+            vec3 pigment = failed > .5 ? vec3(.30, .94, .15) : vec3(.77, .19, .65);
+            color = vec4((dark ? vec3(.065, .050, .075) : pigment) * light, failed > .5 ? 1. : .27);
+        }`, ["view","projection"]);
+    const vertices=[];
+    for (const [axis,side,light] of [[0,0,.69],[0,1,.79],[1,0,.78],[1,1,.90],[2,0,.56],[2,1,1]]) {
+        for (const [u,v] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
+            const corner=[];
+            corner[axis]=side;
+            corner[(axis+1)%3]=u;
+            corner[(axis+2)%3]=v;
+            vertices.push(corner[0]-.5,corner[1]-.5,corner[2],u,v,light);
+        }
+    }
+    result.vao=gl.createVertexArray();
+    const mesh=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
+    bindFloats(result.vao,mesh,0,3,24,0);
+    bindFloats(result.vao,mesh,1,2,24,12);
+    bindFloats(result.vao,mesh,2,1,24,20);
+    result.instances=gl.createBuffer();
+    for (const [attribute,size,offset] of [[3,3,0],[4,3,12],[5,2,24],[6,1,32]]) {
+        bindFloats(result.vao,result.instances,attribute,size,36,offset);
+        gl.bindVertexArray(result.vao);
+        gl.vertexAttribDivisor(attribute,1);
+        gl.bindVertexArray(null);
+    }
+    return result;
+}
+
+function drawEditorBlocks(instances, transparent=false) {
+    if (!instances.length) return;
+    if (transparent) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    } else gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.depthMask(!transparent);
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(editorBlocks.program);
+    gl.uniformMatrix4fv(editorBlocks.uniforms.view,false,viewMatrix());
+    gl.uniformMatrix4fv(editorBlocks.uniforms.projection,false,camera.projection);
+    gl.bindBuffer(gl.ARRAY_BUFFER,editorBlocks.instances);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(instances),gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(editorBlocks.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,36,instances.length/9);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
 }
 
@@ -538,14 +619,15 @@ function cameraFor(aspect) {
     return {right,up,back,eye,projection,aspect,f,quaternion:[sh*sv,-ch*sv,sh*cv,ch*cv]};
 }
 
-function viewMatrix(x=0,y=0,z=0,scale=1,angle=0) {
+const worldAxes=[[1,0,0],[0,1,0],[0,0,1]];
+
+function viewMatrix(x=0,y=0,z=0,axes=worldAxes) {
     const {right,up,back,eye}=camera;
-    const rel=[x-eye[0],y-eye[1],z-eye[2]], c=Math.cos(angle), s=Math.sin(angle);
-    const [sx,sy,sz]=Array.isArray(scale) ? scale : [scale,scale,scale];
-    const u=[c*sx,s*sx,0], v=[-s*sy,c*sy,0];
+    const rel=[x-eye[0],y-eye[1],z-eye[2]];
+    const [u,v,w]=axes;
     return new Float32Array([
         dot(right,u),dot(up,u),dot(back,u),0, dot(right,v),dot(up,v),dot(back,v),0,
-        right[2]*sz,up[2]*sz,back[2]*sz,0,
+        dot(right,w),dot(up,w),dot(back,w),0,
         dot(right,rel),dot(up,rel),dot(back,rel),1
     ]);
 }
@@ -629,7 +711,7 @@ function collectLocalLights() {
         const model = models.get(entry[3]);
         if (!model?.readySent || !model.renderer.model.Lights?.length) continue;
         const {renderer} = model;
-        const {scale,cos,sin} = placementShape(entry,model);
+        const {scale,axes} = placementShape(entry,model);
         const [x,y,z] = entry;
         const interp = renderer.interp;
         for (const light of renderer.model.Lights) {
@@ -639,8 +721,8 @@ function collectLocalLights() {
             const matrix = renderer.rendererData.nodes[light.ObjectId]?.matrix;
             const local = matrix ? [0,1,2].map(i=>matrix[i]*pivot[0]+matrix[i+4]*pivot[1]+
                 matrix[i+8]*pivot[2]+matrix[i+12]) : pivot;
-            const px=local[0]*scale[0], py=local[1]*scale[1];
-            const position=[x+px*cos-py*sin,y+px*sin+py*cos,z+local[2]*scale[2]];
+            const offset=transformOffset(axes,local);
+            const position=[x+offset[0],y+offset[1],z+offset[2]];
             const size=Math.max(...scale.map(Math.abs));
             const end=Math.min(48,interp.animVectorVal(light.AttenuationEnd,0)*size);
             if (!Number.isFinite(end) || end<=0) continue;
@@ -831,6 +913,7 @@ function hasModelAnimation(model, sequence) {
 
 function loadModel(key,encoded,replacementId,replacementPath) {
     try {
+        unavailableModels.delete(key);
         const model = parseModel(from64(encoded));
         bindStaticGeometry(model);
         applyModelTextures(model,replacementId,replacementPath);
@@ -844,11 +927,12 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         const lightDistance = Math.max(1, bounds.radius) * 3;
         renderer.setLightPosition([bounds.center[0]+lightDistance, bounds.center[1]-lightDistance, bounds.center[2]+lightDistance*2]);
         const paths=[...new Set(model.Textures.map(texture=>texture.Image).filter(Boolean))];
-        const instance={renderer,bounds,loading:new Set(paths),readySent:false,sequenceTags:""};
+        const instance={renderer,bounds,blockMesh:constructionBlock(model,bounds),loading:new Set(paths),readySent:false,sequenceTags:""};
         models.set(key,instance);
         if (paths.length) bridge.texturesNeeded(key,paths);
         else markModelReady(key,instance);
     } catch (error) {
+        unavailableModels.add(key);
         console.warn(error.stack || String(error));
         bridge.modelFailed(key, String(error));
     }
@@ -857,6 +941,7 @@ function loadModel(key,encoded,replacementId,replacementPath) {
 
 function retireModels(keys) {
     for (const key of keys) {
+        unavailableModels.delete(key);
         const model = models.get(key);
         if (!model) continue;
         models.delete(key);
@@ -874,38 +959,31 @@ function retireModels(keys) {
 function loadTexture(key,path,encoded) {
     const model=models.get(key);
     if (!model) return;
-    function placeholder() {
-        const image=new ImageData(new Uint8ClampedArray([150,158,168,255]),1,1);
-        model.renderer.setTextureImageData(path,[image]);
-    }
-    function finish(upload) {
+    function finish(upload, failure) {
         if (models.get(key)!==model) return;
         try {
-            upload();
+            upload?.();
         } catch (error) {
-            bridge.textureUploadFailed(path,String(error));
-            if (upload!==placeholder) {
-                try {
-                    placeholder();
-                } catch (fallbackError) {
-                    console.warn(String(fallbackError));
-                }
-            }
+            failure=String(error);
+            bridge.textureUploadFailed(path,failure);
         }
+        if (failure) model.textureFailed=true;
         model.loading.delete(path);
         markModelReady(key,model);
         schedule();
     }
     if (!encoded) {
-        finish(placeholder);
+        finish(null,"Нет текстуры");
         return;
     }
     const image=new Image();
     image.onload=()=>finish(()=>model.renderer.setTextureImage(path,image));
-    image.onerror=()=>finish(()=>{
-        bridge.textureUploadFailed(path,"PNG не декодируется");
-        placeholder();
-    });
+    image.onerror=()=>{
+        if (models.get(key)!==model) return;
+        const reason="PNG не декодируется";
+        bridge.textureUploadFailed(path,reason);
+        finish(null,reason);
+    };
     image.src="data:image/png;base64,"+encoded;
 }
 
@@ -917,29 +995,106 @@ function projectionPoint(x,y,z) {
         dot(relative,camera.up)*camera.f/depth,depth];
 }
 
+function transformOffset([u,v,w],[x,y,z]) {
+    return [0,1,2].map(i=>u[i]*x+v[i]*y+w[i]*z);
+}
+
+function multiplyQuaternion([x,y,z,w],[a,b,c,d]) {
+    return [w*a+x*d+y*c-z*b, w*b-x*c+y*d+z*a, w*c+x*b-y*a+z*d, w*d-x*a-y*b-z*c];
+}
+
+// Construction blocks are authored as square prisms with world-aligned
+// dimensions. Detect their actual corner mesh instead of map-specific IDs.
+function constructionBlock(model,bounds) {
+    const {min,max}=bounds;
+    const width=max[0]-min[0],depth=max[1]-min[1];
+    if (width<=0 || Math.abs(width-depth)>.001*width || max[2]<=min[2]) return false;
+    let corners=0;
+    for (const {Vertices:v} of model.Geosets) {
+        for (let i=0;i<v.length;i+=3) {
+            let mask=0;
+            for (let j=0;j<3;j++) {
+                if (Math.abs(v[i+j]-max[j])<.001*width) mask|=1<<j;
+                else if (Math.abs(v[i+j]-min[j])>.001*width) return false;
+            }
+            corners|=1<<mask;
+        }
+    }
+    return corners===255;
+}
+
 function placementShape(entry, model) {
     const bounds=model?.bounds, angle=entry[7];
     const cached=entry[13];
     if (cached && cached.bounds===bounds && cached.angle===angle && cached.sourceScale===entry[8]) return cached;
     const scale=Array.isArray(entry[8]) ? entry[8].map(value=>value/128) : [1/128,1/128,1/128];
-    const radians=angle*Math.PI/180, cos=Math.cos(radians), sin=Math.sin(radians);
-    let x=0,y=0,z=.1,radius=.2;
-    if (bounds) {
-        const dx=bounds.center[0]*scale[0], dy=bounds.center[1]*scale[1];
-        x=dx*cos-dy*sin;
-        y=dx*sin+dy*cos;
-        z=bounds.center[2]*scale[2];
-        radius=bounds.radius*Math.max(...scale.map(Math.abs));
+    const yaw=angle*Math.PI/180, cos=Math.cos(yaw), sin=Math.sin(yaw);
+    // Fixed angles are stored as negative magnitudes. Apply them around the
+    // model's axes before the facing rotation.
+    const pitch=-(entry[20]?.[0] || 0), roll=-(entry[20]?.[1] || 0);
+    const cp=Math.cos(pitch), sp=Math.sin(pitch), cr=Math.cos(roll), sr=Math.sin(roll);
+    const basis=[
+        [cos*cp,sin*cp,-sp],
+        [cos*sp*sr-sin*cr,sin*sp*sr+cos*cr,cp*sr],
+        [cos*sp*cr+sin*sr,sin*sp*cr-cos*sr,cp*cr],
+    ];
+    const worldScaled=entry[21] || (entry[10]==="doodad" && model?.blockMesh && !pitch && !roll);
+    const axes=basis.map((axis,i)=>axis.map((value,j)=>value*scale[worldScaled ? j : i]));
+    const inverseAxes=basis.map((axis,i)=>axis.map((value,j)=>value/(scale[worldScaled ? j : i] || 1e-8)));
+    let inverseRotation;
+    if (pitch || roll) {
+        inverseRotation=multiplyQuaternion(
+            multiplyQuaternion([-Math.sin(roll/2),0,0,Math.cos(roll/2)],
+                [0,-Math.sin(pitch/2),0,Math.cos(pitch/2)]),
+            [0,0,-Math.sin(yaw/2),Math.cos(yaw/2)]);
     }
-    const shape={bounds,angle,radians,cos,sin,scale,sourceScale:entry[8],x,y,z,radius};
+    let x=0,y=0,z=.1,radius=.2,top=.3;
+    if (bounds) {
+        [x,y,z]=transformOffset(axes,bounds.center);
+        radius=bounds.radius*Math.max(...scale.map(Math.abs));
+        top=axes.reduce((sum,axis,i)=>sum+Math.max(axis[2]*bounds.min[i],axis[2]*bounds.max[i]),0);
+    }
+    const shape={bounds,angle,scale,axes,inverseAxes,inverseRotation,sourceScale:entry[8],x,y,z,radius,top};
     entry[13]=shape;
     return shape;
+}
+
+function editorBlockKind(entry, model) {
+    if (entry[12] || entry[10]==="mark" || entry[10]==="region") return null;
+    if (entry[19]==="blocker" || entry[19]==="platform") return "blocker";
+    if (entry[3]<0 || unavailableModels.has(entry[3]) || model?.textureFailed || model?.renderIssue)
+        return "error";
+    return null;
+}
+
+function editorBlockShape(entry, kind) {
+    const [x,y,z]=entry;
+    const base=kind==="blocker" ? [.58,.58,.72] : [.63,.63,.63];
+    const size=base.map((value,i)=>value*Math.max(.55,Math.min(3,Math.abs(entry[8]?.[i] || 1))));
+    const angle=entry[7]*Math.PI/180;
+    const ground=layers.terrain ? groundHeight(x,y) : undefined;
+    return {x,y,z:Math.max(z,ground ?? z)+.025,size,cos:Math.cos(angle),sin:Math.sin(angle)};
+}
+
+function addEditorBlock(instances, entry, kind) {
+    const {x,y,z,size,cos,sin}=editorBlockShape(entry,kind);
+    instances.push(x,y,z,...size,cos,sin,Number(kind==="error"));
+}
+
+function recordModelRenderFailure(key,model,error) {
+    model.retryAfter=performance.now()+650;
+    if (!model.renderIssue) {
+        model.renderIssue=true;
+        bridge.modelRenderIssue(key,String(error));
+        setTimeout(schedule,675);
+    }
 }
 
 let placementPreview;
 
 function drawObjects(interacting) {
     const markers=[];
+    const blocks=[], helpers=[];
     const visible = [];
     const now=performance.now();
     const halfX=camera.aspect/camera.f, halfY=1/camera.f;
@@ -949,8 +1104,11 @@ function drawObjects(interacting) {
         const [x,y,z,key,,,,,,selected]=entry;
         if (entry!==preview && !visibleObject(entry)) continue;
         const model=models.get(key), shape=placementShape(entry,model);
-        const {radius}=shape;
-        const dx=x+shape.x-camera.eye[0], dy=y+shape.y-camera.eye[1], dz=z+shape.z-camera.eye[2];
+        const block=editorBlockKind(entry,model);
+        const proxy=block && editorBlockShape(entry,block);
+        const radius=proxy ? Math.hypot(...proxy.size)/2 : shape.radius;
+        const dx=x+(proxy ? 0 : shape.x)-camera.eye[0], dy=y+(proxy ? 0 : shape.y)-camera.eye[1];
+        const dz=(proxy ? proxy.z+proxy.size[2]/2 : z+shape.z)-camera.eye[2];
         const depth=-(dx*camera.back[0]+dy*camera.back[1]+dz*camera.back[2]);
         if (depth+radius<.06 || depth-radius>clipDistance) continue;
         const horizontal=dx*camera.right[0]+dy*camera.right[1]+dz*camera.right[2];
@@ -964,7 +1122,7 @@ function drawObjects(interacting) {
         const shadows=[];
         for (const [entry,depth,,model,shape] of visible) {
             const [x,y]=entry;
-            if (!model?.readySent || depth<=0) continue;
+            if (!model?.readySent || editorBlockKind(entry,model) || depth<=0) continue;
             const radius=Math.min(2.7,shape.radius);
             const sx=x-radius*.45*sceneLight.direction[0], sy=y-radius*.45*sceneLight.direction[1];
             const height=groundHeight(sx,sy);
@@ -978,31 +1136,35 @@ function drawObjects(interacting) {
     // Blend far models before near ones.
     const animationTargets = new Map();
     for (const [entry,,selected,model] of visible) {
-        if (!model?.readySent) continue;
+        if (!model?.readySent || model.textureFailed || model.retryAfter>now) continue;
         const previous = animationTargets.get(model);
         if (!previous || (selected && !previous.selected))
-            animationTargets.set(model, {tags:String(entry[15] || ""),selected});
+            animationTargets.set(model, {key:entry[3],tags:String(entry[15] || ""),selected});
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
     lastAnimationUpdate = animationNow;
     needsAnimationFrame = false;
-    for (const [model, {tags,selected}] of animationTargets) {
-        const sequences = model.renderer.model.Sequences;
-        let changed = false;
-        if (model.sequence === undefined || model.sequenceTags !== tags) {
-            const sequence = idleSequence(sequences, tags);
-            if (model.sequence !== sequence) model.renderer.setSequence(sequence);
-            model.sequence = sequence;
-            model.sequenceTags = tags;
-            model.animated = hasModelAnimation(model.renderer.model,sequence);
-            changed = true;
+    for (const [model, {key,tags,selected}] of animationTargets) {
+        try {
+            const sequences = model.renderer.model.Sequences;
+            let changed = false;
+            if (model.sequence === undefined || model.sequenceTags !== tags) {
+                const sequence = idleSequence(sequences, tags);
+                if (model.sequence !== sequence) model.renderer.setSequence(sequence);
+                model.sequence = sequence;
+                model.sequenceTags = tags;
+                model.animated = hasModelAnimation(model.renderer.model,sequence);
+                changed = true;
+            }
+            // Keep unselected meshes still while the camera is moving.
+            const animate = model.animated && (!interacting || selected);
+            if (changed || animate) model.renderer.update(animate ? delta : 0);
+            needsAnimationFrame ||= animate;
+        } catch (error) {
+            model.sequence=undefined;
+            recordModelRenderFailure(key,model,error);
         }
-        // Preserve every mesh while navigating. Pause updates to unselected
-        // animations until the camera stops to leave time for camera frames.
-        const animate = model.animated && (!interacting || selected);
-        if (changed || animate) model.renderer.update(animate ? delta : 0);
-        needsAnimationFrame ||= animate;
     }
     for (let index=visible.length-1; index>=0; index--) {
         const [entry,,,model,shape] = visible[index];
@@ -1016,21 +1178,25 @@ function drawObjects(interacting) {
         if (kind==="mark" || kind==="region") {
             continue;
         }
+        const block=editorBlockKind(entry,model);
+        if (block && (!model?.renderIssue || model.textureFailed || model.retryAfter>now)) {
+            addEditorBlock(block==="blocker" ? helpers : blocks,entry,block);
+            continue;
+        }
         if (!model || model.loading.size || (model.retryAfter || 0)>now) {
             markers.push(x,y,z+.12,...(selected?[1,.77,.24]:color),selected?10:5);
             continue;
         }
         const {renderer}=model;
         try {
-            const {scale,radians,cos,sin}=shape;
-            const dx=camera.eye[0]-x,dy=camera.eye[1]-y;
+            const {scale,inverseAxes,axes,inverseRotation}=shape;
+            const cameraOffset=[camera.eye[0]-x,camera.eye[1]-y,camera.eye[2]-z];
             renderer.setTeamColor(color);
-            const [sx,sy,sz]=scale.map(value=>value || 1e-8);
-            renderer.setCamera([(dx*cos+dy*sin)/sx,(-dx*sin+dy*cos)/sy,
-                (camera.eye[2]-z)/sz],camera.quaternion);
-            const [lx,ly,lz]=unitLight.direction;
-            const direction=unitVector([(lx*cos+ly*sin)/sx,(-lx*sin+ly*cos)/sy,lz/sz]);
-            const local=localLightAt(x,y,z+model.bounds.center[2]*scale[2]);
+            renderer.setCamera(inverseAxes.map(axis=>dot(axis,cameraOffset)),
+                inverseRotation ? multiplyQuaternion(inverseRotation,camera.quaternion) : camera.quaternion);
+            const direction=unitVector(inverseAxes.map(axis=>dot(axis,unitLight.direction)));
+            const local=localLightAt(x+(inverseRotation ? shape.x : 0),
+                y+(inverseRotation ? shape.y : 0),z+shape.z);
             const tint=(entry[16] || [1,1,1]).map((v,i)=>v*unitLight.tint[i]*unitLight.exposure);
             const nearby=local.some(v=>v>0);
             const ambient=unitLight.ambient?.map((v,i)=>v+local[i])
@@ -1038,10 +1204,10 @@ function drawObjects(interacting) {
             const sun=unitLight.sun || (nearby ? [.34,.34,.34] : null);
             renderer.setLightPosition(direction.map((v,i)=>v*1800+model.bounds.center[i]));
             renderer.setLightColor(tint.map((v,i)=>v*(unitLight.sun ? unitLight.sun[i]+local[i] : 1+local[i])));
-            const mirrored=sx*sy*sz<0;
+            const mirrored=scale[0]*scale[1]*scale[2]<0;
             if (mirrored) gl.frontFace(gl.CW);
             try {
-                renderer.render(viewMatrix(x,y,z,scale,radians),camera.projection,
+                renderer.render(viewMatrix(x,y,z,axes),camera.projection,
                     {previewTint:tint, previewDirection:direction, previewDiffuse:unitLight.diffuse, previewGlow:.35,
                         previewAmbient:ambient, previewSun:sun});
             } finally {
@@ -1052,15 +1218,12 @@ function drawObjects(interacting) {
                 bridge.modelRenderRecovered(key);
             }
         } catch (error) {
-            model.retryAfter=performance.now()+650;
-            if (!model.renderIssue) {
-                model.renderIssue=true;
-                bridge.modelRenderIssue(key,String(error));
-                setTimeout(schedule,675);
-            }
-            markers.push(x,y,z+.12,...color,5);
+            recordModelRenderFailure(key,model,error);
+            addEditorBlock(blocks,entry,"error");
         }
     }
+    drawEditorBlocks(blocks);
+    drawEditorBlocks(helpers,true);
     drawPoints(markers);
     return visible.filter(([entry])=>entry[9] && !["mark","region"].includes(entry[10]));
 }
@@ -1070,16 +1233,14 @@ const ringVertices=Array.from({length:33},(_,step)=>{
     return [Math.cos(phase),Math.sin(phase)];
 });
 
-function drawPlacementBounds(entry,bounds,width,height) {
+function drawPlacementBounds(entry,shape,width,height) {
     const [x,y,z]=entry;
-    const angle=entry[7]*Math.PI/180, c=Math.cos(angle), s=Math.sin(angle);
-    const [sx,sy,sz]=entry[8].map(value=>value/128);
+    const {bounds,axes}=shape;
     const screen=[];
     for (let i=0;i<8;i++) {
-        const dx=(i&1 ? bounds.max[0] : bounds.min[0])*sx;
-        const dy=(i&2 ? bounds.max[1] : bounds.min[1])*sy;
-        const dz=(i&4 ? bounds.max[2] : bounds.min[2])*sz;
-        screen.push(projectionPoint(x+dx*c-dy*s,y+dx*s+dy*c,z+dz));
+        const corner=[0,1,2].map(axis=>(i&(1<<axis) ? bounds.max : bounds.min)[axis]);
+        const [dx,dy,dz]=transformOffset(axes,corner);
+        screen.push(projectionPoint(x+dx,y+dy,z+dz));
     }
     display.beginPath();
     for (let i=0;i<8;i++) {
@@ -1108,15 +1269,19 @@ function drawSelectionRings(selected) {
     display.lineCap="round";
     for (const [entry] of selected) {
         const [x,y,z,key,,,,,scales,,kind]=entry;
-        const bounds=models.get(key)?.bounds;
-        if (bounds && (kind==="doodad" || kind==="destructable")) {
-            drawPlacementBounds(entry, bounds, width, height);
+        const model=models.get(key);
+        const block=editorBlockKind(entry,model);
+        const proxy=block && editorBlockShape(entry,block);
+        const bounds=model?.bounds;
+        if (!proxy && bounds && (kind==="doodad" || kind==="destructable")) {
+            drawPlacementBounds(entry, placementShape(entry,model), width, height);
             continue;
         }
         const unit=kind==="unit";
         const modelRadius=bounds ? footprint(bounds,scales) : .45;
         // Weapon and effect geometry can extend far beyond a unit's base.
-        const radius=unit ? Math.max(.38,Math.min(1.25,modelRadius*.45)) : modelRadius;
+        const radius=proxy ? Math.hypot(proxy.size[0],proxy.size[1])*.72
+            : unit ? Math.max(.38,Math.min(1.25,modelRadius*.45)) : modelRadius;
         // Warcraft anchors the selectable footprint at the placement point.
         // Model bounds may have an asymmetric visual center (e.g. gates and
         // towers); applying that offset here made the ring drift away from the
@@ -1126,7 +1291,8 @@ function drawSelectionRings(selected) {
         let started=false, clipped=false;
         for (const [dx,dy] of ringVertices) {
             const px=cx+radius*dx, py=cy+radius*dy;
-            const point=projectionPoint(px,py,(groundHeight(px,py) ?? z)+.06);
+            const base=groundHeight(px,py) ?? z;
+            const point=projectionPoint(px,py,(proxy ? Math.max(proxy.z,base) : base)+.06);
             if (!point) { started=false; clipped=true; continue; }
             const sx=(1+point[0])*width/2, sy=(1-point[1])*height/2;
             if (started) display.lineTo(sx,sy);
@@ -1138,7 +1304,7 @@ function drawSelectionRings(selected) {
         display.strokeStyle="#262017";
         display.stroke();
         display.lineWidth=2.4*width/canvas.clientWidth;
-        display.strokeStyle="#ffd34e";
+        display.strokeStyle=proxy ? "#58ff40" : "#ffd34e";
         display.stroke();
     }
     display.restore();
@@ -1260,6 +1426,65 @@ function drawPoints(markers, shadows=false) {
     }
 }
 
+// Screen-sized handles use projected world directions for both paint and hit testing.
+let handles=[];
+function drawAxes() {
+    handles=[];
+    if (!layers.axis || mode!=="select" || !layers.pivot) return;
+    const origin=layers.pivot;
+    const p=projectionPoint(...origin);
+    if (!p) return;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const x=(1+p[0])*w/2,y=(1-p[1])*h/2;
+    const length=76;
+    display.save();
+    display.scale(canvas.width/w,canvas.height/h);
+    display.lineWidth=3;
+    display.shadowColor="#111";
+    display.shadowBlur=4;
+    for (const axis of layers.axes) {
+        const color=["#ff6255","#75e17c","#60baff"][axis];
+        display.strokeStyle=display.fillStyle=color;
+        display.beginPath();
+        if (layers.axis==="rotate") {
+            display.arc(x,y,length,0,Math.PI*2);
+            display.stroke();
+            handles.push({axis,x,y,ring:true,length});
+            display.fillText("Z",x+5,y-length-5);
+            continue;
+        }
+        let dx=camera.right[axis],dy=-camera.up[axis];
+        const projected=Math.hypot(dx,dy);
+        if (projected<.04) continue;
+        dx/=projected; dy/=projected;
+        const endX=x+dx*length,endY=y+dy*length;
+        display.moveTo(x,y);
+        display.lineTo(endX,endY);
+        display.stroke();
+        display.beginPath();
+        if (layers.axis==="scale") display.rect(endX-5,endY-5,10,10);
+        else {
+            display.moveTo(endX+dx*9,endY+dy*9);
+            display.lineTo(endX-6*dy-3*dx,endY+6*dx-3*dy);
+            display.lineTo(endX+6*dy-3*dx,endY-6*dx-3*dy);
+        }
+        display.fill();
+        display.fillText(layers.uniform ? "XYZ" : "XYZ"[axis],endX+dx*16-3,endY+dy*16+4);
+        handles.push({axis,x,y,dx,dy,length,scale:2*p[2]/(h*camera.f*projected)});
+    }
+    display.restore();
+}
+function pickAxis(event) {
+    const rect=canvas.getBoundingClientRect();
+    for (const handle of handles) {
+        const x=event.clientX-rect.left-handle.x, y=event.clientY-rect.top-handle.y;
+        const along=x*handle.dx+y*handle.dy;
+        if (handle.ring ? Math.abs(Math.hypot(x,y)-handle.length)<9
+            : along>=8 && along<handle.length+10 && Math.abs(x*handle.dy-y*handle.dx)<9)
+            return {...handle,initialX:x,initialY:y,mode:layers.axis};
+    }
+}
+
 function draw() {
     frame=0;
     if (!active) return;
@@ -1310,6 +1535,7 @@ function draw() {
     drawRegionOverlays();
     drawMarkOverlays();
     if (selected.length) drawSelectionRings(selected);
+    drawAxes();
     if (needsAnimationFrame) scheduleAnimation();
     if (initialRenderRequested) {
         initialRenderRequested=false;
@@ -1379,7 +1605,9 @@ function visibleObject(entry) {
 }
 
 function selectableObject(entry) {
-    return visibleObject(entry) && entry[10]===layers.selectionKind;
+    return visibleObject(entry) && (entry[10]===layers.selectionKind ||
+        (layers.mixed && !["mark","region"].includes(entry[10]) &&
+            !["mark","region"].includes(layers.selectionKind)));
 }
 
 function pointInPolygon(x,y,polygon) {
@@ -1413,7 +1641,7 @@ function pickObject(event) {
         -value+camera.right[i]*nx*camera.aspect/camera.f+camera.up[i]*ny/camera.f);
     let best,bestDepth=Infinity;
     for (const entry of places) {
-        const [x,y,z,id,,,,degrees,scales,selected,kind,,startLocation]=entry;
+        const [x,y,z,id,,,,,scales,selected,kind,,startLocation]=entry;
         if (!selectableObject(entry)) continue;
         if (kind==="region") {
             const polygon=regionScreenPolygon(entry);
@@ -1426,28 +1654,39 @@ function pickObject(event) {
             }
             continue;
         }
-        const bounds=models.get(id)?.bounds;
-        const pivot=projectionPoint(x,y,z);
+        const model=models.get(id);
+        const block=editorBlockKind(entry,model);
+        if (block) {
+            const proxy=editorBlockShape(entry,block);
+            const pivot=projectionPoint(x,y,proxy.z+proxy.size[2]/2);
+            if (!pivot || pivot[2]>clipDistance) continue;
+            const {cos:c,sin:s,size}=proxy;
+            const dx=camera.eye[0]-x, dy=camera.eye[1]-y;
+            const depth=rayBoxDepth([dx*c+dy*s,dy*c-dx*s,camera.eye[2]-proxy.z],
+                [ray[0]*c+ray[1]*s,ray[1]*c-ray[0]*s,ray[2]],
+                [-size[0]/2,-size[1]/2,0], [size[0]/2,size[1]/2,size[2]]);
+            if (depth<bestDepth) { best=entry; bestDepth=depth; }
+            continue;
+        }
+        const shape=placementShape(entry,model);
+        const {bounds,inverseAxes}=shape;
+        const pivot=shape.inverseRotation
+            ? projectionPoint(x+shape.x,y+shape.y,z+shape.z) : projectionPoint(x,y,z);
         if (!pivot || pivot[2]>clipDistance) continue;
         let depth=Infinity;
         if (bounds) {
-            const theta=degrees*Math.PI/180, c=Math.cos(theta), s=Math.sin(theta);
-            const dx=camera.eye[0]-x, dy=camera.eye[1]-y;
-            const origin=[dx*c+dy*s,dy*c-dx*s,camera.eye[2]-z];
-            const direction=[ray[0]*c+ray[1]*s,ray[1]*c-ray[0]*s,ray[2]];
+            const offset=[camera.eye[0]-x,camera.eye[1]-y,camera.eye[2]-z];
+            const origin=inverseAxes.map(axis=>dot(axis,offset));
+            const direction=inverseAxes.map(axis=>dot(axis,ray));
             const pad=Math.max(.09,6*pivot[2]/(canvas.clientHeight*camera.f));
-            const a=bounds.min.map((value,i)=>value*scales[i]/128);
-            const b=bounds.max.map((value,i)=>value*scales[i]/128);
+            const margin=inverseAxes.map(axis=>pad*Math.hypot(...axis));
             depth=rayBoxDepth(origin,direction,
-                a.map((value,i)=>Math.min(value,b[i])-pad),
-                b.map((value,i)=>Math.max(value,a[i])+pad));
+                bounds.min.map((value,i)=>value-margin[i]),
+                bounds.max.map((value,i)=>value+margin[i]));
         }
-        if (!bounds || (selected && !Number.isFinite(depth))) {
+        if (!bounds || ((selected || entry[19]) && !Number.isFinite(depth))) {
             // Selected footprints and editor markers are interaction targets too.
-            const cx=bounds ? bounds.center[0]*scales[0]/128 : 0;
-            const cy=bounds ? bounds.center[1]*scales[1]/128 : 0;
-            const theta=degrees*Math.PI/180, c=Math.cos(theta), s=Math.sin(theta);
-            const gx=x+cx*c-cy*s, gy=y+cx*s+cy*c;
+            const gx=x+shape.x, gy=y+shape.y;
             const floor=(groundHeight(gx,gy) ?? z)+.06;
             const t=(floor-camera.eye[2])/ray[2];
             const radius=bounds ? footprint(bounds,scales) : (startLocation ? .65 : .35);
@@ -1457,14 +1696,13 @@ function pickObject(event) {
                 const dx=(nx-pivot[0])*canvas.clientWidth*camera.aspect/2;
                 const dy=(ny-pivot[1])*canvas.clientHeight/2;
                 if (Math.abs(dx)<=13 && dy>=-4 && dy<=31) depth=pivot[2];
-            } else if (!bounds && Math.hypot((nx-pivot[0])*camera.aspect,ny-pivot[1])
+            } else if ((!bounds || entry[19]) && Math.hypot((nx-pivot[0])*camera.aspect,ny-pivot[1])
                        <= 17/canvas.clientHeight) {
                 depth=pivot[2];
             }
         }
         const under=groundHeight(x,y);
-        const top=bounds ? Math.max(bounds.min[2]*scales[2],bounds.max[2]*scales[2])/128 : .3;
-        if (depth<bestDepth && (under===undefined || z+top>=under)) {
+        if (depth<bestDepth && (under===undefined || z+shape.top>=under)) {
             best=entry;
             bestDepth=depth;
         }
@@ -1623,7 +1861,15 @@ canvas.addEventListener("pointerdown",event=>{
     lastCell="";
     if (event.button!==0 || (event.shiftKey && mode!=="select") || mode==="pan") return;
     if (mode==="select") {
+        pointer.handle=pickAxis(event);
+        if (pointer.handle) {
+            pointer.gesture="axis";
+            pointer.lastUpdate=-Infinity;
+            bridge.beginObjectGesture("",pointer.handle.mode==="rotate");
+            return;
+        }
         const hit=pickObject(event);
+        pointer.hit=hit?.[4];
         if (["mark","region"].includes(hit?.[10]) && !event.shiftKey && hit[9]) {
             pointer.gesture="mapFeatureMove";
             pointer.ground=pickGround(event);
@@ -1679,6 +1925,7 @@ canvas.addEventListener("pointermove",event=>{
                 if (hover) bridge.hoverTerrain(...hover);
                 const entry=pickObject(event);
                 canvas.title=mode==="select" || entry?.[10]==="mark" || entry?.[12] ? (entry?.[5] || "") : "";
+                if (mode==="select") canvas.style.cursor=entry ? "pointer" : "crosshair";
                 lastHoverUpdate=now;
             }
         }
@@ -1690,6 +1937,16 @@ function updateGesture(event, state, force=false) {
     const now=performance.now();
     if (!force && now-state.lastUpdate<28) return;
     state.lastUpdate=now;
+    if (state.handle) {
+        const a=state.handle;
+        const dx=event.clientX-state.startX, dy=event.clientY-state.startY;
+        const distance=dx*a.dx+dy*a.dy;
+        const amount=a.ring ? (Math.atan2(a.initialY,a.initialX)-
+            Math.atan2(a.initialY+dy,a.initialX+dx))*180/Math.PI :
+            distance*(a.mode==="scale" ? .01 : a.scale);
+        bridge.updateAxis(a.axis,amount);
+        return;
+    }
     if (state.gesture==="mapFeatureMove") {
         const ground=pickGround(event);
         if (ground && state.ground) {
@@ -1716,6 +1973,8 @@ function release(event, canceled=false) {
         if (current.gesture==="mapFeatureMove") bridge.endMapFeatureGesture();
         const facing=!canceled && !current.dragged && current.gesture==="rotate" && pickGround(event);
         if (current.gesture!=="mapFeatureMove") bridge.endObjectGesture(...(facing || [0,0]),!!facing);
+        if (!canceled && !current.dragged && current.gesture==="move" && current.hit)
+            bridge.selectObjects(JSON.stringify([current.hit]),false);
     } else if (!canceled && mode==="select" && current.button===0 && !current.orbit) {
         const additive=current.additive;
         if (current.selectRect) {
@@ -1727,7 +1986,13 @@ function release(event, canceled=false) {
             for (const entry of places) {
                 const [x,y,z,,key]=entry;
                 if (!selectableObject(entry)) continue;
-                const p=projectionPoint(x,y,z+.1);
+                const model=models.get(entry[3]);
+                const block=editorBlockKind(entry,model);
+                const proxy=block && editorBlockShape(entry,block);
+                const shape=!proxy && entry[20] && placementShape(entry,model);
+                const p=proxy ? projectionPoint(x,y,proxy.z+proxy.size[2]/2)
+                    : shape ? projectionPoint(x+shape.x,y+shape.y,z+shape.z)
+                    : projectionPoint(x,y,z+.1);
                 if (p && p[0]>=x0 && p[0]<=x1 && p[1]>=y0 && p[1]<=y1) keys.push(key);
             }
             bridge.selectObjects(JSON.stringify(keys),additive);
@@ -1744,11 +2009,17 @@ canvas.addEventListener("pointerup",event=>release(event));
 canvas.addEventListener("pointercancel",event=>release(event,true));
 canvas.addEventListener("lostpointercapture",event=>release(event,true));
 canvas.addEventListener("dblclick",event=>{
-    if (!active || mode!=="select") return;
+    if (!active || mode!=="select" || pickAxis(event)) return;
     const entry=pickObject(event);
     if (entry) bridge.editObject(entry[4]);
 });
-canvas.addEventListener("pointerleave",()=>{ if (!pointer) { hover=undefined; schedule(); } });
+canvas.addEventListener("pointerleave",()=>{
+    if (!pointer) {
+        hover=undefined;
+        if (mode==="select") canvas.style.cursor="crosshair";
+        schedule();
+    }
+});
 canvas.addEventListener("wheel",event=>{
     if (!active || !camera) return;
     event.preventDefault();
@@ -1775,6 +2046,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         if (!gl) throw new Error("Требуется WebGL 2.");
         floor=initGround();
         points=initPoints();
+        editorBlocks=initEditorBlocks();
         bridge.lightProfiles.connect((terrain,units)=>{
             lightCacheKey=undefined;
             try { terrainProfile=openLightProfile(terrain); }
@@ -1844,6 +2116,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         bridge.visible.connect(value=>{active=value;schedule();});
         window.addEventListener("resize",schedule);
         bridge.model.connect(loadModel);
+        bridge.unavailableModel.connect(key=>{unavailableModels.add(key); schedule();});
         bridge.retire.connect(raw=>retireModels(JSON.parse(raw)));
         bridge.texture.connect(loadTexture);
         bridge.pageReady();

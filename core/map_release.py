@@ -535,6 +535,10 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
         repaired_loading_screen = _normalize_loading_screen_asset_paths(staging)
 
+        if options.get("cleanup"):
+            from .map_cleanup import clean_release
+            logger.info("Cleanup: %d objects, %d files", *clean_release(staging, session.db_path))
+
         if should_transform:
             transform_release_files(
                 staging,
@@ -587,7 +591,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                              if options.get("optimize_map") else 4096),
                 use_source_names=False, include_listfile=include_listfile)
         else:
-            repack = (should_transform or changed_info or image_path or repaired_loading_screen
+            repack = (options.get("cleanup") or should_transform or changed_info or image_path or repaired_loading_screen
                       or preview is not None or not source_names or options.get("optimize_map")
                       or options.get("add_attributes"))
             if repack:

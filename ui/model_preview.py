@@ -588,10 +588,11 @@ class ModelPreview(QWidget):
     snapshot_ready = Signal(str)
     model_saved = Signal(object)
 
-    def __init__(self, root, archives, parent=None, *, snapshot_only=False,
+    def __init__(self, root, archives, parent=None, *, snapshot_only=False, orbit=False,
                  edit_textures=False, can_edit_textures=lambda: True):
         super().__init__(parent)
         self._assets = shared_assets(root, archives)
+        self._orbit = orbit
         self._generation = 0
         self._stop = Event()
         self._source = None
@@ -720,6 +721,8 @@ class ModelPreview(QWidget):
     @Slot()
     def _page_initialized(self):
         self._page_ready = True
+        if self._orbit:
+            self._view.page().runJavaScript("window.orbitPreview=true")
         if self._pending:
             self._bridge.model.emit(self._generation, self._pending)
             self._pending = ""

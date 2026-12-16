@@ -46,6 +46,7 @@ from core.trigger_project import requires_ujapi, verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
+from ui.field_preview import HoverPreview, field_icon
 from ui.blp_picker import pick_blp, _blp_pixmap
 from utils import asset_cache
 from ui.asset_warmup import AssetWarmup
@@ -1503,6 +1504,7 @@ class FieldTreeModel(QAbstractItemModel):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.parent_owner = parent
         self._root = _FieldNode()
         self._kind = ""
         self._oid = ""
@@ -1642,6 +1644,8 @@ class FieldTreeModel(QAbstractItemModel):
         fv = node.fv
         if fv is None:
             return None
+        if role == Qt.DecorationRole and col in (COL_DISPLAY,COL_VALUE):
+            return field_icon(getattr(self.parent_owner, "icons", None),fv,col == COL_VALUE)
         meta = fv.meta
         if role == Qt.DisplayRole:
             if col == COL_MOD:
@@ -3005,6 +3009,8 @@ class MainWindow(QMainWindow):
         self.field_table = QTreeView()
         self.field_table.setObjectName("fieldTree")
         self.field_table.setModel(self.field_proxy)
+        self.field_table.setIconSize(QSize(22,22))
+        self.field_hover = HoverPreview(self.field_table,self)
         self.field_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.field_table.setAlternatingRowColors(True)
         self.field_table.setEditTriggers(QAbstractItemView.EditKeyPressed)
@@ -4021,6 +4027,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("Редактор скриптов"), tr("Сначала откройте карту."))
             return
         script = self.session.extracted_dir / "war3map.j"
+        trigger_data, catalogue = self.app_settings.trigger_catalogue(self.session.work_dir)
         dialog = TriggerEditorDialog(
             script,
             {"jass": self.app_settings.trigger_compiler_path("jass"),
@@ -4030,7 +4037,7 @@ class MainWindow(QMainWindow):
             {"common": self.app_settings.trigger_script_path("common"),
              "blizzard": self.app_settings.trigger_script_path("blizzard")},
             self.session.extracted_dir,
-            self, trigger_data=self.app_settings.trigger_data(self.session.work_dir),
+            self, trigger_data=trigger_data, catalogue=catalogue,
             object_db=self.db, work_dir=self.session.work_dir)
         def finished(result):
             if result == QDialog.Accepted and dialog.modified:
@@ -4927,6 +4934,10 @@ class MainWindow(QMainWindow):
         view = QTreeView()
         view.setObjectName("fieldTree")
         view.setModel(proxy)
+        view.model_hover = HoverPreview(view,self)
+        if self.icons:
+            self.icons.signals.loaded.connect(view.viewport().update)
+        view.setIconSize(QSize(22,22))
         view.setAlternatingRowColors(True)
         view.setEditTriggers(QAbstractItemView.EditKeyPressed)
         root = self.session.extracted_dir if self.session else None
@@ -5746,7 +5757,7 @@ class MainWindow(QMainWindow):
         if editor_kind == "icon_picker":
             icon_parts = [part.strip() for part in current_str.split(",")]
             picker_current = icon_parts[0] if icon_parts else current_str
-            new = pick_blp(dialog_parent, picker_current, work_dir)
+            new = pick_blp(dialog_parent, picker_current, work_dir, owner=self)
             if new is not None and new != picker_current:
                 if kind == "upgrade" and len(icon_parts) > 1:
                     new_value = ",".join([new, *icon_parts[1:]])
@@ -6516,6 +6527,7 @@ class MainWindow(QMainWindow):
 
     def _flush_icon_update(self):
         try:
+            self.field_table.viewport().update()
             self.tree.viewport().update()
         except RuntimeError:
             pass
@@ -6712,12 +6724,13 @@ class MainWindow(QMainWindow):
             return
         from ui.cleanup import CleanupDialog
         dlg = CleanupDialog(self.db, self.session, self)
-        def finished(_result):
+        def cleaned():
             self._dirty = True
             self._update_title()
             self._reload_tree()
 
-        self._show_tool("cleanup", dlg, finished)
+        dlg.changesApplied.connect(cleaned)
+        self._show_tool("cleanup", dlg)
 
 def apply_dark_theme(app):
     app.setStyle("Fusion")

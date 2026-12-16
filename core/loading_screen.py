@@ -280,14 +280,15 @@ def _normalize_generated_blp(data: bytes, texture_path: str | None = None) -> by
     return normalized
 
 
-def _blp1_jpeg(image: Image.Image) -> bytes:
+def _blp1_jpeg(image: Image.Image, *, quality=100, use_alpha=False, mipmaps=True) -> bytes:
     """Encode a Warcraft-compatible four-channel BGRA JPEG BLP1 texture."""
     import io
 
+    alpha = (image.convert("RGBA").getchannel("A").point(lambda a: 255-a)
+             if use_alpha else Image.new("L",image.size,255))
     image = image.convert("RGB")
     width, height = image.size
     red, green, blue = image.split()
-    alpha = Image.new("L", image.size, 255)
     # Warcraft's loading-screen JPEG reader inverts the three colour samples
     # of four-component BLP1 JPEGs. Store complemented BGRA samples so the
     # game displays the original RGB values. The alpha sample is not inverted.
@@ -307,12 +308,12 @@ def _blp1_jpeg(image: Image.Image) -> bytes:
         stream = io.BytesIO()
         # Disabling optimization avoids Pillow's intermittent
         # "broken data stream when writing image" on detailed image tiles.
-        mip_image.save(stream, format="JPEG", quality=100, subsampling=0, optimize=False)
+        mip_image.save(stream, format="JPEG", quality=quality, subsampling=0, optimize=False)
         jpeg = stream.getvalue()
         if not jpeg.startswith(b"\xff\xd8") or b"\xff\xda" not in jpeg:
             raise ValueError("Не удалось создать JPEG-текстуру BLP1.")
         jpeg_mips.append(jpeg)
-        if mip_width == 1 and mip_height == 1:
+        if not mipmaps or (mip_width == 1 and mip_height == 1):
             break
         mip_width = max(1, mip_width // 2)
         mip_height = max(1, mip_height // 2)
@@ -320,7 +321,7 @@ def _blp1_jpeg(image: Image.Image) -> bytes:
 
     header = bytearray(0xA0)
     header[:4] = b"BLP1"
-    struct.pack_into("<6I", header, 4, 0, 0, width, height, 5, 1)
+    struct.pack_into("<6I", header, 4, 0, 8 if use_alpha else 0, width, height, 5, int(mipmaps))
     offset = 0xA0
     for index, jpeg in enumerate(jpeg_mips):
         struct.pack_into("<I", header, 0x1C + index * 4, offset)
