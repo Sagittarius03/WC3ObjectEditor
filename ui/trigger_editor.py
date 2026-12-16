@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 from utils.i18n import tr
+from ui.trigger_icons import icon, tool_icon
 from core.trigger_project import FUNCTION, TriggerProject, decode, verify_game_script
 from core.mpq import MPQ
 from core.regions import read_regions, region_jass_symbols
-from core.jass_diagnostics import check_source
+from core.jass_diagnostics import check_source, check_types, symbols
+from core.jass_cleanup import analyse
+from core.trigger_codegen import BlockError
+from ui.trigger_blocks import BlockPanel, VariablesDialog
+from copy import deepcopy
 from core.release_optimizer import read_import_table
 from core.object_db import KIND_LABELS
 from ui.object_list_picker import ObjectListPickerDialog
@@ -26,7 +31,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
     QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
-    QSizePolicy,
+    QSizePolicy, QTabWidget,
 )
 
 WORKSPACE_STYLE = """
@@ -192,7 +197,7 @@ class _SourceOverview(QWidget):
         super().__init__()
         self.editor = editor
         self.setFixedWidth(76)
-        self.setToolTip("Обзор кода · нажмите для перехода")
+        self.setToolTip(tr("Обзор кода · нажмите для перехода"))
         editor.updateRequest.connect(lambda *_: self.update())
         self.cache_key = None
         self.lines = []
@@ -334,7 +339,8 @@ class _SourceEdit(QPlainTextEdit):
             marker.cursor = QTextCursor(block)
             marker.cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
             marker.format.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
-            marker.format.setUnderlineColor(QColor("#ef777d"))
+            warning = all(m.startswith("⚠") for m in self.problems[number])
+            marker.format.setUnderlineColor(QColor("#edc27e" if warning else "#ef777d"))
             markers.append(marker)
         self.setExtraSelections(markers)
         self.viewport().update()
@@ -723,6 +729,7 @@ class _CompileTask(QRunnable):
         self.scripts = scripts
         self.map_root = map_root
         self.runtime = runtime
+        self.ujapi_common = None
         self.signals = _CompileSignals()
 
     def run(self):
@@ -735,16 +742,16 @@ class _CompileTask(QRunnable):
     def _run(self):
         if self.runtime:
             if not (self.map_root / "war3map.j").is_file():
-                raise CompilerError("В карте отсутствует war3map.j.")
+                raise CompilerError(tr("В карте отсутствует war3map.j."))
             if not self.compilers["jass"] or not Path(self.compilers["jass"]).with_name("pjass.exe").is_file():
-                raise CompilerError("Не найден pJass рядом с JassHelper.")
+                raise CompilerError(tr("Не найден pJass рядом с JassHelper."))
             if not all(Path(path).is_file() for path in self.scripts.values()):
-                raise CompilerError("Укажите common.j и blizzard.j в настройках.")
+                raise CompilerError(tr("Укажите common.j и blizzard.j в настройках."))
             verify_game_script(self.map_root, self.compilers["jass"], self.scripts)
             return None
         for name in ("common", "blizzard"):
             if not Path(self.scripts[name]).is_file():
-                raise FileNotFoundError(f"Укажите путь к {name}.j в настройках.")
+                raise FileNotFoundError(tr("Укажите путь к {name}.j в настройках.", name=name))
         with tempfile.TemporaryDirectory(prefix="wc3_compile_") as temp:
             root = Path(temp)
             source = root / ("input.cj" if self.language == "cjass" else "input.j")
@@ -753,20 +760,24 @@ class _CompileTask(QRunnable):
                 translated = root / "translated.j"
                 self._run_command("cjass", source, translated, root)
                 source = translated
+            if self.ujapi_common:
+                common = root / "common-ujapi.j"
+                common.write_bytes(self.ujapi_common)
+                self.scripts = {**self.scripts, "common": str(common)}
             output = root / "compiled.j"
             self._run_command("jass", source, output, root)
             result = output.read_bytes()
             required = {"main", "config"}
             if not required.issubset(match[1] for match in FUNCTION.finditer(decode(result))):
-                raise CompilerError("В результате компиляции отсутствует main или config.")
+                raise CompilerError(tr("В результате компиляции отсутствует main или config."))
             return result
 
     def _run_command(self, kind, source, output, root):
         compiler = Path(self.compilers[kind])
         if kind == "jass" and compiler.stem.lower().startswith("pjass"):
-            raise CompilerError("Для сборки выберите clijasshelper.exe. pJass проверяет готовый JASS.")
+            raise CompilerError(tr("Для сборки выберите clijasshelper.exe. pJass проверяет готовый JASS."))
         if not compiler.is_file():
-            raise FileNotFoundError(f"Укажите компилятор {kind} в настройках.")
+            raise FileNotFoundError(tr("Укажите компилятор {kind} в настройках.", kind=kind))
         work = root / kind
         work.mkdir()
         local = work / compiler.name
@@ -799,18 +810,18 @@ class _CompileTask(QRunnable):
             proc = subprocess.run([str(local), *args], capture_output=True, cwd=work, timeout=180,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as exc:
-            raise CompilerError(f"{compiler.name}: превышено время компиляции (180 с).") from exc
+            raise CompilerError(tr("{compiler}: превышено время компиляции (180 с).", compiler=compiler.name)) from exc
         status = proc.returncode & 0xffffffff
         if status >= 0xc0000000:
-            details = " · ошибка доступа к памяти" if status == 0xc0000005 else ""
-            raise CompilerError(f"{compiler.name}: сбой процесса 0x{status:08X}{details}.")
+            details = tr(" · ошибка доступа к памяти") if status == 0xc0000005 else ""
+            raise CompilerError(tr("{compiler}: сбой процесса 0x{status:08X}{details}.", compiler=compiler.name, status=status, details=details))
         log = work / "logs" / "compileerrors.txt"
         error_log = decode(log.read_bytes()).strip() if log.is_file() else ""
         if error_log == "0":
             error_log = ""
         if proc.returncode or error_log or not output.is_file() or not output.stat().st_size:
             stdout = decode(proc.stdout + b"\n" + proc.stderr).strip()
-            message = error_log or stdout or f"Код завершения компилятора: {proc.returncode}"
+            message = error_log or stdout or tr("Код завершения компилятора: {code}", code=proc.returncode)
             context = work / "logs" / "currentmapscript.j"
             if error_log:
                 message = "\n".join(error_log.splitlines()[1:-1]) or error_log
@@ -820,11 +831,18 @@ class _CompileTask(QRunnable):
                                 or self.language == "cjass")
 
 
+def _folder_item(tree, name):
+    item = QTreeWidgetItem(tree, [name])
+    item.setIcon(0, icon("folder"))
+    return item
+
+
 class TriggerEditorDialog(QDialog):
     def __init__(self, path, compiler_paths, compiler_args, script_paths, map_root,
-                 parent=None, trigger_data=b"", object_db=None, work_dir=None):
+                 parent=None, trigger_data=b"", object_db=None, work_dir=None, catalogue=None):
         super().__init__(parent)
-        self.project = TriggerProject(Path(map_root), Path(path), trigger_data)
+        self.project = TriggerProject(Path(map_root), Path(path), trigger_data, catalogue=catalogue,
+                                      work_dir=Path(work_dir) if work_dir else None)
         self.map_root = Path(map_root).resolve()
         self.compiler_paths, self.compiler_args = compiler_paths, compiler_args
         self.script_paths = script_paths
@@ -838,7 +856,8 @@ class TriggerEditorDialog(QDialog):
         if self.draft_path.is_file() and not self.project.error:
             try:
                 data = json.loads(self.draft_path.read_text(encoding="utf-8"))
-                candidate = TriggerProject(Path(map_root), Path(path), trigger_data)
+                candidate = TriggerProject(Path(map_root), Path(path), trigger_data, catalogue=catalogue,
+                                      work_dir=Path(work_dir) if work_dir else None)
                 self.draft_sources = candidate.restore_draft(data)
                 self.project = candidate
                 self.loaded_draft = candidate.draft(self.draft_sources)
@@ -848,10 +867,29 @@ class TriggerEditorDialog(QDialog):
         self.vscode_root = None
         self.external = {}
         self.api = {}
+        self.api_types, self.global_types = symbols(self.project.script)
+        self.block_pages = {}
+        self.block_errors = {}
+        self.block_clipboard = None
+        self._background = None
+        self._generation = 0
+        self._auto_timer = QTimer(self, interval=1050, singleShot=True)
+        self._auto_timer.timeout.connect(self._auto_check)
+        self._closing = False
+        self.last_report = ""
+        self._origins = []
         for path in script_paths.values():
             if Path(path).is_file():
-                self.api.update(_signatures(decode(Path(path).read_bytes())))
+                text = decode(Path(path).read_bytes())
+                self.api.update(_signatures(text))
+                funcs, variables = symbols(text)
+                self.api_types.update(funcs)
+                self.global_types.update(variables)
         self.api.update(_signatures(self.project.script))
+        if self.project.catalogue.ujapi:
+            extended = decode(self.project.catalogue.ujapi_common)
+            self.api.update(_signatures(extended))
+            self.api_types.update(symbols(extended)[0])
         self.modified = False
         self._task = None
         self._resource_paths = None
@@ -867,7 +905,8 @@ class TriggerEditorDialog(QDialog):
         self.tab_width = max(1, min(16, self.preferences.value("trigger/tab_width", 4, type=int)))
         self.use_spaces = self.preferences.value("trigger/use_spaces", True, type=bool)
         self.auto_complete = self.preferences.value("trigger/auto_complete", True, type=bool)
-        self.setWindowTitle("Редактор триггеров")
+        self.setWindowTitle(tr("Редактор триггеров"))
+        self.setWindowIcon(icon("visual"))
         self.setObjectName("triggerWorkspace")
         self.setStyleSheet(WORKSPACE_STYLE)
         area = (parent.screen() if parent else self.screen()).availableGeometry()
@@ -882,32 +921,33 @@ class TriggerEditorDialog(QDialog):
             self.language.addItem(name, name.lower())
         if not self.project.structured:
             self.language.setCurrentIndex(1)
-        self.check_button = QPushButton("Проверить исходники")
-        self.runtime_button = QPushButton("Проверить игровой JASS")
-        self.save_button = QPushButton("Скомпилировать и сохранить")
+        self.check_button = QPushButton(icon("check"), tr("Проверить исходники"))
+        self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
+        self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
         self.save_button.setObjectName("compileSave")
-        self.close_button = QPushButton(tr("Закрыть"))
+        self.close_button = QPushButton(icon("close"), tr("Закрыть"))
         toolbar.addWidget(self.language)
         toolbar.addWidget(self.save_button)
         toolbar.addStretch()
-        settings = QPushButton("Настройки редактора…")
+        settings = QPushButton(icon("settings"), tr("Настройки редактора…"))
         settings.clicked.connect(self._editor_settings)
         toolbar.addWidget(self.close_button)
         root.addLayout(toolbar)
 
         actions = QHBoxLayout()
-        self.folder_button = QPushButton("Новая папка")
-        self.file_button = QPushButton("Новый триггер")
-        self.import_button = QPushButton("Импорт триггеров из карты…")
+        self.folder_button = QPushButton(icon("folder_add"), tr("Новая папка"))
+        self.file_button = QPushButton(icon("jass"), tr("Новый триггер"))
+        self.import_button = QPushButton(icon("import"), tr("Импорт триггеров из карты…"))
         self.trigger_data = trigger_data
-        self.vscode_button = QPushButton("Открыть в VS Code")
-        self.read_button = QPushButton("Загрузить из VS Code")
-        self.object_button = QPushButton("Вставить ID объекта…")
-        self.region_button = QPushButton("Вставить область…")
-        self.draft_button = QPushButton("Сохранить черновик")
-        self.goto_object_button = QPushButton("Перейти к объекту")
+        self.vscode_button = QPushButton(icon("open"), tr("Открыть в VS Code"))
+        self.read_button = QPushButton(icon("import"), tr("Загрузить из VS Code"))
+        self.object_button = QPushButton(icon("game"), tr("Вставить ID объекта…"))
+        self.region_button = QPushButton(icon("map"), tr("Вставить область…"))
+        self.draft_button = QPushButton(icon("save"), tr("Сохранить черновик"))
+        self.goto_object_button = QPushButton(icon("search"), tr("Перейти к объекту"))
         more = QToolButton()
-        more.setText("Действия")
+        tool_icon(more, "settings")
+        more.setText(tr("Действия"))
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
         for button in (self.check_button, self.runtime_button, settings, self.folder_button,
@@ -915,42 +955,62 @@ class TriggerEditorDialog(QDialog):
                        self.vscode_button, self.read_button, self.goto_object_button):
             button.setParent(self)
             button.hide()
-            action = menu.addAction(button.text(), button.click)
+            action = menu.addAction(button.icon(), button.text(), button.click)
             menu.aboutToShow.connect(lambda a=action, b=button: a.setEnabled(b.isEnabled()))
         more.setMenu(menu)
         actions.addWidget(more)
+        self.gui_button = QPushButton(icon("blocks"), tr("+ Блочный триггер"))
+        self.gui_button.clicked.connect(lambda: self._new_file(self.tree.currentItem(), gui=True))
+        actions.addWidget(self.gui_button)
+        self.variables_button = QPushButton(icon("variable"), tr("Переменные"))
+        self.variables_button.clicked.connect(self._variables)
+        actions.addWidget(self.variables_button)
+        self.cleanup = QComboBox()
+        self.cleanup.setToolTip(tr("Очистка временных ресурсов при сборке"))
+        for label, value in ((tr("Очистка · безопасная"), "safe"), (tr("Только анализ"), "report"), (tr("Без очистки"), "off")):
+            self.cleanup.addItem(icon({"safe": "cleanup", "report": "report", "off": "pause"}[value]), label, value)
+        self.cleanup.setCurrentIndex(max(0, self.cleanup.findData(self.preferences.value("trigger/cleanup", "safe"))))
+        self.cleanup.currentIndexChanged.connect(self._mode_changed)
+        toolbar.insertWidget(1, self.cleanup)
+        menu.addAction(icon("cleanup"), tr("Предпросмотр очистки…"), self._preview_cleanup)
+        menu.addAction(icon("report"), tr("Отчёт об очистке…"), self._report_cleanup)
+        menu.addAction(icon("folder"), tr("Указать папку NewGen…"), self._newgen_folder)
         self.sidebar_button = QToolButton()
-        self.sidebar_button.setText("Проводник")
+        tool_icon(self.sidebar_button, "folder")
+        self.sidebar_button.setText(tr("Проводник"))
         self.sidebar_button.setCheckable(True)
         self.sidebar_button.setChecked(area.width() >= 900)
         actions.addWidget(self.sidebar_button)
         project_find_button = QToolButton()
-        project_find_button.setText("Поиск по файлам")
+        tool_icon(project_find_button, "search")
+        project_find_button.setText(tr("Поиск по файлам"))
         project_find_button.clicked.connect(self._show_project_search)
         actions.addWidget(project_find_button)
         live = QToolButton()
-        live.setText("Проверка")
-        live.setToolTip("Проверять синтаксис при вводе")
+        tool_icon(live, "check")
+        live.setText(tr("Проверка"))
+        live.setToolTip(tr("Проверять синтаксис при вводе"))
         live.setCheckable(True)
         live.setChecked(True)
-        self.language.currentIndexChanged.connect(lambda: self._live_timer.start())
-        live.toggled.connect(lambda: self._live_timer.start())
+        self.language.currentIndexChanged.connect(self._reschedule)
+        live.toggled.connect(self._reschedule)
         self.live_check = live
         actions.addWidget(live)
         keys = QToolButton()
-        keys.setText("Клавиши")
+        tool_icon(keys, "keyboard")
+        keys.setText(tr("Клавиши"))
         keys.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         keys_menu = QMenu(keys)
         keys.setMenu(keys_menu)
         for caption in (
-                "Автодополнение — Ctrl+Пробел", "Перейти к строке — Ctrl+G",
-                "Найти / заменить — Ctrl+F / Ctrl+H", "Закомментировать — Ctrl+/",
-                "Отступ / убрать отступ — Ctrl+] / Ctrl+[",
-                "Поиск по всем файлам — Ctrl+Shift+F",
-                "Добавить курсор — Alt+щелчок, средняя кнопка или Ctrl+Alt+↑ / ↓",
-                "Выделить следующее совпадение — Ctrl+D", "Оставить один курсор — Esc",
-                "Дублировать строки — Shift+Alt+↓", "Следующая проблема — F8",
-                "Сохранить черновик — Ctrl+S"):
+                tr("Автодополнение — Ctrl+Пробел"), tr("Перейти к строке — Ctrl+G"),
+                tr("Найти / заменить — Ctrl+F / Ctrl+H"), tr("Закомментировать — Ctrl+/"),
+                tr("Отступ / убрать отступ — Ctrl+] / Ctrl+["),
+                tr("Поиск по всем файлам — Ctrl+Shift+F"),
+                tr("Добавить курсор — Alt+щелчок, средняя кнопка или Ctrl+Alt+↑ / ↓"),
+                tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
+                tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
+                tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
         actions.addWidget(keys)
         actions.addStretch()
@@ -959,7 +1019,7 @@ class TriggerEditorDialog(QDialog):
         vertical = QSplitter(Qt.Orientation.Vertical)
         horizontal = QSplitter(Qt.Orientation.Horizontal)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabel("ПРОВОДНИК · ТРИГГЕРЫ")
+        self.tree.setHeaderLabel(tr("ПРОВОДНИК · ТРИГГЕРЫ"))
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         remove = QShortcut(QKeySequence("Delete"), self.tree)
@@ -969,7 +1029,7 @@ class TriggerEditorDialog(QDialog):
         sidebar = self.sidebar = QSplitter(Qt.Orientation.Vertical)
         sidebar.addWidget(self.tree)
         self.outline = QTreeWidget()
-        self.outline.setHeaderLabels(["СИМВОЛЫ", "Строка"])
+        self.outline.setHeaderLabels([tr("СИМВОЛЫ"), tr("Строка")])
         self.outline.setRootIsDecorated(True)
         self.outline.setUniformRowHeights(True)
         self.outline.setColumnWidth(0, 216)
@@ -980,7 +1040,7 @@ class TriggerEditorDialog(QDialog):
         symbols_layout.setContentsMargins(0, 0, 0, 0)
         symbols_layout.setSpacing(3)
         self.symbol_filter = QLineEdit()
-        self.symbol_filter.setPlaceholderText("Фильтр символов")
+        self.symbol_filter.setPlaceholderText(tr("Фильтр символов"))
         self.symbol_filter.textChanged.connect(self._filter_outline)
         self.symbol_filter.returnPressed.connect(self._activate_filtered_symbol)
         symbols_layout.addWidget(self.symbol_filter)
@@ -991,20 +1051,20 @@ class TriggerEditorDialog(QDialog):
         search_layout.setContentsMargins(0, 0, 0, 0)
         search_header = QHBoxLayout()
         self.project_query = QLineEdit()
-        self.project_query.setPlaceholderText("Поиск по файлам")
+        self.project_query.setPlaceholderText(tr("Поиск по файлам"))
         self.project_query.setClearButtonEnabled(True)
-        self.project_case = QCheckBox("Регистр")
+        self.project_case = QCheckBox(tr("Регистр"))
         self.project_words = QToolButton()
         self.project_words.setText("Ab")
         self.project_words.setCheckable(True)
-        self.project_words.setToolTip("Только целые слова")
+        self.project_words.setToolTip(tr("Только целые слова"))
         self.project_regex = QToolButton()
         self.project_regex.setText(".*")
         self.project_regex.setCheckable(True)
-        self.project_regex.setToolTip("Регулярное выражение")
+        self.project_regex.setToolTip(tr("Регулярное выражение"))
         close_project_search = QToolButton()
         close_project_search.setText("×")
-        close_project_search.setToolTip("Закрыть поиск по файлам")
+        close_project_search.setToolTip(tr("Закрыть поиск по файлам"))
         close_project_search.clicked.connect(self.project_search.hide)
         search_header.addWidget(self.project_query, 1)
         search_header.addWidget(self.project_case)
@@ -1013,7 +1073,7 @@ class TriggerEditorDialog(QDialog):
         search_header.addWidget(close_project_search)
         search_layout.addLayout(search_header)
         self.project_results = QTreeWidget()
-        self.project_results.setHeaderLabel("Результаты")
+        self.project_results.setHeaderLabel(tr("Результаты"))
         self.project_results.itemActivated.connect(self._open_project_result)
         self.project_results.itemClicked.connect(self._open_project_result)
         search_layout.addWidget(self.project_results, 1)
@@ -1058,18 +1118,18 @@ class TriggerEditorDialog(QDialog):
         replace_row.setContentsMargins(0, 0, 0, 0)
         search.addWidget(self.replace_row)
         self.find_text = QLineEdit()
-        self.find_text.setPlaceholderText("Найти")
+        self.find_text.setPlaceholderText(tr("Найти"))
         self.replace_text = QLineEdit()
-        self.replace_text.setPlaceholderText("Заменить на")
-        self.match_case = QCheckBox("Регистр")
+        self.replace_text.setPlaceholderText(tr("Заменить на"))
+        self.match_case = QCheckBox(tr("Регистр"))
         previous = QPushButton("↑")
-        previous.setToolTip("Предыдущее совпадение")
+        previous.setToolTip(tr("Предыдущее совпадение"))
         following = QPushButton("↓")
-        following.setToolTip("Следующее совпадение")
-        self.replace_button = QPushButton("Заменить")
-        self.replace_all_button = QPushButton("Заменить все")
+        following.setToolTip(tr("Следующее совпадение"))
+        self.replace_button = QPushButton(tr("Заменить"))
+        self.replace_all_button = QPushButton(tr("Заменить все"))
         close_search = QPushButton("×")
-        close_search.setToolTip("Закрыть поиск")
+        close_search.setToolTip(tr("Закрыть поиск"))
         for widget in (self.find_text, previous, following, self.match_case, close_search):
             find_row.addWidget(widget)
         for widget in (self.replace_text, self.replace_button, self.replace_all_button):
@@ -1109,7 +1169,7 @@ class TriggerEditorDialog(QDialog):
             shortcut.activated.connect(action)
         horizontal.setSizes([285, 1065])
         self.diagnostics = QTableWidget(0, 3)
-        self.diagnostics.setHorizontalHeaderLabels(["Файл", "Строка", "Сообщение"])
+        self.diagnostics.setHorizontalHeaderLabels([tr("Файл"), tr("Строка"), tr("Сообщение")])
         self.diagnostics.horizontalHeader().setStretchLastSection(True)
         self.diagnostics.setMaximumHeight(300)
         self.diagnostics.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -1120,8 +1180,9 @@ class TriggerEditorDialog(QDialog):
         problems_layout.setContentsMargins(0, 0, 0, 0)
         problems_layout.setSpacing(2)
         self.problems_button = QToolButton()
+        tool_icon(self.problems_button, "check")
         self.problems_button.setCheckable(True)
-        self.problems_button.setText("ПРОБЛЕМЫ  0")
+        self.problems_button.setText(tr("ПРОБЛЕМЫ  0"))
         self.problems_button.toggled.connect(self.diagnostics.setVisible)
         problems_layout.addWidget(self.problems_button, alignment=Qt.AlignmentFlag.AlignLeft)
         problems_layout.addWidget(self.diagnostics)
@@ -1144,29 +1205,32 @@ class TriggerEditorDialog(QDialog):
 
         if self.project.structured and not self.project.error:
             if self.project.HEADER in self.project.source:
-                self._add_file("Код карты · MapHeader.j", self.project.HEADER,
+                self._add_file(tr("Код карты · MapHeader.j"), self.project.HEADER,
                                self.project.source[self.project.HEADER],
                                decode(self.project.comment))
-            self.folder_items = {key: QTreeWidgetItem(self.tree, [name])
+            self.folder_items = {key: _folder_item(self.tree, name)
                        for key, name in self.project.folders.items()
                        if key not in self.project.deleted_folders}
             for index, trigger in enumerate(self.project.triggers):
                 if index in self.project.deleted_triggers:
                     continue
-                suffix = "" if trigger.enabled else " (отключён)"
+                suffix = "" if trigger.enabled else tr(" (отключён)")
                 if index in self.project.source:
                     self._add_file(trigger.name + ".j" + suffix, index,
                                    self.project.source[index], trigger.description,
                                    folder=self.folder_items[trigger.category])
                 else:
-                    kind = "Комментарий" if trigger.comment else "GUI-триггер"
+                    if index in self.project.blocks:
+                        self._add_blocks(index)
+                        continue
+                    kind = tr("Комментарий") if trigger.comment else tr("GUI-триггер")
                     generated = self._gui_source(trigger.symbol)
                     self._add_file(f"{trigger.name} ({kind}){suffix}", index, generated,
                                    trigger.description or kind,
                                    folder=self.folder_items[trigger.category], read_only=True)
         self._add_file("war3map.j", self.project.GENERATED,
                        self.draft_sources.get(self.project.GENERATED, self.project.script),
-                       "Текущий игровой скрипт" if self.project.structured else "",
+                       tr("Текущий игровой скрипт") if self.project.structured else "",
                        read_only=self.project.structured)
         self.tree.expandAll()
         self.tree.currentItemChanged.connect(self._select)
@@ -1189,11 +1253,11 @@ class TriggerEditorDialog(QDialog):
         self._set_busy(False)
         self._live_timer.start()
         if self.project.error:
-            self.status.setText(f"Исходники триггеров недоступны · {self.project.error}")
+            self.status.setText(tr("Исходники триггеров недоступны · {error}", error=self.project.error))
         elif self.draft_error:
-            self.status.setText(f"Черновик недоступен · {self.draft_error} · {self.draft_path}")
+            self.status.setText(tr("Черновик недоступен · {error} · {path}", error=self.draft_error, path=self.draft_path))
         elif self.loaded_draft:
-            self.status.setText("Открыт черновик триггеров")
+            self.status.setText(tr("Открыт черновик триггеров"))
 
     def _active_editor(self):
         return next((editor for page, editor in self.editors.values()
@@ -1201,7 +1265,8 @@ class TriggerEditorDialog(QDialog):
 
     def _update_diagnostics_visibility(self, *_args):
         count = self.diagnostics.rowCount()
-        self.problems_button.setText(f"ПРОБЛЕМЫ  {count}")
+        self.problems_button.setIcon(icon("warning" if count else "check"))
+        self.problems_button.setText(tr("ПРОБЛЕМЫ  {count}", count=count))
         if self._live_rendering:
             return
         expanded = self._problems_preference
@@ -1230,16 +1295,36 @@ class TriggerEditorDialog(QDialog):
             self._clear_diagnostics()
             if not self.live_check.isChecked():
                 return
+            self._generation += 1
             remaining = 150
-            for index in self.original:
+            functions, variables = dict(self.api_types), dict(self.global_types)
+            snapshot = self._snapshot()
+            for code in snapshot.values():
+                defs, names = symbols(code)
+                functions.update(defs)
+                variables.update(names)
+            variables.update(("udg_" + v.name, self.project.catalogue.base(v.type)) for v in self.project.variables)
+            for index, exc in self.block_errors.items():
+                self._block_diagnostic(index, exc.block, str(exc))
+            for index in [*self.original, *self.block_pages]:
+                if index in self.block_errors:
+                    continue
                 editor = self.editors[index][1]
                 revision = editor.document().revision()
                 cached = self._live_cache.get(index)
-                if cached is None or cached[:3] != (editor, revision, language):
-                    issues = check_source(editor.toPlainText(), language)
-                    self._live_cache[index] = (editor, revision, language, issues)
+                key = editor, revision, language, self.cleanup.currentData()
+                code = editor.toPlainText()
+                if cached is None or cached[0] != key:
+                    issues = check_source(code, language)
+                    if self.cleanup.currentData() != "off" and language != "cjass":
+                        report = analyse(code, self.cleanup.currentData())
+                        issues.extend((line, "⚠ " + msg) for line, msg in report.warnings)
+                    self._live_cache[index] = key, issues
                 else:
-                    issues = cached[3]
+                    issues = cached[1]
+                if index in self.original and language != "cjass":
+                    typed = check_types(code, functions, variables, strict=language == "jass")
+                    issues = [*issues, *typed]
                 for line, message in issues[:remaining]:
                     self._diagnostic(message, index, line, repaint=False)
                 if editor.problems:
@@ -1248,6 +1333,7 @@ class TriggerEditorDialog(QDialog):
                 remaining -= len(issues)
                 if remaining <= 0:
                     break
+            self._auto_timer.start()
         finally:
             self._live_rendering = False
             self._update_diagnostics_visibility()
@@ -1267,8 +1353,8 @@ class TriggerEditorDialog(QDialog):
             return
         cursor = editor.textCursor()
         column = len(editor._before_cursor().expandtabs(editor.tab_width)) + 1
-        mode = "   ·   Только чтение" if editor.isReadOnly() else ""
-        self.position.setText(f"Строка {cursor.blockNumber() + 1}, столбец {column}   ·   {self.language.currentText()}{mode}")
+        mode = tr("   ·   Только чтение") if editor.isReadOnly() else ""
+        self.position.setText(tr("Строка {line}, столбец {column}   ·   {language}{mode}", line=cursor.blockNumber() + 1, column=column, language=self.language.currentText(), mode=mode))
         index = self.tabs.tabData(self.tabs.currentIndex())
         item = self.items.get(index)
         if item is not None:
@@ -1308,6 +1394,7 @@ class TriggerEditorDialog(QDialog):
                     block = block.next()
                     continue
                 item = QTreeWidgetItem([(f"{kind} {name}").strip(), str(block.blockNumber() + 1)])
+                item.setIcon(0, icon("variable" if kind in ("global", "globals") else "function"))
                 item.setToolTip(0, code.strip())
                 item.setData(0, Qt.ItemDataRole.UserRole, QTextCursor(block))
                 if parents:
@@ -1352,7 +1439,7 @@ class TriggerEditorDialog(QDialog):
         self.project_results.clear()
         query = self.project_query.text()
         if not query:
-            self.project_results.setHeaderLabel("Результаты")
+            self.project_results.setHeaderLabel(tr("Результаты"))
             return
         flags = QTextDocument.FindFlag(0)
         if self.project_case.isChecked():
@@ -1382,7 +1469,7 @@ class TriggerEditorDialog(QDialog):
                 count += 1
             if count >= limit:
                 break
-        self.project_results.setHeaderLabel(f"Совпадения · {count}{'+' if count == limit else ''}")
+        self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count, suffix='+' if count == limit else ''))
         self.project_results.expandAll()
 
     def _open_project_result(self, item, _column):
@@ -1417,19 +1504,19 @@ class TriggerEditorDialog(QDialog):
 
     def _editor_settings(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Настройки редактора")
+        dialog.setWindowTitle(tr("Настройки редактора"))
         form = QFormLayout(dialog)
         width = QSpinBox()
         width.setRange(1, 16)
         width.setValue(self.tab_width)
-        spaces = QCheckBox("Вставлять пробелы при Tab")
+        spaces = QCheckBox(tr("Вставлять пробелы при Tab"))
         spaces.setChecked(self.use_spaces)
-        automatic = QCheckBox("Показывать список при вводе")
+        automatic = QCheckBox(tr("Показывать список при вводе"))
         automatic.setChecked(self.auto_complete)
-        form.addRow("Ширина табуляции", width)
+        form.addRow(tr("Ширина табуляции"), width)
         form.addRow(spaces)
         form.addRow(automatic)
-        hint = QLabel("Ctrl+Space — подсказки · Ctrl+/ — комментарий · Ctrl+G — строка")
+        hint = QLabel(tr("Ctrl+Space — подсказки · Ctrl+/ — комментарий · Ctrl+G — строка"))
         form.addRow(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
@@ -1490,7 +1577,7 @@ class TriggerEditorDialog(QDialog):
             editor.moveCursor(QTextCursor.MoveOperation.End if backward else QTextCursor.MoveOperation.Start)
             if not editor.find(text, flags):
                 editor.setTextCursor(origin)
-                self.status.setText("Совпадений нет")
+                self.status.setText(tr("Совпадений нет"))
                 return False
         return True
 
@@ -1521,13 +1608,13 @@ class TriggerEditorDialog(QDialog):
             cursor.setPosition(match.position())
             count += 1
         cursor.endEditBlock()
-        self.status.setText(f"Заменено совпадений: {count}")
+        self.status.setText(tr("Заменено совпадений: {count}", count=count))
 
     def _go_to_line(self):
         editor = self._active_editor()
         if not editor or self._task:
             return
-        line, ok = QInputDialog.getInt(self, "Перейти к строке", "Строка",
+        line, ok = QInputDialog.getInt(self, tr("Перейти к строке"), tr("Строка"),
                                        editor.textCursor().blockNumber() + 1, 1, editor.blockCount())
         if ok:
             editor.setTextCursor(QTextCursor(editor.document().findBlockByNumber(line - 1)))
@@ -1545,12 +1632,30 @@ class TriggerEditorDialog(QDialog):
             self.tree.setCurrentItem(item)
         menu = QMenu(self.tree)
         if self._task is None and self.project.structured and not self.project.error:
-            menu.addAction("Добавить категорию…", self._new_folder)
-            menu.addAction("Добавить триггер…", lambda: self._new_file(item))
+            menu.addAction(icon("folder_add"), tr("Добавить категорию…"), self._new_folder)
+            menu.addAction(icon("blocks"), tr("Добавить блочный триггер…"), lambda: self._new_file(item, gui=True))
+            menu.addAction(icon("jass"), tr("Добавить JASS-триггер…"), lambda: self._new_file(item, language="jass"))
+            menu.addAction(icon("vjass"), tr("Добавить vJASS-триггер…"), lambda: self._new_file(item, language="vjass"))
+            index = item.data(0, Qt.ItemDataRole.UserRole) if item else None
+            if index in self.project.blocks:
+                menu.addSeparator()
+                menu.addAction(icon("edit"), tr("Переименовать…"), lambda: self._rename_gui(index))
+                menu.addAction(icon("copy"), tr("Дублировать…"), lambda: self._new_file(item, gui=True, copy=index))
+                enabled = self.project.triggers[index].enabled
+                menu.addAction(icon("pause" if enabled else "play"), tr("Отключить") if enabled else tr("Включить триггер"),
+                               self.block_pages[index][0].enabled.click)
+                menu.addAction(icon("jass"), tr("Просмотреть код"), lambda: self.block_pages[index][1].setCurrentIndex(1))
+                menu.addAction(icon("jass"), tr("Преобразовать в JASS"), lambda: self._convert(index, "jass"))
+                menu.addAction(icon("vjass"), tr("Преобразовать в vJASS"), lambda: self._convert(index, "vjass"))
+            elif index in self.original and index >= 0 and self.project.triggers[index].name in self.project.backups:
+                menu.addAction(icon("undo"), tr("Восстановить визуальные блоки…"), lambda: self._convert(index, "blocks"))
+            if index in self.original or index in self.project.blocks:
+                menu.addAction(icon("check"), tr("Проверить исходники карты"), lambda: self._compile(False))
+                menu.addAction(icon("cleanup"), tr("Проверить утечки памяти"), self._preview_cleanup)
         if self._can_delete(item):
             if not menu.isEmpty():
                 menu.addSeparator()
-            menu.addAction("Удалить", self._delete_selected, QKeySequence("Delete"))
+            menu.addAction(icon("delete"), tr("Удалить"), self._delete_selected, QKeySequence("Delete"))
         if not menu.isEmpty():
             menu.exec(self.tree.viewport().mapToGlobal(point))
 
@@ -1567,12 +1672,12 @@ class TriggerEditorDialog(QDialog):
         key = next((key for key, folder in self.folder_items.items() if folder == item), None)
         if key is None:
             indices = [item.data(0, Qt.ItemDataRole.UserRole)]
-            detail = f"Удалить триггер «{self.project.triggers[indices[0]].name}»?"
+            detail = tr("Удалить триггер «{name}»?", name=self.project.triggers[indices[0]].name)
         else:
             indices = [index for index, trigger in enumerate(self.project.triggers)
                        if trigger.category == key and index not in self.project.deleted_triggers]
-            detail = f"Удалить папку «{self.project.folders[key]}» и её триггеры ({len(indices)})?"
-        if QMessageBox.question(self, "Удаление триггеров", detail,
+            detail = tr("Удалить папку «{name}» и её триггеры ({count})?", name=self.project.folders[key], count=len(indices))
+        if QMessageBox.question(self, tr("Удаление триггеров"), detail,
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
                                 QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
             return
@@ -1583,6 +1688,8 @@ class TriggerEditorDialog(QDialog):
             del self.folder_items[key]
         self.tree.setCurrentItem(self.items[self.project.GENERATED])
         for index in indices:
+            self.block_pages.pop(index, None)
+            self.block_errors.pop(index, None)
             self.original.pop(index, None)
             self.external.pop(index, None)
             self.items.pop(index)
@@ -1596,7 +1703,8 @@ class TriggerEditorDialog(QDialog):
         parent.removeChild(item)
         self.diagnostics.setRowCount(0)
         self._set_busy(False)
-        self.status.setText("Удаление будет применено при сохранении карты")
+        self._reschedule()
+        self.status.setText(tr("Удаление будет применено при сохранении карты"))
 
     def _save_draft(self):
         if self.draft_error or not self._read_vscode(silent=True):
@@ -1608,10 +1716,10 @@ class TriggerEditorDialog(QDialog):
                 local.write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
                 local.replace(self.draft_path)
         except OSError as exc:
-            QMessageBox.warning(self, "Черновик", str(exc))
+            QMessageBox.warning(self, tr("Черновик"), str(exc))
             return False
         self.loaded_draft = draft
-        self.status.setText("Черновик сохранён в рабочей папке карты")
+        self.status.setText(tr("Черновик сохранён в рабочей папке карты"))
         return True
 
     def _completion_symbols(self):
@@ -1663,8 +1771,8 @@ class TriggerEditorDialog(QDialog):
         return self._script_import_paths if directive else self._resource_paths
 
     def _import_triggers(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Карта-источник", str(self.map_root.parent),
-                                               "Карты Warcraft III (*.w3x *.w3m)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Карта-источник"), str(self.map_root.parent),
+                                               tr("Карты Warcraft III (*.w3x *.w3m)"))
         if not path:
             return
         try:
@@ -1672,7 +1780,7 @@ class TriggerEditorDialog(QDialog):
                 archive = MPQ(path)
                 for name in ("war3map.wtg", "war3map.wct"):
                     if not archive.extract(name, temp, verbose=False):
-                        raise ValueError(f"В карте отсутствует {name}.")
+                        raise ValueError(tr("В карте отсутствует {name}.", name=name))
                 script = (archive.extract("war3map.j", temp, verbose=False)
                           or archive.extract(r"scripts\war3map.j", temp, verbose=False)
                           or Path(temp) / "war3map.j")
@@ -1680,26 +1788,25 @@ class TriggerEditorDialog(QDialog):
                 if donor.error:
                     raise ValueError(donor.error)
         except (OSError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(self, "Импорт триггеров", str(exc))
+            QMessageBox.warning(self, tr("Импорт триггеров"), str(exc))
             return
 
         dialog = QDialog(self)
-        dialog.setWindowTitle("Импорт триггеров")
+        dialog.setWindowTitle(tr("Импорт триггеров"))
         dialog.resize(570, 510)
         layout = QVBoxLayout(dialog)
-        explanation = QLabel("Выберите папки и триггеры. GUI-триггеры импортируются как JASS "
-                             "из игрового скрипта. Зависимости от переменных, объектов, "
-                             "регионов и ресурсов карты-источника нужно перенести отдельно.")
+        explanation = QLabel(tr("Выберите папки и триггеры. GUI-триггеры импортируются как JASS из игрового скрипта. Зависимости от переменных, объектов, регионов и ресурсов карты-источника нужно перенести отдельно."))
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
         tree = QTreeWidget()
-        tree.setHeaderLabel("Папки и триггеры")
+        tree.setHeaderLabel(tr("Папки и триггеры"))
         layout.addWidget(tree, 1)
-        folders = {key: QTreeWidgetItem(tree, [name]) for key, name in donor.folders.items()}
+        folders = {key: _folder_item(tree, name) for key, name in donor.folders.items()}
         items = []
         for trigger in donor.triggers:
-            suffix = " (комментарий)" if trigger.comment else (" (GUI → JASS)" if not trigger.custom else "")
+            suffix = tr(" (комментарий)") if trigger.comment else (" (GUI → JASS)" if not trigger.custom else "")
             item = QTreeWidgetItem(folders[trigger.category], [trigger.name + suffix])
+            item.setIcon(0, icon("comment" if trigger.comment else "jass" if trigger.custom else "visual"))
             item.setCheckState(0, Qt.CheckState.Checked)
             item.setToolTip(0, trigger.description)
             items.append(item)
@@ -1707,11 +1814,11 @@ class TriggerEditorDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsAutoTristate)
             item.setCheckState(0, Qt.CheckState.Checked)
         tree.expandAll()
-        header = QCheckBox("Добавить общий код и комментарий карты")
+        header = QCheckBox(tr("Добавить общий код и комментарий карты"))
         header.setEnabled(donor.HEADER in donor.source and self.project.HEADER in self.project.source)
         layout.addWidget(header)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Импортировать")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Импортировать"))
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
@@ -1722,16 +1829,16 @@ class TriggerEditorDialog(QDialog):
             folder_keys = [key for key, item in folders.items() if item.checkState(0) == Qt.CheckState.Checked]
             added = self.project.import_triggers(donor, indexes, folder_keys)
         except ValueError as exc:
-            QMessageBox.warning(self, "Импорт триггеров", str(exc))
+            QMessageBox.warning(self, tr("Импорт триггеров"), str(exc))
             return
         for key, name in self.project.folders.items():
             if key not in self.folder_items and key not in self.project.deleted_folders:
-                self.folder_items[key] = QTreeWidgetItem(self.tree, [name])
+                self.folder_items[key] = _folder_item(self.tree, name)
         for index in added:
             trigger = self.project.triggers[index]
-            name = trigger.name + (" (комментарий)" if trigger.comment else ".j")
+            name = trigger.name + (tr(" (комментарий)") if trigger.comment else ".j")
             if not trigger.enabled:
-                name += " (отключён)"
+                name += tr(" (отключён)")
             self._add_file(name, index, self.project.source.get(index, ""), trigger.description,
                            folder=self.folder_items[trigger.category], read_only=trigger.comment)
         if header.isChecked():
@@ -1745,27 +1852,27 @@ class TriggerEditorDialog(QDialog):
         if added:
             self.tree.setCurrentItem(self.items[added[0]])
         self._set_busy(False)
-        self._live_timer.start()
+        self._reschedule()
         if self.project_search.isVisible():
             self.project_search_timer.start()
-        self.status.setText(f"Импортировано триггеров и комментариев: {len(added)}")
+        self.status.setText(tr("Импортировано триггеров и комментариев: {count}", count=len(added)))
 
     def _new_folder(self):
-        name, ok = QInputDialog.getText(self, "Новая папка", "Имя папки")
+        name, ok = QInputDialog.getText(self, tr("Новая папка"), tr("Имя папки"))
         if not ok:
             return
         try:
             key = self.project.add_folder(name)
         except ValueError as exc:
-            QMessageBox.warning(self, "Новая папка", str(exc))
+            QMessageBox.warning(self, tr("Новая папка"), str(exc))
             return
-        item = QTreeWidgetItem(self.tree, [self.project.folders[key]])
+        item = _folder_item(self.tree, self.project.folders[key])
         self.folder_items[key] = item
         self.tree.setCurrentItem(item)
-        self.status.setText("Папка будет добавлена при сохранении карты")
+        self.status.setText(tr("Папка будет добавлена при сохранении карты"))
         return key
 
-    def _new_file(self, current=None):
+    def _new_file(self, current=None, gui=False, language=None, copy=None):
         category = next((key for key, item in self.folder_items.items()
                          if current is not None and item in (current, current.parent())), None)
         if category is None:
@@ -1775,18 +1882,40 @@ class TriggerEditorDialog(QDialog):
                     return
             else:
                 folders = {self.project.folders[key]: key for key in self.folder_items}
-                folder, ok = QInputDialog.getItem(self, "Новый триггер", "Категория",
+                folder, ok = QInputDialog.getItem(self, tr("Новый триггер"), tr("Категория"),
                                                   list(folders), editable=False)
                 if not ok:
                     return
                 category = folders[folder]
-        name, ok = QInputDialog.getText(self, "Новый триггер", "Имя файла")
+        name, ok = QInputDialog.getText(self, tr("Новый триггер"), tr("Имя триггера"))
         if not ok:
             return
         try:
-            index = self.project.add_source(name, category, self.language.currentData())
-        except ValueError as exc:
-            QMessageBox.warning(self, "Новый триггер", str(exc))
+            if gui:
+                nodes = []
+                if copy is not None:
+                    nodes = deepcopy(self.project.blocks[copy])
+                else:
+                    templates = {tr("Пустой"): "", tr("Инициализация карты"): "MapInitializationEvent",
+                                 tr("Периодическое событие"): "TriggerRegisterTimerEventPeriodic",
+                                 tr("Событие юнита"): "TriggerRegisterAnyUnitEventBJ"}
+                    template, ok = QInputDialog.getItem(self, tr("Блочный триггер"), tr("Шаблон"), list(templates), editable=False)
+                    if not ok:
+                        return
+                    if templates[template]:
+                        nodes.append(self.project.catalogue.new(0, templates[template]))
+                index = self.project.add_gui(name, category, nodes)
+                if copy is not None:
+                    old = self.project.triggers[copy]
+                    self.project.touch(index, description=old.description, initially_off=old.initially_off, enabled=False)
+                self._add_blocks(index)
+                self.folder_items[category].setExpanded(True)
+                self.tree.setCurrentItem(self.items[index])
+                self._blocks_changed(index)
+                return
+            index = self.project.add_source(name, category, language or self.language.currentData())
+        except (ValueError, KeyError) as exc:
+            QMessageBox.warning(self, tr("Новый триггер"), str(exc))
             return
         parent = self.folder_items[category]
         self._add_file(self.project.triggers[index].name + ".j", index,
@@ -1794,7 +1923,7 @@ class TriggerEditorDialog(QDialog):
         parent.setExpanded(True)
         self.tree.setCurrentItem(self.items[index])
         self.editors[index][1].setFocus()
-        self.status.setText("Триггер будет добавлен при сохранении карты")
+        self.status.setText(tr("Триггер будет добавлен при сохранении карты"))
 
     def _insert_object(self):
         page = self.stack.currentWidget()
@@ -1819,15 +1948,15 @@ class TriggerEditorDialog(QDialog):
         try:
             _version, regions = read_regions(region_path.read_bytes() if region_path.is_file() else b"")
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Вставить область", str(exc))
+            QMessageBox.warning(self, tr("Вставить область"), str(exc))
             return
         if not regions:
-            QMessageBox.information(self, "Вставить область", "На карте пока нет областей.")
+            QMessageBox.information(self, tr("Вставить область"), tr("На карте пока нет областей."))
             return
         symbols = region_jass_symbols(regions)
         choices = {f"{region.name} · {symbols[region.region_id]}": symbols[region.region_id]
                    for region in regions}
-        choice, ok = QInputDialog.getItem(self, "Вставить область", "Область",
+        choice, ok = QInputDialog.getItem(self, tr("Вставить область"), tr("Область"),
                                           list(choices), editable=False)
         if ok:
             editor.insertPlainText(choices[choice])
@@ -1840,18 +1969,18 @@ class TriggerEditorDialog(QDialog):
         literal = next((match[1] for match in re.finditer(r"'([A-Za-z0-9]{4})'", line)
                         if match.start() <= cursor.positionInBlock() <= match.end()), "")
         if not literal:
-            literal, ok = QInputDialog.getText(self, "Перейти к объекту", "ID объекта")
+            literal, ok = QInputDialog.getText(self, tr("Перейти к объекту"), tr("ID объекта"))
             if not ok:
                 return
             literal = literal.strip().strip("'")
         candidates = {kind: row for kind in KIND_LABELS if (row := self.object_db.get_object(kind, literal))}
         if not candidates:
-            QMessageBox.information(self, "Объект", f"Объект «{literal}» не найден.")
+            QMessageBox.information(self, tr("Объект"), tr("Объект «{literal}» не найден.", literal=literal))
             return
         kind = next(iter(candidates))
         if len(candidates) > 1:
             labels = {f"{KIND_LABELS[key]} · {row.label}": key for key, row in candidates.items()}
-            label, ok = QInputDialog.getItem(self, "Перейти к объекту", "Объект",
+            label, ok = QInputDialog.getItem(self, tr("Перейти к объекту"), tr("Объект"),
                                              list(labels), editable=False)
             if not ok:
                 return
@@ -1860,7 +1989,7 @@ class TriggerEditorDialog(QDialog):
             return
         if self.project.structure_changed or self._snapshot() != self.original:
             if not self._save_draft():
-                QMessageBox.warning(self, "Черновик", "Сначала сохраните текущие изменения.")
+                QMessageBox.warning(self, tr("Черновик"), tr("Сначала сохраните текущие изменения."))
                 return
         self.object_target = (kind, literal)
         self.accept()
@@ -1881,7 +2010,7 @@ class TriggerEditorDialog(QDialog):
                               else path.parent.parent / "Code.exe")
         code = next((path for path in candidates if path.is_file()), None)
         if code is None:
-            QMessageBox.warning(self, "VS Code", "Не найден Code.exe.")
+            QMessageBox.warning(self, "VS Code", tr("Не найден Code.exe."))
             return
         if not self._read_vscode(silent=True):
             return
@@ -1899,7 +2028,7 @@ class TriggerEditorDialog(QDialog):
             args.append(str(self.external[index][0]))
         ok, _pid = QProcess.startDetached(str(code), args, str(self.vscode_root))
         self.read_button.setEnabled(bool(self.external))
-        self.status.setText(f"Файлы VS Code · {self.vscode_root}" if ok else "Не удалось открыть VS Code")
+        self.status.setText(tr("Файлы VS Code · {path}", path=self.vscode_root) if ok else tr("Не удалось открыть VS Code"))
 
     def _export_vscode(self, sources):
         used = {path.relative_to(self.vscode_root).as_posix().casefold()
@@ -1947,11 +2076,11 @@ class TriggerEditorDialog(QDialog):
             editor = self.editors[index][1]
             current = editor.toPlainText()
             if current not in (base, disk):
-                errors.append(f"{path.name} изменён в обоих редакторах. Согласуйте текст в двух окнах.")
+                errors.append(tr("{name} изменён в обоих редакторах. Согласуйте текст в двух окнах.", name=path.name))
             else:
                 updates.append((index, path, disk, editor, current))
         if errors:
-            QMessageBox.warning(self, "Изменения в VS Code", "\n".join(errors))
+            QMessageBox.warning(self, tr("Изменения в VS Code"), "\n".join(errors))
             return False
         for index, path, disk, editor, current in updates:
             if current != disk:
@@ -1960,7 +2089,7 @@ class TriggerEditorDialog(QDialog):
                 cursor.insertText(disk)
             self.external[index] = (path, disk)
         if not silent:
-            self.status.setText(f"Загружено из VS Code · {len(updates)}")
+            self.status.setText(tr("Загружено из VS Code · {count}", count=len(updates)))
         return True
 
     def _gui_source(self, symbol):
@@ -1969,6 +2098,15 @@ class TriggerEditorDialog(QDialog):
 
     def _add_file(self, name, index, text, description="", folder=None, read_only=False):
         item = QTreeWidgetItem(self.tree if folder is None else folder, [name])
+        if index in (self.project.HEADER, self.project.GENERATED):
+            key = "map"
+        elif index in self.project.blocks:
+            key = "visual" if self.project.triggers[index].enabled else "pause"
+        elif self.project.triggers[index].comment:
+            key = "comment"
+        else:
+            key = "vjass" if re.search(r"(?m)^\s*(library|scope|struct)\s", text) else "jass"
+        item.setIcon(0, icon(key))
         item.setData(0, Qt.ItemDataRole.UserRole, index)
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -2011,7 +2149,7 @@ class TriggerEditorDialog(QDialog):
             self.tabs.blockSignals(True)
             tab = self._tab_for(index)
             if tab < 0:
-                tab = self.tabs.addTab(current.text(0))
+                tab = self.tabs.addTab(current.icon(0), current.text(0))
                 self.tabs.setTabData(tab, index)
             self.tabs.setCurrentIndex(tab)
             self.tabs.blockSignals(False)
@@ -2028,7 +2166,14 @@ class TriggerEditorDialog(QDialog):
     def _snapshot(self):
         return {index: self.editors[index][1].toPlainText() for index in self.original}
 
+    def _reschedule(self):
+        self._generation += 1
+        self._auto_timer.stop()
+        self._live_timer.start()
+
     def _changed(self, index, name):
+        self._generation += 1
+        self._auto_timer.stop()
         dirty = self.editors[index][1].toPlainText() != self.original[index]
         self.items[index].setText(0, name + (" *" if dirty else ""))
         tab = self._tab_for(index)
@@ -2038,7 +2183,7 @@ class TriggerEditorDialog(QDialog):
         self._live_timer.start()
         if self.project_search.isVisible():
             self.project_search_timer.start()
-        self.status.setText("Есть несохранённые изменения" if self._snapshot() != self.original else "")
+        self.status.setText(tr("Есть несохранённые изменения") if self._snapshot() != self.original else "")
 
     def _set_busy(self, busy):
         self.check_button.setEnabled(not busy and not self.project.error)
@@ -2052,6 +2197,9 @@ class TriggerEditorDialog(QDialog):
         self.outline.setEnabled(not busy)
         self.search_panel.setEnabled(not busy)
         structured = self.project.structured and not self.project.error
+        self.gui_button.setEnabled(not busy and structured and bool(self.project.catalogue.defs))
+        self.variables_button.setEnabled(self.gui_button.isEnabled())
+        self.cleanup.setEnabled(not busy)
         self.folder_button.setEnabled(not busy and structured)
         self.file_button.setEnabled(not busy and structured)
         self.import_button.setEnabled(not busy and structured)
@@ -2069,6 +2217,8 @@ class TriggerEditorDialog(QDialog):
         if not runtime and not self._read_vscode(silent=True):
             return
         self._live_timer.stop()
+        self._auto_timer.stop()
+        self._generation += 1
         self._clear_diagnostics()
         self._edits = self._snapshot()
         self._save_on_success = save
@@ -2078,28 +2228,39 @@ class TriggerEditorDialog(QDialog):
                 self._source = self.project.script
             else:
                 self._source, self._spans = self.project.assemble(self._edits)
+                report = analyse(self._source, self.cleanup.currentData())
+                self._origins = report.origins
+                self.last_report = self._report_text(report)
+                self._source = report.code
+        except BlockError as exc:
+            self._block_diagnostic(exc.index, exc.block, str(exc))
+            self.status.setText(tr("Исправьте параметры блока перед сборкой."))
+            return
         except (ValueError, OSError) as exc:
             self._diagnostic(str(exc))
-            self.status.setText("Не удалось подготовить скрипт карты")
+            self.status.setText(tr("Не удалось подготовить скрипт карты"))
             return
         self._task = _CompileTask(self._source, self.language.currentData(),
                                   self.compiler_paths, self.compiler_args,
                                   self.script_paths, self.map_root, runtime=runtime)
+        if not runtime:
+            self._configure_api(self._task)
         self._task.signals.finished.connect(self._compile_finished)
         self._set_busy(True)
-        self.status.setText("Проверка игрового JASS…" if runtime else "Компиляция исходников…")
+        self.status.setText(tr("Проверка игрового JASS…") if runtime else tr("Компиляция исходников…"))
         self.pool.start(self._task)
 
     def _diagnostic(self, message, index=None, line=None, *, repaint=True):
         row = self.diagnostics.rowCount()
         self.diagnostics.insertRow(row)
         name = self.project.filename(index) if index is not None else ""
-        file_item = QTableWidgetItem(name)
+        file_item = QTableWidgetItem(icon("warning"), name)
         file_item.setData(Qt.ItemDataRole.UserRole, index)
         self.diagnostics.setItem(row, 0, file_item)
         self.diagnostics.setItem(row, 1, QTableWidgetItem(str(line) if line else ""))
         message_item = QTableWidgetItem(message)
         message_item.setToolTip(message)
+        message_item.setForeground(QColor("#edc27e" if message.startswith("⚠") else "#ef9296"))
         self.diagnostics.setItem(row, 2, message_item)
         if index in self.editors and line and line > 0:
             editor = self.editors[index][1]
@@ -2111,6 +2272,8 @@ class TriggerEditorDialog(QDialog):
 
     def _location(self, error, line):
         if not getattr(error, "translated", False):
+            if 0 < line <= len(self._origins):
+                line = self._origins[line - 1]
             for start, end, index in self._spans:
                 if start <= line < end:
                     return index, line - start + 1
@@ -2119,7 +2282,9 @@ class TriggerEditorDialog(QDialog):
         stage = getattr(error, "source", "").splitlines()
         if 0 < line <= len(stage):
             snippet = stage[line - 1].strip()
-            candidates = [(index, n) for index, code in self._edits.items()
+            sources = dict(self._edits)
+            sources.update((i, self.editors[i][1].toPlainText()) for i in self.block_pages)
+            candidates = [(index, n) for index, code in sources.items()
                           for n, text in enumerate(code.splitlines(), 1)
                           if snippet and text.strip() == snippet]
             if len(candidates) == 1:
@@ -2130,36 +2295,47 @@ class TriggerEditorDialog(QDialog):
         self._task = None
         self._set_busy(False)
         if error is not None:
-            for message in str(error).splitlines():
-                match = re.search(r"(?:\bline\s+|[.:])(\d+)(?=[:)\s]|$)", message, re.I)
-                if match and _task.runtime and "war3map.j" in message:
-                    index, line = self.project.GENERATED, int(match[1])
-                else:
-                    index, line = self._location(error, int(match[1])) if match and not _task.runtime else (None, None)
-                self._diagnostic(message, index, line)
-            self.diagnostics.resizeColumnToContents(0)
-            self.status.setText("Скрипт карты не прошёл проверку")
+            self._compiler_diagnostics(error, _task)
+            self.status.setText(tr("Скрипт карты не прошёл проверку"))
             return
         if self._save_on_success:
             try:
                 self.modified = self.project.write(self._edits, output)
             except (OSError, ValueError) as exc:
                 self._diagnostic(str(exc))
-                self.status.setText("Не удалось сохранить триггеры")
+                self.status.setText(tr("Не удалось сохранить триггеры"))
                 return
             if self.loaded_draft is not None:
                 try:
                     self.draft_path.unlink(missing_ok=True)
                 except OSError as exc:
-                    QMessageBox.warning(self, "Черновик", str(exc))
+                    QMessageBox.warning(self, tr("Черновик"), str(exc))
+            self._closing = True
+            if self.last_report and self.parent() is not None:
+                self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
             self.accept()
         else:
-            self.status.setText("Игровой JASS прошёл проверку" if _task.runtime
-                                else "Исходники карты прошли компиляцию")
+            self.status.setText(tr("Игровой JASS прошёл проверку") if _task.runtime
+                                else tr("Исходники карты прошли компиляцию"))
 
     def _go_to_diagnostic(self, row, _column):
         index = self.diagnostics.item(row, 0).data(Qt.ItemDataRole.UserRole)
         line = self.diagnostics.item(row, 1).text()
+        if index in self.block_pages:
+            item = self.diagnostics.item(row, 0)
+            identity = item.data(Qt.ItemDataRole.UserRole + 1)
+            panel, tabs = self.block_pages[index]
+            self.tree.setCurrentItem(self.items[index])
+            if identity and identity in panel.items:
+                tabs.setCurrentIndex(0)
+                panel.tree.setCurrentItem(panel.items[identity])
+                panel.tree.setFocus()
+                return
+            if line.isdecimal() and (node := self.project.line_maps.get(index, {}).get(int(line))):
+                tabs.setCurrentIndex(0)
+                panel.focus_node(node)
+                return
+            tabs.setCurrentIndex(1)
         if index not in self.editors or not line.isdecimal():
             return
         self.tree.setCurrentItem(self.items[index])
@@ -2191,11 +2367,13 @@ class TriggerEditorDialog(QDialog):
             changed = self.project.structure_changed or edits != self.original
         if not synchronized or changed:
             choice = QMessageBox.question(
-                self, "Несохранённый код", "Закрыть редактор и отменить изменения?",
+                self, tr("Несохранённый код"), tr("Закрыть редактор и отменить изменения?"),
                 QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel)
             if choice != QMessageBox.StandardButton.Discard:
                 return
+        self._closing = True
+        self._auto_timer.stop()
         super().reject()
 
     @property
@@ -2205,3 +2383,230 @@ class TriggerEditorDialog(QDialog):
     def closeEvent(self, event):
         event.ignore()
         self.reject()
+
+    def _add_blocks(self, index):
+        trigger = self.project.triggers[index]
+        name = trigger.name + tr(" · Блоки") + ("" if trigger.enabled else tr(" (отключён)"))
+        self._add_file(name, index, "", folder=self.folder_items[trigger.category], read_only=True)
+        page, editor = self.editors[index]
+        layout = page.layout()
+        code = QWidget()
+        source = layout.takeAt(0)
+        source.setParent(None)
+        code.setLayout(source)
+        tabs = QTabWidget()
+        panel = BlockPanel(self, index)
+        tabs.addTab(panel, icon("visual"), tr("Визуальные блоки"))
+        tabs.addTab(code, icon("jass"), tr("Просмотр JASS"))
+        layout.addWidget(tabs)
+        self.block_pages[index] = panel, tabs
+        panel.changed.connect(lambda: self._blocks_changed(index))
+        self._refresh_preview(index)
+
+    def _refresh_preview(self, index):
+        panel, tabs = self.block_pages[index]
+        self.block_errors.pop(index, None)
+        for item in panel.items.values():
+            if getattr(item, "error", False):
+                item.setForeground(0, QColor("#e1e4e9"))
+                item.setToolTip(0, item.node.name)
+                item.setIcon(0, panel.node_icon(item.node))
+                item.error = False
+        try:
+            code = self.project.generate(index)
+        except BlockError as exc:
+            self.block_errors[index] = exc
+            code = "// " + str(exc)
+            self.project.line_maps.pop(index, None)
+            item = panel.items.get(id(exc.block))
+            if item:
+                item.setForeground(0, QColor("#ef777d"))
+                item.setToolTip(0, str(exc))
+                item.setIcon(0, icon("warning"))
+                item.error = True
+        self.editors[index][1].setPlainText(code)
+
+    def _blocks_changed(self, index):
+        self._refresh_preview(index)
+        trigger = self.project.triggers[index]
+        text = trigger.name + tr(" · Блоки") + ("" if trigger.enabled else tr(" (отключён)")) + " *"
+        self.items[index].setText(0, text)
+        self.items[index].setIcon(0, icon("visual" if trigger.enabled else "pause"))
+        tab = self._tab_for(index)
+        if tab >= 0:
+            self.tabs.setTabText(tab, text)
+            self.tabs.setTabIcon(tab, self.items[index].icon(0))
+        self._reschedule()
+        self._set_busy(False)
+        self.status.setText(tr("Есть несохранённые изменения блоков"))
+
+    def _rename_gui(self, index):
+        name, ok = QInputDialog.getText(self, tr("Переименование"), tr("Имя триггера"),
+                                       text=self.project.triggers[index].name)
+        if ok:
+            try:
+                self.project.rename(index, name)
+                self._blocks_changed(index)
+            except ValueError as exc:
+                QMessageBox.warning(self, tr("Переименование"), str(exc))
+
+    def _convert(self, index, target):
+        trigger = self.project.triggers[index]
+        try:
+            if target == "blocks":
+                if QMessageBox.question(self, tr("Восстановление блоков"),
+                        tr("Заменить текущий код сохранёнными блоками? Последующие правки кода будут потеряны.")
+                        ) != QMessageBox.StandardButton.Yes:
+                    return
+                self.project.restore_blocks(index)
+            else:
+                self.project.convert(index, target == "vjass")
+        except (ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self, tr("Преобразование триггера"), str(exc))
+            return
+        item = self.items.pop(index)
+        parent = item.parent()
+        pos = parent.indexOfChild(item)
+        self.tree.setCurrentItem(self.items[self.project.GENERATED])
+        tab = self._tab_for(index)
+        if tab >= 0:
+            self.tabs.removeTab(tab)
+        page, _ = self.editors.pop(index)
+        self.stack.removeWidget(page)
+        page.deleteLater()
+        parent.removeChild(item)
+        self.original.pop(index, None)
+        self.external.pop(index, None)
+        self.block_pages.pop(index, None)
+        self.block_errors.pop(index, None)
+        self._live_cache.pop(index, None)
+        if target == "blocks":
+            self._add_blocks(index)
+        else:
+            self._add_file(trigger.name + ".j", index, self.project.source[index], trigger.description, parent)
+            if target == "vjass":
+                self.language.setCurrentIndex(self.language.findData("vjass"))
+        parent.insertChild(pos, parent.takeChild(parent.indexOfChild(self.items[index])))
+        self.tree.setCurrentItem(self.items[index])
+        self._set_busy(False)
+        self._reschedule()
+        self.status.setText(tr("Блоки восстановлены") if target == "blocks" else
+                            tr("Исходные блоки будут сохранены в резервной копии проекта"))
+
+    def _variables(self):
+        dialog = VariablesDialog(self)
+        if dialog.exec() and dialog.variables != self.project.variables:
+            self.project.variables = dialog.variables
+            for index in self.block_pages:
+                self._refresh_preview(index)
+            self._reschedule()
+            self._set_busy(False)
+            self.status.setText(tr("Переменные изменены"))
+
+    def _mode_changed(self):
+        self.preferences.setValue("trigger/cleanup", self.cleanup.currentData())
+        self._reschedule()
+
+    def _newgen_folder(self):
+        path = QFileDialog.getExistingDirectory(self, tr("Каталог NewGen WE"))
+        if path:
+            if not (Path(path) / "umswe" / "TriggerDataAddon.txt").is_file():
+                QMessageBox.warning(self, "NewGen", tr("Не найден umswe/TriggerDataAddon.txt."))
+                return
+            self.preferences.setValue("trigger/newgen", path)
+            self.status.setText(tr("Каталог NewGen изменён. Откройте редактор триггеров заново."))
+
+    @staticmethod
+    def _report_text(report):
+        return "\n".join([tr("Добавлено очисток: {fixes}    Предупреждений: {warnings}", fixes=len(report.fixes), warnings=len(report.warnings)),
+                          *(f"{line}   +  {msg}" for line, msg in report.fixes),
+                          *(f"{line}   ⚠  {msg}" for line, msg in report.warnings)])
+
+    def _view_text(self, title, text):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.resize(850, 580)
+        layout = QVBoxLayout(dialog)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setFont(QFont("Consolas", 10))
+        view.setPlainText(text)
+        layout.addWidget(view)
+        close = QPushButton(icon("close"), tr("Закрыть"))
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()
+
+    def _preview_cleanup(self):
+        editor = self._active_editor()
+        if editor:
+            import difflib
+            source = editor.toPlainText()
+            report = analyse(source)
+            diff = "\n".join(difflib.unified_diff(source.splitlines(), report.code.splitlines(),
+                              tr("Исходник"), tr("После безопасной очистки"), lineterm=""))
+            self._view_text(tr("Безопасная очистка · текущая вкладка"), self._report_text(report) + "\n\n" + diff)
+
+    def _report_cleanup(self):
+        self._view_text(tr("Отчёт об очистке · строки сборки"), self.last_report or
+                        self.preferences.value("trigger/last_cleanup", tr("Сборка ещё не выполнялась.")))
+
+    def _block_diagnostic(self, index, block, message):
+        self._diagnostic(message, index)
+        item = self.diagnostics.item(self.diagnostics.rowCount() - 1, 0)
+        item.setData(Qt.ItemDataRole.UserRole + 1, id(block))
+
+    def _configure_api(self, task):
+        cat = self.project.catalogue
+        if cat.ujapi:
+            calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", task.text))
+            if calls.intersection(cat.ujapi):
+                task.ujapi_common = cat.ujapi_common
+
+    def _auto_check(self):
+        if (self._closing or self._task is not None or not self.live_check.isChecked()
+                or self.project.error or self.language.currentData() == "cjass"):
+            return
+        if self._background:
+            self._auto_timer.start()
+            return
+        edits = self._snapshot()
+        try:
+            text, spans = self.project.assemble(edits)
+        except (ValueError, OSError):
+            return
+        # Never run map-provided build commands or external imports on a keystroke.
+        if re.search(r"(?mi)^\s*//!\s*(?:external|import|inject|dovalidate|runtextmacro)\b", text):
+            return
+        task = self._background = _CompileTask(text, self.language.currentData(), self.compiler_paths,
+                                               self.compiler_args, self.script_paths, self.map_root)
+        self._configure_api(task)
+        task.generation = self._generation
+        task.spans, task.edits = spans, edits
+        task.signals.finished.connect(self._auto_finished)
+        self.pool.start(task)
+
+    def _auto_finished(self, output, error, task):
+        self._background = None
+        if (self._closing or self._task or task.generation != self._generation
+                or not self.live_check.isChecked() or task.edits != self._snapshot()):
+            return
+        if error:
+            self.status.setText(tr("Фоновая проверка обнаружила ошибки · F8 для перехода"))
+            self._spans, self._edits, self._origins = task.spans, task.edits, []
+            self._compiler_diagnostics(error, task)
+        else:
+            self.status.setText(tr("Фоновая проверка завершена · исходники компилируются"))
+
+    def _compiler_diagnostics(self, error, task):
+        existing = {self.diagnostics.item(i, 2).text() for i in range(self.diagnostics.rowCount())}
+        for message in str(error).splitlines()[:100]:
+            if not message.strip() or message in existing or message.strip().lower() == "pjass.exe":
+                continue
+            match = re.search(r"(?:\bline\s+|[.:])(\d+)(?=[:)\s]|$)", message, re.I)
+            if match and task.runtime and "war3map.j" in message:
+                index, line = self.project.GENERATED, int(match[1])
+            else:
+                index, line = self._location(error, int(match[1])) if match and not task.runtime else (None, None)
+            self._diagnostic(message, index, line)
+        self.diagnostics.resizeColumnToContents(0)

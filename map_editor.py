@@ -4027,6 +4027,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, tr("Редактор скриптов"), tr("Сначала откройте карту."))
             return
         script = self.session.extracted_dir / "war3map.j"
+        trigger_data, catalogue = self.app_settings.trigger_catalogue(self.session.work_dir)
         dialog = TriggerEditorDialog(
             script,
             {"jass": self.app_settings.trigger_compiler_path("jass"),
@@ -4036,7 +4037,7 @@ class MainWindow(QMainWindow):
             {"common": self.app_settings.trigger_script_path("common"),
              "blizzard": self.app_settings.trigger_script_path("blizzard")},
             self.session.extracted_dir,
-            self, trigger_data=self.app_settings.trigger_data(self.session.work_dir),
+            self, trigger_data=trigger_data, catalogue=catalogue,
             object_db=self.db, work_dir=self.session.work_dir)
         def finished(result):
             if result == QDialog.Accepted and dialog.modified:

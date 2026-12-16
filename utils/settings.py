@@ -119,6 +119,67 @@ class AppSettings:
                     continue
         return b""
 
+    def trigger_catalogue(self, work_dir: Path):
+        from core.mpq import open_mpyq_archive
+        from core.trigger_blocks import Catalogue, decode
+
+        data = self.trigger_data(work_dir)
+        root = Path(__file__).resolve().parent.parent
+        game = Path(self.wc3_install_path() or r"D:\Games\Warcraft III")
+        configured = self.get("trigger/newgen", "", type_=str)
+        paths = [root, root.parent, game, game.parent,
+                 root.parent / "Jass New Gen Pack Rebuild",
+                 Path(root.anchor) / "Warcraft 3 EditorTools" / "Jass New Gen Pack Rebuild"]
+        if configured:
+            paths.insert(0, Path(configured))
+        labels, words = b"", b""
+        for archive in ("war3patch.mpq", "war3xlocal.mpq", "war3x.mpq", "war3.mpq"):
+            path = game / archive
+            if not path.is_file():
+                continue
+            try:
+                with open_mpyq_archive(path) as mpq:
+                    labels = labels or mpq.read_file(r"UI\TriggerStrings.txt") or b""
+                    words = words or mpq.read_file(r"UI\WorldEditStrings.txt") or b""
+            except (OSError, ValueError, NotImplementedError, RuntimeError):
+                continue
+            if labels and words:
+                break
+        for path in paths:
+            addon = path / "umswe" / "TriggerDataAddon.txt"
+            if addon.is_file():
+                data = (decode(data) + "\n" + decode(addon.read_bytes())).encode()
+                extra = addon.with_name("TriggerStringsAddon.txt")
+                if extra.is_file():
+                    labels = (decode(labels) + "\n" + decode(extra.read_bytes())).encode()
+                break
+        catalogue = Catalogue(data, labels, words)
+        # Extended natives use a standard CustomScriptCode node in WTG. This
+        # keeps the map readable in editors without the UjAPI block extension.
+        import re
+        common = Path(self.trigger_script_path("common"))
+        if common.is_file():
+            stock = set(re.findall(r"\bnative\s+(\w+)", decode(common.read_bytes())))
+            for folder in (game / "IrinaBot" / "UjApi", game / "UjApi", game, work_dir.parent):
+                archive = folder / "UjAPIFiles" / "UjAPI.mpq"
+                if not archive.is_file():
+                    continue
+                try:
+                    with open_mpyq_archive(archive) as mpq:
+                        content = mpq.read_file(r"Scripts\common.j")
+                    if not content:
+                        continue
+                    catalogue.ujapi_common = content
+                    for name, args in re.findall(r"(?m)^\s*(?:constant\s+)?native\s+(\w+)\s+takes\s+([^\n]*?)\s+returns\b",
+                                                 decode(content)):
+                        if name not in stock and (2, name) not in catalogue.defs:
+                            catalogue.ujapi[name] = [a.split()[-1] for a in args.split(",")
+                                                     if a.strip() and a.strip() != "nothing"]
+                    break
+                except (OSError, ValueError, NotImplementedError, RuntimeError):
+                    continue
+        return data, catalogue
+
     def default_import_strategy(self) -> str:
         return self.get("import_strategy_default", "rename", type_=str) or "rename"
 
@@ -256,12 +317,12 @@ class SettingsDialog(QDialog):
         form.addRow("", self.autosave_check)
         form.addRow("", self.terrain_preload_check)
         form.addRow(tr("Интервал автосохранения:"), self.autosave_interval)
-        for language, title in (("jass", "JassHelper"), ("cjass", "cJass compiler")):
+        for language, title in (("jass", "JassHelper"), ("cjass", tr("Компилятор cJass"))):
             edit = QLineEdit(settings.trigger_compiler_path(language))
             button = QPushButton(tr("Выбрать..."))
             if language == "jass" and settings._jasshelper_dir():
                 edit.setReadOnly(True)
-                edit.setToolTip("Встроенный JassHelper и pJass")
+                edit.setToolTip(tr("Встроенный JassHelper и pJass"))
                 button.setEnabled(False)
             button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
             row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
@@ -270,14 +331,14 @@ class SettingsDialog(QDialog):
             args = QLineEdit(settings.trigger_compiler_args(language))
             if language == "jass" and settings._jasshelper_dir():
                 args.setReadOnly(True)
-            form.addRow(f"Аргументы {title}:", args)
+            form.addRow(tr("Аргументы {title}:", title=title), args)
             self.script_edits[f"args_{language}"] = args
         for name, title in (("common", "common.j"), ("blizzard", "blizzard.j")):
             edit = QLineEdit(settings.trigger_script_path(name))
             button = QPushButton(tr("Выбрать..."))
             if settings._jasshelper_dir():
                 edit.setReadOnly(True)
-                edit.setToolTip("Встроенные объявления Warcraft III Classic")
+                edit.setToolTip(tr("Встроенные объявления Warcraft III Classic"))
                 button.setEnabled(False)
             button.clicked.connect(lambda _=False, e=edit, t=title: self._pick_file(e, t))
             row = QHBoxLayout(); row.addWidget(edit, 1); row.addWidget(button)
