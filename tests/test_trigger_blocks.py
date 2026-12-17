@@ -92,6 +92,104 @@ class ProjectTests(unittest.TestCase):
         p.write(p.source, code.encode())
         return self.open()
 
+    def test_order_draft_and_reopen(self):
+        p = self.p
+        a, b = [p.add_gui(name, 1, [Block(0, "MapInitializationEvent")])
+                for name in ("Старт", "Финиш")]
+        p = self.save(p)
+        p.move(b, 1, 0)
+        draft = p.draft(p.source)
+        restored = self.open()
+        restored.restore_draft(draft)
+        self.assertEqual(restored.order, [1, 0])
+        p = self.save(restored)
+        self.assertEqual([t.name for t in p.triggers], ["Финиш", "Старт"])
+        for prefix in ("\nfunction Trig_", "function InitTrig_", "call InitTrig_",
+                       "call ConditionalTriggerExecute(gg_trg_"):
+            self.assertLess(p.script.index(prefix + "Finish"), p.script.index(prefix + "Start"))
+            self.assertEqual(p.script.count(prefix + "Finish"), 1)
+
+    def test_names_and_references(self):
+        p = self.p
+        a = p.add_gui("Старт", 1)
+        b = p.add_source("Start", 1, "jass")
+        self.assertEqual(p.triggers[b].symbol, "Start_2")
+        p.source[b] = 'call ExecuteFunc("InitTrig_Start") // gg_trg_Start\ncall Foo("gg_trg_Start")'
+        c = p.add_gui("3 __ ёж!", 1, [Block(2, "CustomScriptCode", [Argument(3, "call TriggerExecute(gg_trg_Start)")])])
+        p.rename(a, "Тест")
+        self.assertEqual(p.triggers[c].symbol, "N_3_yozh")
+        self.assertIn('ExecuteFunc("InitTrig_Test")', p.source[b])
+        self.assertIn('// gg_trg_Start', p.source[b])
+        self.assertIn('Foo("gg_trg_Start")', p.source[b])
+        self.assertIn("gg_trg_Test", p.generate(c))
+
+    def test_legacy_variable(self):
+        p = self.p
+        p.variables.append(Variable("Счёт", "integer"))
+        i = p.add_gui("Тест", 1, [Block(2, "SetVariable", [Argument(1, "Счёт"), Argument(3, "1")])])
+        p.source[p.HEADER] = "// udg_Счёт\nset udg_Счёт = 2"
+        p.write(p.source, BASE.encode())
+        p = self.open()
+        self.assertEqual(p.variables[0].name, "Schyot")
+        self.assertIn("udg_Schyot", p.generate(i))
+        self.assertIn("set udg_Schyot", p.source[p.HEADER])
+
+    def test_zip_repeat_update_and_wct_alignment(self):
+        from zipfile import ZipFile
+        from core.api_archive_merger import ApiArchiveMerger
+        archive = ApiArchiveMerger(self.root.parent / "TriggerAPI.w3x")
+        def write(version):
+            with ZipFile(archive.path, "w") as z:
+                z.writestr("api/Start.j", "function InitTrig_Start takes nothing returns nothing\nendfunction\n")
+                z.writestr("api/Library.j", f"library Example\n// {version}\nendlibrary")
+        write(1)
+        p = self.p
+        self.assertEqual(archive.merge(p), 2)
+        self.assertEqual(archive.merge(p), 0)
+        write(2)
+        self.assertEqual(archive.merge(p), 0)
+        self.assertEqual(archive.merge(p, update=True), 1)
+        p.move(1, p.triggers[0].category, 0)
+        p = self.save(p)
+        self.assertIn("// 2", p.source[0])
+        self.assertIn("function InitTrig_Start", p.source[1])
+        self.assertEqual(p.script.count("call InitTrig_Start()"), 1)
+        self.assertEqual(archive.merge(p), 0)
+
+    def test_archive_wct_and_multiple_initializers(self):
+        from zipfile import ZipFile
+        from core.api_archive_merger import ApiArchiveMerger
+        archive = ApiArchiveMerger(self.root.parent / "TriggerAPI.w3x")
+        donor = self.open()
+        i = donor.add_source("Group", 1, "jass")
+        donor.source[i] = "".join(
+            f"function InitTrig_{name} takes nothing returns nothing\n"
+            f"    set gg_trg_{name} = CreateTrigger()\nendfunction\n"
+            for name in ("One", "Two"))
+        with ZipFile(archive.path, "w") as z:
+            z.writestr("war3map.wtg", donor.serialize_wtg())
+            z.writestr("war3map.wct", donor.serialize(donor.source))
+            z.writestr("war3map.j", BASE)
+        self.assertEqual(archive.merge(self.p), 1)
+        p = self.save(self.save(self.p))
+        self.assertEqual(archive.merge(p), 0)
+        for name in ("One", "Two"):
+            self.assertEqual(p.script.count(f"call InitTrig_{name}()"), 1)
+            self.assertEqual(p.script.count(f"trigger gg_trg_{name} = null"), 1)
+
+    def test_variable_rename_updates_nested_references_and_draft(self):
+        p = self.p
+        p.variables = [Variable("Count", "integer"), Variable("List", "integer", array=1)]
+        i = p.add_gui("Test", 1, [Block(2, "SetVariable", [
+            Argument(1, "List", index=Argument(1, "Count")), Argument(3, "2")])])
+        p = self.save(p)
+        p.set_variables([Variable("Chislo", "integer"), p.variables[1]], ["Count", "List"])
+        restored = self.open()
+        restored.restore_draft(p.draft(p.source))
+        code, _ = restored.assemble(restored.source)
+        self.assertIn("udg_List[udg_Chislo]", code)
+        self.assertNotIn("udg_Count", code)
+
     def test_gui_round_trip_and_second_save(self):
         i = self.add()
         self.p.touch(i, description="Пример", initially_off=True)

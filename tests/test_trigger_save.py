@@ -15,6 +15,7 @@ from core.mpq import open_mpyq_archive
 from core.mpq_writer import write_mpq
 from core.trigger_blocks import integer, string
 from core.trigger_project import TriggerProject
+from core.api_archive_merger import ApiArchiveMerger
 from ui.trigger_editor import CompilerError, TriggerEditorDialog, _CompileTask
 
 
@@ -59,6 +60,9 @@ class TriggerSaveTests(unittest.TestCase):
         self.session._source_signature = self.session._archive_signature(self.path)
         self.before = self.path.read_bytes()
         (self.root / "war3map.w3u").write_bytes(b"unsaved objects")
+        # Never read the developer's local archive from an editor test.
+        archive = ApiArchiveMerger(self.root.parent / "Missing.w3x")
+        self.enterContext(patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive))
         self.donor = TriggerProject(self.root, self.script)
         i = self.donor.add_source("Imported", 1, "vjass")
         self.donor.source[i] = "library Imported\n// Пример\nendlibrary\n"
@@ -88,6 +92,55 @@ class TriggerSaveTests(unittest.TestCase):
         with patch.object(_CompileTask, "_run", return_value=OUTPUT, side_effect=error), \
                 patch.object(d.pool, "start", side_effect=lambda task: task.run()):
             d.save_button.click()
+
+    def test_mpq_missing_branch_is_live_and_read_only(self):
+        folder = self.root.parent
+        wtg, wct = folder / "war3map.wtg", folder / "war3map.wct"
+        wtg.write_bytes(self.donor.serialize_wtg())
+        wct.write_bytes(self.donor.serialize(self.donor.source))
+        archive = ApiArchiveMerger(write_mpq([(p.name, p) for p in (wtg, wct)], folder / "TriggerAPI.w3x"))
+        with patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive):
+            d = self.dialog()
+        self.assertEqual(d.missing_branch.childCount(), 1)
+        child = d.missing_branch.child(0)
+        self.assertEqual(child.text(0), "Imported · Imported")
+        with patch.object(d, "_view_text") as preview:
+            d.tree.itemActivated.emit(child, 0)
+            preview.assert_called_once()
+            self.assertEqual(preview.call_args.args[1], self.donor.source[0])
+            self.assertTrue(preview.call_args.kwargs["jass"])
+        d._refresh_missing()
+        self.assertEqual(d.missing_branch.childCount(), 1)
+        self.assertFalse(d.has_unpublished_edits())
+        self.assertEqual(d.project.triggers, [])
+        self.assertNotIn("Imported", d.project.assemble(d._snapshot())[0])
+        d.editors[d.project.HEADER][1].setPlainText("library Imported\nendlibrary")
+        d._refresh_missing()
+        self.assertIsNone(d.missing_branch)
+        d.editors[d.project.HEADER][1].clear()
+        d._refresh_missing()
+        self.assertEqual(d.missing_branch.childCount(), 1)
+        self.assertEqual(self.path.read_bytes(), self.before)
+
+    def test_editor_moves_and_bounds_after_api_fallback(self):
+        from zipfile import ZipFile
+        archive = ApiArchiveMerger(self.root.parent / "TriggerAPI.w3x")
+        with ZipFile(archive.path, "w") as z:
+            z.writestr("First.j", "// First")
+            z.writestr("Other.j", "// Other")
+        with patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive):
+            d = self.dialog()
+        d.show()
+        self.app.processEvents()
+        self.assertLessEqual(d.height(), .88 * d.screen().availableGeometry().height())
+        d.tree.setCurrentItem(d.items[0])
+        d._step_item(1)
+        self.assertEqual(d.project.order, [1, 0])
+        d._move_item(d.items[0], d.folder_items[1], 0)
+        self.assertEqual(d.project.triggers[0].category, 1)
+        self.assertEqual(self.path.read_bytes(), self.before)
+        self.assertEqual(self.script.read_bytes(), SCRIPT)
+        d.hide()
 
     def test_failed_compile_recovers_new_and_imported_code_across_close(self):
         d = self.dialog()

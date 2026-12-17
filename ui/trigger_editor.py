@@ -9,6 +9,12 @@ from core.mpq_writer import write_mpq
 from core.regions import read_regions, region_jass_symbols
 from core.jass_diagnostics import check_source, check_types, symbols
 from core import memhack_api
+from core.api_archive_merger import ApiArchiveMerger
+from core.api_inventory import audit
+from core.api_packages import ImportReport, import_packages, package_directory, selection_key
+from ui.api_packages import PackageDialog
+from zipfile import is_zipfile
+from core.compiler_runtime import compiler_temp, command_for, executable
 from core.jass_cleanup import analyse
 from core.trigger_codegen import BlockError
 from ui.trigger_blocks import BlockPanel, VariablesDialog
@@ -33,7 +39,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
     QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
-    QSizePolicy, QTabWidget,
+    QSizePolicy, QTabWidget, QScrollArea,
 )
 
 WORKSPACE_STYLE = """
@@ -755,7 +761,7 @@ class _CompileTask(QRunnable):
         for name in ("common", "blizzard"):
             if not Path(self.scripts[name]).is_file():
                 raise FileNotFoundError(tr("Укажите путь к {name}.j в настройках.", name=name))
-        with tempfile.TemporaryDirectory(prefix="wc3_compile_") as temp:
+        with compiler_temp("wc3_compile_") as temp:
             root = Path(temp)
             source = root / ("input.cj" if self.language == "cjass" else "input.j")
             source.write_bytes(self.text.encode("utf-8"))
@@ -804,7 +810,10 @@ class _CompileTask(QRunnable):
                 shutil.copy2(item, work / item.name)
             elif item.is_dir() and item.name.lower() in {"bin", "lib"}:
                 shutil.copytree(item, work / item.name)
-        return local
+        for binary in work.rglob("*"):
+            if binary.is_file() and binary.suffix.lower() == ".exe":
+                executable(binary)
+        return executable(local)
 
     def _adic_command(self, local, source, root):
         # JNGP's AdicHelper operates on an MPQ in place. Give it only the
@@ -821,6 +830,8 @@ class _CompileTask(QRunnable):
         archive = write_mpq([("war3map.j", source)], root / "input.w3x", hash_table_size=64)
         # This legacy parser expects literal quotes after '=' on the Windows command line.
         command = f'"{local}" /tmcrpre="{helper}" /mappars="{archive}"'
+        if os.name == "posix":
+            command = command_for(local, [f"/tmcrpre={helper}", f"/mappars={archive}"])
         return command, archive
 
     def _run_command(self, kind, source, output, root):
@@ -851,10 +862,13 @@ class _CompileTask(QRunnable):
             # Preserve unused exports and the host map's compatibility directives.
             if kind == "jass" and self.memhack.has_runtime and "--nooptimize" not in args:
                 args.insert(0, "--nooptimize")
-            command = [str(compiler), *args]
+            command = command_for(compiler, args)
         try:
             proc = subprocess.run(command, capture_output=True, cwd=root if adic else work, timeout=180,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            raise CompilerError(tr("Не удалось запустить {name}. Проверьте права, формат файла и Wine. {error}",
+                                   name=compiler.name, error=exc)) from exc
         except subprocess.TimeoutExpired as exc:
             raise CompilerError(tr("{compiler}: превышено время компиляции (180 с).", compiler=compiler.name)) from exc
         status = proc.returncode & 0xffffffff
@@ -889,6 +903,34 @@ def _folder_item(tree, name):
     return item
 
 
+class TriggerTree(QTreeWidget):
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.header().setStretchLastSection(False)
+        self.header().setSectionResizeMode(self.header().ResizeMode.ResizeToContents)
+
+    def dropEvent(self, event):
+        # Move existing items ourselves, keeping editor and tab references valid.
+        event.ignore()
+        src = self.currentItem()
+        dst = self.itemAt(event.position().toPoint())
+        if event.source() != self or not src or not src.parent() or not dst or dst == src:
+            return
+        parent = dst.parent() or dst
+        if parent not in self.host.folder_items.values():
+            return
+        row = parent.childCount()
+        if dst.parent():
+            row = parent.indexOfChild(dst) + int(event.position().y() > self.visualItemRect(dst).center().y())
+        if parent == src.parent() and parent.indexOfChild(src) < row:
+            row -= 1
+        self.host._move_item(src, parent, row)
+
+
 class TriggerEditorDialog(QDialog):
     def __init__(self, path, compiler_paths, compiler_args, script_paths, map_root,
                  parent=None, trigger_data=b"", object_db=None, work_dir=None, catalogue=None,
@@ -917,6 +959,22 @@ class TriggerEditorDialog(QDialog):
                 self.loaded_draft = candidate.draft(self.draft_sources)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 self.draft_error = str(exc)
+        self.preferences = QSettings("wc3tools", "map_editor")
+        self.archive_status = ""
+        self.api_groups = ()
+        self.api_previews = []
+        self.missing_branch = None
+        self._missing_rows = ()
+        self.packages_dir = package_directory()
+        self.packages_key = selection_key(self.work_dir)
+        self.enabled_packages = self.preferences.value(self.packages_key, [], type=list)
+        self.package_report = ImportReport()
+        self.packages_added = False
+        if self.project.structured and not self.project.error and not self.draft_error:
+            self._stage_api(trigger_data)
+            if self.enabled_packages:
+                self._import_packages(trigger_data, self.project.source)
+                self.archive_status = self.package_report.summary()
         self.folder_items = {}
         self.vscode_root = None
         self.external = {}
@@ -953,7 +1011,6 @@ class TriggerEditorDialog(QDialog):
         self.editors, self.items = {}, {}
         self.original = {}
         self._new_files = set()
-        self.preferences = QSettings("wc3tools", "map_editor")
         self.tab_width = max(1, min(16, self.preferences.value("trigger/tab_width", 4, type=int)))
         self.use_spaces = self.preferences.value("trigger/use_spaces", True, type=bool)
         self.auto_complete = self.preferences.value("trigger/auto_complete", True, type=bool)
@@ -965,6 +1022,7 @@ class TriggerEditorDialog(QDialog):
         self.resize(min(1350, area.width() - 32), min(820, area.height() - 64))
 
         root = QVBoxLayout(self)
+        root.setSizeConstraint(root.SizeConstraint.SetNoConstraint)
         root.setContentsMargins(8, 6, 8, 3)
         root.setSpacing(5)
         toolbar = QHBoxLayout()
@@ -1027,6 +1085,8 @@ class TriggerEditorDialog(QDialog):
         menu.addAction(icon("cleanup"), tr("Предпросмотр очистки…"), self._preview_cleanup)
         menu.addAction(icon("report"), tr("Отчёт об очистке…"), self._report_cleanup)
         menu.addAction(icon("folder"), tr("Указать папку NewGen…"), self._newgen_folder)
+        self.package_action = menu.addAction(icon("folder"), tr("Пакеты API…"), self._manage_packages)
+        menu.addAction(icon("report"), tr("Сверить библиотеки TriggerAPI…"), self._audit_api)
         menu.addAction(icon("check"), tr("Состояние MemHack v1.7…"), self._memhack_status)
         self.sidebar_button = QToolButton()
         tool_icon(self.sidebar_button, "folder")
@@ -1071,7 +1131,9 @@ class TriggerEditorDialog(QDialog):
 
         vertical = QSplitter(Qt.Orientation.Vertical)
         horizontal = QSplitter(Qt.Orientation.Horizontal)
-        self.tree = QTreeWidget()
+        self.tree = TriggerTree(self)
+        self.tree.itemActivated.connect(self._preview_api_source)
+        self._live_timer.timeout.connect(self._refresh_missing)
         self.tree.setHeaderLabel(tr("ПРОВОДНИК · ТРИГГЕРЫ"))
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
@@ -1083,7 +1145,19 @@ class TriggerEditorDialog(QDialog):
         self.empty_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stack.addWidget(self.empty_page)
         sidebar = self.sidebar = QSplitter(Qt.Orientation.Vertical)
-        sidebar.addWidget(self.tree)
+        explorer = QWidget()
+        layout = QVBoxLayout(explorer)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.tree, 1)
+        self.move_buttons = QWidget()
+        buttons = QHBoxLayout(self.move_buttons)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        for step, title in ((-1, tr("Вверх")), (1, tr("Вниз"))):
+            button = QPushButton(title)
+            button.clicked.connect(lambda _, delta=step: self._step_item(delta))
+            buttons.addWidget(button)
+        layout.addWidget(self.move_buttons)
+        sidebar.addWidget(explorer)
         self.outline = QTreeWidget()
         self.outline.setHeaderLabels([tr("СИМВОЛЫ"), tr("Строка")])
         self.outline.setRootIsDecorated(True)
@@ -1270,7 +1344,8 @@ class TriggerEditorDialog(QDialog):
             self.folder_items = {key: _folder_item(self.tree, name)
                        for key, name in self.project.folders.items()
                        if key not in self.project.deleted_folders}
-            for index, trigger in enumerate(self.project.triggers):
+            for index in self.project.order:
+                trigger = self.project.triggers[index]
                 if index in self.project.deleted_triggers:
                     continue
                 suffix = "" if trigger.enabled else tr(" (отключён)")
@@ -1291,7 +1366,9 @@ class TriggerEditorDialog(QDialog):
                        self.draft_sources.get(self.project.GENERATED, self.project.script),
                        tr("Текущий игровой скрипт") if self.project.structured else "",
                        read_only=self.project.structured)
+        self._refresh_missing()
         self.tree.expandAll()
+        QTimer.singleShot(0, self._fit_screen)
         self.tree.currentItemChanged.connect(self._select)
         first = next(iter(self.items.values()))
         self.tree.setCurrentItem(first)
@@ -1315,8 +1392,154 @@ class TriggerEditorDialog(QDialog):
             self.status.setText(tr("Исходники триггеров недоступны · {error}", error=self.project.error))
         elif self.draft_error:
             self.status.setText(tr("Черновик недоступен · {error} · {path}", error=self.draft_error, path=self.draft_path))
+        elif self.archive_status:
+            self.status.setText(self.archive_status)
         elif self.loaded_draft:
             self.status.setText(tr("Открыт черновик триггеров"))
+
+    def _import_packages(self, trigger_data, edits):
+        try:
+            self.package_report = import_packages(self.project, self.packages_dir, self.enabled_packages,
+                                                  trigger_data, edits)
+        except (OSError, ValueError) as exc:
+            self.package_report = ImportReport(notes=[str(exc)])
+        self.packages_added |= bool(self.package_report.added)
+
+    def _manage_packages(self):
+        dialog = PackageDialog(self, self.packages_dir, self.enabled_packages, self.package_report)
+        if not dialog.exec():
+            return
+        self.enabled_packages = dialog.selected()
+        self.preferences.setValue(self.packages_key, self.enabled_packages)
+        self._import_packages(self.trigger_data, self._snapshot())
+        for index in self.package_report.added:
+            trigger = self.project.triggers[index]
+            key = trigger.category
+            if key not in self.folder_items:
+                self.folder_items[key] = _folder_item(self.tree, self.project.folders[key])
+            if index in self.project.blocks:
+                self._add_blocks(index)
+            else:
+                self._add_file(trigger.name + ".j", index, self.project.source[index],
+                               trigger.description, folder=self.folder_items[key])
+            self.folder_items[key].setExpanded(True)
+        if self.package_report.added:
+            self.tree.setCurrentItem(self.items[self.package_report.added[0]])
+            self._reschedule()
+            self._set_busy(False)
+            QTimer.singleShot(0, self._fit_screen)
+        self.status.setText(self.package_report.summary())
+        if self.package_report.notes:
+            self._view_text(tr("Пакеты API · отчёт об импорте"),
+                            "\n".join([self.package_report.summary(), *self.package_report.notes]))
+
+    def _refresh_missing(self):
+        if not self.api_groups:
+            return
+        report = audit(self.map_root, project=self.project, edits=self._snapshot(), groups=self.api_groups)
+        self._show_missing(report)
+
+    def _show_missing(self, report):
+        self.api_groups = report.groups
+        rows = report.missing_groups()
+        if rows == self._missing_rows:
+            return
+        self._missing_rows = rows
+        if self.missing_branch is not None:
+            self.tree.takeTopLevelItem(self.tree.indexOfTopLevelItem(self.missing_branch))
+            self.missing_branch = None
+        if not rows:
+            return
+        title = tr("TriggerAPI · просмотр ({count})", count=len(rows))
+        branch = self.missing_branch = _folder_item(self.tree, title)
+        branch.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        hint = tr("Откройте двойным щелчком или Enter. Исходники для просмотра не входят в сборку.")
+        branch.setToolTip(0, hint)
+        for source_id, label, names in rows:
+            child = QTreeWidgetItem(branch, [label + " · " + ", ".join(names)])
+            child.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            child.setData(0, Qt.ItemDataRole.UserRole + 1, source_id)
+            child.setIcon(0, icon("vjass"))
+            child.setToolTip(0, hint + "\n" + "\n".join(names))
+        branch.setExpanded(True)
+
+    def _preview_api_source(self, item, column=0):
+        if self.missing_branch is None or item.parent() != self.missing_branch:
+            return
+        source_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
+        title = tr("TriggerAPI · {name} · только чтение", name=self.api_groups[source_id][0])
+        self._view_text(title, self.api_previews[source_id], jass=True)
+
+    def _audit_api(self):
+        previews = []
+        report = audit(self.map_root, self.trigger_data, project=self.project, edits=self._snapshot(),
+                       previews=previews)
+        self.api_previews = previews if not report.error else []
+        self._show_missing(report)
+        self.status.setText(report.summary)
+        self._view_text(tr("TriggerAPI · текущие исходники"), report.text())
+
+    def _stage_api(self, trigger_data):
+        archive = ApiArchiveMerger()
+        if not is_zipfile(archive.path):
+            report = audit(self.map_root, trigger_data, archive=archive, project=self.project,
+                           edits=self.project.source, previews=self.api_previews)
+            self.api_groups = report.groups
+            if report.error:
+                self.api_previews.clear()
+            self.archive_status = report.summary
+            if report.missing_groups():
+                self.archive_status += tr(" · недостающие библиотеки доступны для просмотра")
+            return
+        detected = False
+        if self.preferences.value("trigger/api_conditional", True, type=bool):
+            try:
+                code = "\n".join([self.project.script, *self.project.source.values()])
+                detected = bool(memhack_api.plan(code).calls)
+            except (OSError, ValueError, RuntimeError):
+                detected = False
+        # A negative/unavailable check uses the same unconditional ZIP merge.
+        try:
+            count = archive.merge(self.project, trigger_data,
+                        update=self.preferences.value("trigger/api_update", False, type=bool))
+            if count:
+                mode = tr("API обнаружен") if detected else tr("Безусловный импорт API")
+                self.archive_status = tr("{mode} · добавлено или обновлено: {count}", mode=mode, count=count)
+        except (OSError, ValueError, RuntimeError, RecursionError) as exc:
+            self.archive_status = tr("Импорт API пропущен · {error}", error=exc)
+
+    def _fit_screen(self):
+        area = self.screen().availableGeometry()
+        self.setMaximumHeight(int(area.height() * .88))
+        self.resize(min(self.width(), area.width() - 24), min(self.height(), self.maximumHeight()))
+        frame = self.frameGeometry()
+        frame.moveCenter(area.center())
+        self.move(frame.topLeft())
+
+    def _step_item(self, step):
+        item = self.tree.currentItem()
+        if item and item.parent():
+            parent = item.parent()
+            row = parent.indexOfChild(item) + step
+            if 0 <= row < parent.childCount():
+                self._move_item(item, parent, row)
+
+    def _move_item(self, item, parent, row):
+        old = item.parent()
+        if old not in self.folder_items.values() or parent not in self.folder_items.values():
+            return
+        if old == parent and row == old.indexOfChild(item):
+            return
+        index = item.data(0, Qt.ItemDataRole.UserRole)
+        category = next(k for k, folder in self.folder_items.items() if folder == parent)
+        self.project.move(index, category, row)
+        old.takeChild(old.indexOfChild(item))
+        parent.insertChild(row, item)
+        parent.setExpanded(True)
+        self.tree.setCurrentItem(item)
+        self._reschedule()
+        self._set_busy(False)
+        self.status.setText(tr("Порядок триггеров изменён"))
 
     def _active_editor(self):
         return next((editor for page, editor in self.editors.values()
@@ -1594,6 +1817,11 @@ class TriggerEditorDialog(QDialog):
         form.addRow(tr("Ширина табуляции"), width)
         form.addRow(spaces)
         form.addRow(automatic)
+        conditional = QCheckBox(tr("Проверять вызовы API перед импортом (при отсутствии — импортировать всё)"))
+        update = QCheckBox(tr("Обновлять существующие исходники в папке TriggerAPI"))
+        for key, box, default in (("api_conditional", conditional, True), ("api_update", update, False)):
+            box.setChecked(self.preferences.value("trigger/" + key, default, type=bool))
+            form.addRow(box)
         hint = QLabel(tr("Ctrl+Space — подсказки · Ctrl+/ — комментарий · Ctrl+G — строка"))
         form.addRow(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -1604,7 +1832,8 @@ class TriggerEditorDialog(QDialog):
             return
         self.tab_width, self.use_spaces, self.auto_complete = width.value(), spaces.isChecked(), automatic.isChecked()
         for key, value in (("tab_width", self.tab_width), ("use_spaces", self.use_spaces),
-                           ("auto_complete", self.auto_complete)):
+                           ("auto_complete", self.auto_complete), ("api_conditional", conditional.isChecked()),
+                           ("api_update", update.isChecked())):
             self.preferences.setValue(f"trigger/{key}", value)
         for _, editor in self.editors.values():
             editor.configure(self.tab_width, self.use_spaces, self.auto_complete)
@@ -1706,6 +1935,13 @@ class TriggerEditorDialog(QDialog):
 
     def _tree_menu(self, point):
         item = self.tree.itemAt(point)
+        if item and self.missing_branch and (item == self.missing_branch or item.parent() == self.missing_branch):
+            menu = QMenu(self.tree)
+            if item.parent() == self.missing_branch:
+                menu.addAction(icon("vjass"), tr("Просмотреть исходник…"), lambda: self._preview_api_source(item))
+            menu.addAction(icon("report"), tr("Сверить библиотеки TriggerAPI…"), self._audit_api)
+            menu.exec(self.tree.viewport().mapToGlobal(point))
+            return
         if item is not None:
             self.tree.setCurrentItem(item)
         menu = QMenu(self.tree)
@@ -1943,6 +2179,7 @@ class TriggerEditorDialog(QDialog):
             cursor.insertText("\n\n" + "\n".join(part for part in
                               (comment, donor.source[donor.HEADER]) if part))
         self.tree.expandAll()
+        QTimer.singleShot(0, self._fit_screen)
         if added:
             self.tree.setCurrentItem(self.items[added[0]])
         self._set_busy(False)
@@ -2211,7 +2448,11 @@ class TriggerEditorDialog(QDialog):
             label = QLabel(description)
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
-            layout.addWidget(label)
+            description_box = QScrollArea()
+            description_box.setWidgetResizable(True)
+            description_box.setWidget(label)
+            description_box.setMaximumHeight(min(84, label.heightForWidth(650) + 12))
+            layout.addWidget(description_box)
         editor = _SourceEdit(self._completion_symbols, self._map_resource_paths)
         editor.setFont(QFont("Consolas", 11))
         editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -2296,6 +2537,7 @@ class TriggerEditorDialog(QDialog):
         self.stack.setEnabled(not busy)
         self.tabs.setEnabled(not busy)
         self.tree.setEnabled(not busy)
+        self.move_buttons.setEnabled(not busy and self.project.structured and not self.project.error)
         self.outline.setEnabled(not busy)
         self.search_panel.setEnabled(not busy)
         structured = self.project.structured and not self.project.error
@@ -2305,6 +2547,7 @@ class TriggerEditorDialog(QDialog):
         self.folder_button.setEnabled(not busy and structured)
         self.file_button.setEnabled(not busy and structured)
         self.import_button.setEnabled(not busy and structured)
+        self.package_action.setEnabled(not busy and structured and not self.draft_error)
         self.vscode_button.setEnabled(not busy and bool(self.original))
         self.read_button.setEnabled(not busy and bool(self.external))
         self.draft_button.setEnabled(not busy and (bool(self.original) or self.project.structure_changed)
@@ -2545,7 +2788,10 @@ class TriggerEditorDialog(QDialog):
         code.setLayout(source)
         tabs = QTabWidget()
         panel = BlockPanel(self, index)
-        tabs.addTab(panel, icon("visual"), tr("Визуальные блоки"))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+        tabs.addTab(scroll, icon("visual"), tr("Визуальные блоки"))
         tabs.addTab(code, icon("jass"), tr("Просмотр JASS"))
         layout.addWidget(tabs)
         self.block_pages[index] = panel, tabs
@@ -2594,7 +2840,9 @@ class TriggerEditorDialog(QDialog):
                                        text=self.project.triggers[index].name)
         if ok:
             try:
+                self.project.source.update(self._snapshot())
                 self.project.rename(index, name)
+                self._sync_references()
                 self._blocks_changed(index)
             except ValueError as exc:
                 QMessageBox.warning(self, tr("Переименование"), str(exc))
@@ -2642,12 +2890,22 @@ class TriggerEditorDialog(QDialog):
         self.status.setText(tr("Блоки восстановлены") if target == "blocks" else
                             tr("Исходные блоки будут сохранены в резервной копии проекта"))
 
+    def _sync_references(self):
+        for i, code in self.project.source.items():
+            if i in self.original and self.editors[i][1].toPlainText() != code:
+                self.editors[i][1].setPlainText(code)
+        for i, (panel, _) in self.block_pages.items():
+            panel.refresh(dirty=False)
+            self._refresh_preview(i)
+        self.global_types = symbols(self.project.script)[1]
+        self.editors[self.project.GENERATED][1].setPlainText(self.project.script)
+
     def _variables(self):
         dialog = VariablesDialog(self)
         if dialog.exec() and dialog.variables != self.project.variables:
-            self.project.variables = dialog.variables
-            for index in self.block_pages:
-                self._refresh_preview(index)
+            self.project.source.update(self._snapshot())
+            self.project.set_variables(dialog.variables, dialog.original_names)
+            self._sync_references()
             self._reschedule()
             self._set_busy(False)
             self.status.setText(tr("Переменные изменены"))
@@ -2671,15 +2929,19 @@ class TriggerEditorDialog(QDialog):
                           *(f"{line}   +  {msg}" for line, msg in report.fixes),
                           *(f"{line}   ⚠  {msg}" for line, msg in report.warnings)])
 
-    def _view_text(self, title, text):
+    def _view_text(self, title, text, *, jass=False):
         dialog = QDialog(self)
         dialog.setWindowTitle(title)
-        dialog.resize(850, 580)
+        area = self.screen().availableGeometry()
+        dialog.resize(min(850, area.width() - 24), min(580, int(area.height() * .88)))
         layout = QVBoxLayout(dialog)
         view = QPlainTextEdit()
         view.setReadOnly(True)
         view.setFont(QFont("Consolas", 10))
         view.setPlainText(text)
+        if jass:
+            view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            view.highlighter = _Highlighter(view.document())
         layout.addWidget(view)
         close = QPushButton(icon("close"), tr("Закрыть"))
         close.clicked.connect(dialog.accept)
@@ -2715,6 +2977,8 @@ class TriggerEditorDialog(QDialog):
         item.setData(Qt.ItemDataRole.UserRole + 1, id(block))
 
     def _auto_check(self):
+        if self.packages_added:
+            return  # Only explicit compiler runs for newly imported packages.
         if (self._closing or self._task is not None or not self.live_check.isChecked()
                 or self.project.error or self.language.currentData() == "cjass"):
             return

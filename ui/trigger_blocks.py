@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 from core.trigger_blocks import Argument, Block, GROUPS, RAW_TYPES, Variable
 from core import memhack_api
+from core.trigger_names import identifier
 from core.trigger_codegen import Generator, BlockError
 from core.regions import read_regions, region_jass_symbols
 from core.map_to_db import parse_wts
@@ -527,6 +528,7 @@ class VariablesDialog(QDialog):
         self.setWindowIcon(icon("variable"))
         self.resize(690, 470)
         self.variables = deepcopy(self.project.variables)
+        self.original_names = [v.name for v in self.variables]
         layout = QVBoxLayout(self)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([tr("Имя"), tr("Тип"), tr("Размер"), tr("Начальное значение")])
@@ -555,7 +557,7 @@ class VariablesDialog(QDialog):
         i = self.tree.indexOfTopLevelItem(self.tree.currentItem())
         if i < 0:
             return []
-        name = self.variables[i].name
+        name = self.original_names[i] or self.variables[i].name
         uses = []
         for index, code in self.host._snapshot().items():
             if re.search(rf"\budg_{re.escape(name)}\b", code):
@@ -574,6 +576,7 @@ class VariablesDialog(QDialog):
         i = self.tree.indexOfTopLevelItem(self.tree.currentItem())
         if i >= 0 and not self.uses():
             self.variables.pop(i)
+            self.original_names.pop(i)
             self.refresh()
 
     def edit(self, new):
@@ -585,7 +588,6 @@ class VariablesDialog(QDialog):
         dialog.setWindowTitle(tr("Переменная карты"))
         form = QFormLayout(dialog)
         name, typ = QLineEdit(v.name), QComboBox()
-        name.setReadOnly(not new)
         for key, (_, title, allowed) in self.project.catalogue.types.items():
             if allowed or key == v.type:
                 typ.addItem(f"{key} · {title}", key)
@@ -608,11 +610,12 @@ class VariablesDialog(QDialog):
         controls(dialog, form)
         while dialog.exec():
             key = name.text().strip()
-            if not re.fullmatch("[A-Za-z][A-Za-z0-9_]*", key) or any(
+            if not key or any(
                     var.name.casefold() == key.casefold() and (new or pos != i)
                     for pos, var in enumerate(self.variables)):
-                QMessageBox.warning(self, tr("Переменная"), tr("Введите уникальное имя из латинских букв, цифр и подчёркиваний."))
+                QMessageBox.warning(self, tr("Переменная"), tr("Введите уникальное имя переменной."))
                 continue
+            key = identifier(key, (var.name for pos, var in enumerate(self.variables) if new or pos != i))
             data = replace(v, name=key, type=typ.currentData(), array=int(array.isChecked()),
                            size=size.value(), initialized=int(initial.isChecked()),
                            value=value.text() if initial.isChecked() else "")
@@ -624,6 +627,7 @@ class VariablesDialog(QDialog):
                 continue
             if new:
                 self.variables.append(data)
+                self.original_names.append(None)
             else:
                 self.variables[i] = data
             self.refresh()

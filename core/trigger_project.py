@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from dataclasses import dataclass, replace
 from pathlib import Path
 from utils.i18n import tr
+from core.trigger_names import identifier, rewrite
+from core.compiler_runtime import compiler_temp, command_for, executable
 
 
 class Reader:
@@ -77,7 +79,7 @@ class Trigger:
 
     @property
     def symbol(self):
-        return re.sub(r"[^a-zA-Z0-9_]", "_", self.name)
+        return identifier(self.name)
 
 
 def read_wtg(data, signatures):
@@ -176,6 +178,8 @@ class TriggerProject:
         self.source = {}
         self.folders = {}
         self.triggers = []
+        self.order = []
+        self.references_changed = False
         self.error = ""
         self.pending_folders = {}
         self.deleted_folders = set()
@@ -192,6 +196,7 @@ class TriggerProject:
              self.variable_records, self.blocks, self.variables) = read_wtg(
                 self.wtg_bytes, argument_counts(trigger_data))
             self.original_trigger_count = len(self.triggers)
+            self.order = list(range(len(self.triggers)))
             self.old_triggers = list(self.triggers)
             self.old_variables = [replace(v) for v in self.variables]
             if len(self.triggers) != len(self.bodies):
@@ -209,8 +214,95 @@ class TriggerProject:
                 legacy = [line for line in imports.findall(self.script) if line.strip() not in known]
                 if legacy:
                     self.source[self.HEADER] = "\n".join([*legacy, self.source[self.HEADER]])
+            self._normalize_names()
         except (ValueError, OSError, RecursionError) as exc:
             self.error = str(exc)
+
+    def _normalize_names(self):
+        triggers, variables = {}, {}
+        used = set()
+        # Reserve existing Latin names before allocating transliterations.
+        for i, t in sorted(enumerate(self.triggers), key=lambda pair: pair[1].name != pair[1].symbol):
+            if t.comment:
+                continue
+            symbol = identifier(t.name, used)
+            used.add(symbol)
+            if symbol != t.symbol:
+                self.triggers[i] = replace(t, name=symbol)
+                self.changed.add(i)
+            legacy = re.sub("[^a-zA-Z0-9_]", "_", t.name)
+            for old in (legacy, t.name):
+                if old != symbol and old not in used:
+                    triggers.setdefault(old, symbol)
+        used.clear()
+        for v in sorted(self.variables, key=lambda var: var.name != identifier(var.name)):
+            name = identifier(v.name, used)
+            used.add(name)
+            if name != v.name:
+                variables[v.name] = name
+                variables.setdefault(re.sub("[^a-zA-Z0-9_]", "_", v.name), name)
+                v.name = name
+        self._references(triggers, variables)
+
+    def _references(self, triggers, variables):
+        if not triggers and not variables:
+            return
+        # Protect longer names (e.g. Trig_A_B_Actions when A is renamed).
+        if triggers:
+            prefixes = tuple(k + "_" for k in triggers)
+            for t in self.triggers:
+                if not t.comment and t.symbol.startswith(prefixes):
+                    triggers.setdefault(t.symbol, t.symbol)
+        script = rewrite(self.script, triggers, variables)
+        if script != self.script:
+            self.script = script
+            self.references_changed = True
+        for i, code in self.source.items():
+            self.source[i] = rewrite(code, triggers, variables)
+            if self.source[i] != code:
+                self.references_changed = True
+        for i, nodes in self.blocks.items():
+            for root in nodes:
+                for block in root.walk():
+                    for arg in block.arguments:
+                        while arg:
+                            old = arg.value
+                            if arg.kind == 1:
+                                arg.value = variables.get(old, rewrite(old, triggers, variables))
+                            elif block.name == "CustomScriptCode":
+                                arg.value = rewrite(old, triggers, variables)
+                            if old != arg.value:
+                                self.changed.add(i)
+                            arg = arg.index
+
+    def move(self, index, category, row):
+        """Insert at a visible row without changing the IDs used by open tabs."""
+        if index not in self.order or index in self.deleted_triggers:
+            raise ValueError(tr("Триггер не найден."))
+        if category not in self.folders or category in self.deleted_folders:
+            raise ValueError(tr("Папка не найдена."))
+        siblings = [i for i in self.order if i != index and i not in self.deleted_triggers
+                    and self.triggers[i].category == category]
+        if not 0 <= row <= len(siblings):
+            raise ValueError(tr("Недопустимая позиция триггера."))
+        self.order.remove(index)
+        if row < len(siblings):
+            position = self.order.index(siblings[row])
+        elif siblings:
+            position = self.order.index(siblings[-1]) + 1
+        else:
+            later = list(self.folders)[list(self.folders).index(category) + 1:]
+            position = next((pos for pos, i in enumerate(self.order)
+                             if self.triggers[i].category in later), len(self.order))
+        self.order.insert(position, index)
+        if category != self.triggers[index].category:
+            self.touch(index, category=category)
+
+    def set_variables(self, variables, original_names):
+        renames = {old: var.name for old, var in zip(original_names, variables)
+                   if old and old != var.name}
+        self.variables = variables
+        self._references({}, renames)
 
     def filename(self, index):
         if index == self.GENERATED:
@@ -227,6 +319,8 @@ class TriggerProject:
     def draft(self, edits):
         return {
             "base": self.draft_base(),
+            "order": self.order.copy(),
+            "script": self.script if self.references_changed else None,
             "modified": {str(i): [asdict(self.triggers[i]), [asdict(b) for b in self.blocks.get(i, [])]]
                          for i in self.changed},
             "variables": [asdict(v) for v in self.variables],
@@ -268,6 +362,15 @@ class TriggerProject:
             elif not trigger.comment:
                 self.blocks[index] = [Block.load(n) for n in nodes]
                 self.source.pop(index, None)
+        order = draft.get("order", self.order)
+        if sorted(order) != list(range(len(self.triggers))):
+            raise ValueError(tr("Повреждён порядок триггеров."))
+        self.order = list(order)
+        if draft.get("script") is not None:
+            if not isinstance(draft["script"], str):
+                raise ValueError(tr("Повреждён текст скрипта в черновике."))
+            self.script = draft["script"]
+            self.references_changed = True
         if "variables" in draft:
             self.variables = [Variable(**v) for v in draft["variables"]]
         self.retired = set(draft.get("retired", []))
@@ -295,7 +398,9 @@ class TriggerProject:
 
     @property
     def structure_changed(self):
-        return bool(self.changed or self.variables != self.old_variables or self.pending_folders or self.deleted_folders or self.deleted_triggers
+        return bool(self.references_changed or self.order != list(range(len(self.triggers)))
+                    or self.changed or self.variables != self.old_variables
+                    or self.pending_folders or self.deleted_folders or self.deleted_triggers
                     or len(self.triggers) != self.original_trigger_count)
 
     def add_folder(self, name):
@@ -310,13 +415,10 @@ class TriggerProject:
 
     def add_source(self, name, category, language):
         name = name.strip().removesuffix(".j")
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
-            raise ValueError(tr("Имя файла должно начинаться с латинской буквы и содержать лишь буквы, цифры или подчёркивания."))
-        if any(name.casefold() == trigger.symbol.casefold() for trigger in self.triggers):
-            raise ValueError(tr("Триггер с таким именем уже существует."))
+        name = self._unique_name(name)
         if category not in self.folders or category in self.deleted_folders:
             raise ValueError(tr("Выберите папку для триггера."))
-        code = f"library {name}\n\nendlibrary\n" if language != "jass" else f"// {name}\n"
+        code = f"library {identifier(name)}\n\nendlibrary\n" if language != "jass" else f"// {name}\n"
         return self._append_trigger(Trigger(name, "", category, True, False, True, False), code)
 
     def add_gui(self, name, category, nodes=None):
@@ -334,13 +436,23 @@ class TriggerProject:
         self.triggers[index] = replace(self.triggers[index], **changes)
         self.changed.add(index)
 
-    def rename(self, index, name):
+    def _unique_name(self, name, exclude=None):
         name = name.strip()
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or any(
-                i != index and t.symbol.casefold() == name.casefold() for i, t in enumerate(self.triggers)):
-            raise ValueError(tr("Введите уникальное имя из латинских букв, цифр и подчёркиваний."))
-        self.retired.add(self.triggers[index].symbol)
+        if not name or any(c in name for c in "\x00/\\\n\r") or name in (".", ".."):
+            raise ValueError(tr("Введите корректное имя триггера."))
+        others = [t for i, t in enumerate(self.triggers) if i != exclude and not t.comment]
+        if any(t.name.casefold() == name.casefold() for t in others):
+            raise ValueError(tr("Триггер с таким именем уже существует."))
+        symbol = identifier(name, (t.symbol for t in others))
+        return name if symbol == identifier(name) else symbol
+
+    def rename(self, index, name):
+        name = self._unique_name(name, index)
+        old = self.triggers[index].symbol
         self.touch(index, name=name)
+        if old != self.triggers[index].symbol:
+            self.retired.add(old)
+            self._references({old: self.triggers[index].symbol}, {})
 
     def generate(self, index, vjass=False):
         gen = Generator(self.catalogue, self.variables, self.triggers[index], vjass)
@@ -379,6 +491,7 @@ class TriggerProject:
 
     def _append_trigger(self, trigger, code):
         index = len(self.triggers)
+        self.order.append(index)
         self.triggers.append(trigger)
         self.bodies.append(b"")
         if not trigger.comment:
@@ -475,7 +588,7 @@ class TriggerProject:
                          *(record for key, record in folders.items() if key not in self.deleted_folders),
                          variables,
                          struct.pack("<i", len(triggers) - len(self.deleted_triggers)),
-                         *(record for index, record in enumerate(triggers)
+                         *(triggers[index] for index in self.order
                            if index not in self.deleted_triggers)))
 
     def serialize(self, edits):
@@ -493,7 +606,7 @@ class TriggerProject:
         if self.version:
             result.extend((self.comment + b"\0", blob(self.HEADER, self.header)))
         result.append(struct.pack("<i", len(self.bodies) - len(self.deleted_triggers)))
-        result.extend(blob(index, raw) for index, raw in enumerate(self.bodies)
+        result.extend(blob(index, self.bodies[index]) for index in self.order
                       if index not in self.deleted_triggers)
         return b"".join(result)
 
@@ -573,26 +686,55 @@ class TriggerProject:
             generated_globals = [s for s in generated_globals if declarations.match(s)[1] not in
                                  {"udg_" + n for n in names_changed}]
             init_vars = self.variable_code(names_changed, generated_globals)
-        existing = {declarations.match(s)[1] for s in generated_globals}
-        for i, trigger in enumerate(self.triggers):
-            handle = "gg_trg_" + trigger.symbol
-            if (i not in self.deleted_triggers and trigger.enabled and handle not in existing
-                    and re.search(rf"\b{handle}\b", edits.get(i, ""))
-                    and not re.search(rf"\btrigger\s+{handle}\b", edits.get(i, ""))):
-                generated_globals.append(f"    trigger {handle} = null")
-                existing.add(handle)
+        # Preserve untouched World Editor functions verbatim in their model slots.
+        owners = {t.symbol: i for i, t in enumerate(self.triggers)
+                  if not t.comment and t.enabled and i not in self.deleted_triggers}
+        for match in functions:
+            name = match[1]
+            action = trigger_function.match(name) if trigger_function else None
+            symbol = action[1] if action else name.removeprefix("InitTrig_") if name.startswith("InitTrig_") else None
+            i = owners.get(symbol)
+            if i is not None and symbol not in skipped:
+                edits[i] = edits.get(i, "") + match[0].strip() + "\n"
+        # Custom WCT sources can carry their own globals. Avoid copying a
+        # second declaration from the last compiled map on the next save.
+        declared = {handle for i, text in edits.items() if i not in self.deleted_triggers
+                    and (i < 0 or self.triggers[i].enabled)
+                    for handle in re.findall(r"(?m)^[ \t]*trigger\s+(gg_trg_\w+)\b", text)}
+        generated_globals = [line for line in generated_globals if declarations.match(line)[1] not in declared]
+        existing = declared | {declarations.match(s)[1] for s in generated_globals}
+        for i in self.order:
+            trigger = self.triggers[i]
+            if i in self.deleted_triggers or not trigger.enabled or i not in edits:
+                continue
+            handles = {"gg_trg_" + trigger.symbol}
+            if self.folders[trigger.category].casefold() == "triggerapi":
+                handles.update("gg_trg_" + name for name in re.findall(
+                    r"(?m)^\s*function\s+InitTrig_(\w+)\s+takes\b", edits[i]))
+            for handle in sorted(handles - existing):
+                if re.search(rf"\b{handle}\b", edits[i]):
+                    generated_globals.append(f"    trigger {handle} = null")
+                    existing.add(handle)
         parts = ["globals\n" + "\n".join(generated_globals) + "\nendglobals\n"]
         spans = []
         source_functions = set()
+        init_order = {}
         initializers = set()
         line = parts[0].count("\n") + 1
-        for index in (self.HEADER, *range(len(self.triggers))):
+        for index in (self.HEADER, *self.order):
             if index in self.deleted_triggers or index not in edits or (index >= 0 and not self.triggers[index].enabled):
                 continue
             code = edits[index].replace("\r\n", "\n")
             # A custom trigger may own several free functions besides InitTrig_*.
             # JassHelper sometimes emits those after InitGlobals in war3map.j.
-            source_functions.update(m[1] for m in FUNCTION.finditer(code))
+            for match in FUNCTION.finditer(code):
+                function = match[1]
+                source_functions.add(function)
+                if index >= 0 and function.startswith("InitTrig_"):
+                    trigger = self.triggers[index]
+                    if (function == "InitTrig_" + trigger.symbol or
+                            self.folders[trigger.category].casefold() == "triggerapi"):
+                        init_order.setdefault(function, index)
             for library, function in LIBRARY_INIT.findall(code):
                 initializers.update((f"{library}__{function}", f"{library}___{function}"))
             part = code.rstrip("\n") + "\n"
@@ -602,16 +744,13 @@ class TriggerProject:
             parts.append(part)
 
         terrain_source = "library EvialTerrainPlacementsSource " in self.source.get(self.HEADER, "")
-        imported = [(index, trigger) for index, trigger in enumerate(self.triggers)
-                    if (index >= self.original_trigger_count or index in self.changed) and index not in self.deleted_triggers
-                    and trigger.enabled and not trigger.comment
-                    and re.search(rf"(?m)^\s*function\s+InitTrig_{re.escape(trigger.symbol)}\s+takes\b",
-                                  edits.get(index, ""))]
-        new_init = "".join(f"    call InitTrig_{trigger.symbol}()\n" for _, trigger in imported)
-        new_run = "".join(f"    call ConditionalTriggerExecute(gg_trg_{trigger.symbol})\n"
-                          for index, trigger in imported if trigger.run_on_init
-                          and re.search(rf"\bgg_trg_{re.escape(trigger.symbol)}\b",
-                                        edits.get(index, "")))
+        deleted_inits.update(init_order)
+        new_init = "".join(f"    call {fn}()\n" for fn in init_order)
+        run_handles = ["gg_trg_" + fn.removeprefix("InitTrig_") for fn, i in init_order.items()
+                       if self.triggers[i].run_on_init and
+                       re.search(rf"\bgg_trg_{fn.removeprefix('InitTrig_')}\b", edits[i])]
+        deleted_globals.update(run_handles)
+        new_run = "".join(f"    call ConditionalTriggerExecute({handle})\n" for handle in run_handles)
 
         # Our compiler can place GUI functions before InitGlobals. Preserve
         # those helpers on subsequent saves, just like World Editor functions.
@@ -638,25 +777,34 @@ class TriggerProject:
                 code = TERRAIN_CALL.sub("", code)
             if name == "InitGlobals" and init_vars is not None:
                 code = self.update_initializers(code, names_changed, init_vars)
-            if deleted and name in {"InitCustomTriggers", "RunInitializationTriggers", "main"}:
-                calls = re.compile(r"^\s*call\s+(\w+)\s*\(\s*(\w*)\s*\)")
-                code = "\n".join(line for line in code.splitlines()
-                                 if not ((call := calls.match(line)) and
-                                         (call[1] in deleted_inits or
-                                          call[1] in {"ConditionalTriggerExecute", "TriggerExecute"}
-                                          and call[2] in deleted_globals)))
-            if name == "InitCustomTriggers" and new_init:
-                code = code.rsplit("endfunction", 1)[0] + new_init + "endfunction"
-            if name == "RunInitializationTriggers" and new_run:
-                code = code.rsplit("endfunction", 1)[0] + new_run + "endfunction"
-            if name == "main":
-                missing = ""
-                if not re.search(r"\bcall\s+InitCustomTriggers\s*\(", code):
-                    missing += new_init
-                if not re.search(r"\bcall\s+RunInitializationTriggers\s*\(", code):
-                    missing += new_run
-                if missing:
-                    code = code.rsplit("endfunction", 1)[0] + missing + "endfunction"
+            if name in {"InitCustomTriggers", "RunInitializationTriggers", "main"}:
+                init, run = "", ""
+                if name == "InitCustomTriggers" or (name == "main" and not re.search(
+                        r"\bcall\s+InitCustomTriggers\s*\(", code)):
+                    init = new_init
+                if name == "RunInitializationTriggers" or (name == "main" and not re.search(
+                        r"\bcall\s+RunInitializationTriggers\s*\(", code)):
+                    run = new_run
+                # Keep unrelated lines in place. Replace each chain once, at
+                # its original position, even for maps with calls in main.
+                lines = []
+                for line in code.splitlines():
+                    call = re.match(r"\s*call\s+(\w+)\s*\(\s*(\w*)\s*\)", line)
+                    if call and call[1] in deleted_inits:
+                        lines.extend(init.splitlines())
+                        init = ""
+                        continue
+                    if call and call[1] in {"ConditionalTriggerExecute", "TriggerExecute"} and call[2] in deleted_globals:
+                        lines.extend((init + run).splitlines())
+                        init = run = ""
+                        continue
+                    if call and call[1] == "RunInitializationTriggers":
+                        lines.extend(init.splitlines())
+                        init = ""
+                    if line.strip().startswith("endfunction"):
+                        lines.extend((init + run).splitlines())
+                    lines.append(line)
+                code = "\n".join(lines)
             parts.append(code + "\n")
         return "".join(parts), spans
 
@@ -724,7 +872,7 @@ def verify_game_script(root, helper, scripts):
         return
     if not Path(scripts.get("common", "")).is_file():
         return
-    with TemporaryDirectory(prefix="wc3_map_check_") as temp:
+    with compiler_temp("wc3_map_check_") as temp:
         # Older pJass builds accept only system-encoded command line paths.
         folder = Path(temp)
         script_files = dict(scripts)
@@ -735,7 +883,9 @@ def verify_game_script(root, helper, scripts):
             if Path(source) != copy:
                 copy.write_bytes(Path(source).read_bytes())
             paths.append(str(copy))
-        proc = subprocess.run([str(checker), *paths], capture_output=True, cwd=folder,
+        local = folder / checker.name
+        local.write_bytes(checker.read_bytes())
+        proc = subprocess.run(command_for(executable(local), paths), capture_output=True, cwd=folder,
                               timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode:
             raise ValueError(decode(proc.stdout + b"\n" + proc.stderr).strip()

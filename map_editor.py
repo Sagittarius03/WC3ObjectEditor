@@ -64,6 +64,7 @@ from ui.folder_manager import FolderManagerDialog
 from ui.object_list_picker import ObjectListPickerDialog
 from ui.relationship_graph import RelationshipGraphDialog
 from ui.trigger_editor import TriggerEditorDialog
+from core.api_inventory import audit, LibraryReport
 from ui.field_editors import (
     _guess_editor_kind, configure_int_spin, configure_real_spin,
     populate_choices, DropdownPickerDialog, FlagsPopupDialog,
@@ -726,6 +727,10 @@ class _MapOpenTask(QRunnable):
         try:
             session = MapSession(self.path)
             session.open(use_cache=True)
+            try:
+                session.api_report = audit(session.extracted_dir, AppSettings().trigger_data(session.work_dir))
+            except Exception as exc:
+                session.api_report = LibraryReport(error=str(exc))
             self.signals.finished.emit(session, None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
@@ -2775,6 +2780,9 @@ class MainWindow(QMainWindow):
         self.act_jass_sources.triggered.connect(self._open_jass_sources)
         self.act_trigger_editor = QAction(tr("Редактор триггеров..."), self)
         self.act_trigger_editor.triggered.connect(self._open_trigger_editor)
+        self.act_api_report = QAction(tr("Библиотеки TriggerAPI…"), self)
+        self.act_api_report.triggered.connect(self._show_api_report)
+        self.act_api_report.setEnabled(False)
         self.act_relationship_graph = QAction(tr("Карта связей объектов..."), self)
         self.act_relationship_graph.triggered.connect(self._open_relationship_graph)
 
@@ -2883,6 +2891,7 @@ class MainWindow(QMainWindow):
             self.act_jass,
             self.act_jass_sources,
             self.act_trigger_editor,
+            self.act_api_report,
         ])
         self._add_workbench_menu(tr("Правка"), [self.act_undo, self.act_redo])
 
@@ -3357,6 +3366,8 @@ class MainWindow(QMainWindow):
             return
         try:
             self.session = session
+            self.act_api_report.setText(session.api_report.summary + "…")
+            self.act_api_report.setEnabled(True)
             invalidate_shared_assets(session.extracted_dir)
             self.db = ObjectDB(self.session.db_path)
             self.db.connect()
@@ -3384,7 +3395,7 @@ class MainWindow(QMainWindow):
                 self._start_terrain_preload(self.session)
 
             self.status.showMessage(
-                f"Карта открыта, загружаю дерево: {session.map_path}")
+                f"{session.api_report.summary} · Карта открыта, загружаю дерево: {session.map_path}")
             if self.session._metadata_is_empty():
                 QMessageBox.warning(
                     self, "Метаданные не загружены",
@@ -4036,7 +4047,26 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(False)
         self._set_busy_ui(False)
         self.status.clearMessage()
+        if error is None and self.session is task.session:
+            self.session.api_report = audit(self.session.extracted_dir, task.dialog.trigger_data)
+            self.act_api_report.setText(self.session.api_report.summary + "…")
         task.dialog.finish_trigger_save(changed, error)
+
+    def _show_api_report(self):
+        if self.session is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Библиотеки TriggerAPI · открытая карта"))
+        layout = QVBoxLayout(dialog)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlainText(self.session.api_report.text())
+        layout.addWidget(view)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.resize(620, 460)
+        dialog.exec()
 
     def _open_trigger_editor(self):
         if self._raise_tool("triggers"):
@@ -6630,6 +6660,8 @@ class MainWindow(QMainWindow):
             pass 
             
         self.session = None
+        self.act_api_report.setEnabled(False)
+        self.act_api_report.setText(tr("Библиотеки TriggerAPI…"))
         if session is not None:
             try:
                 if isinstance(session, MapSession):

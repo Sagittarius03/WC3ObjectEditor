@@ -54,9 +54,11 @@ class AppSettings:
         return Path(configured).stem.lower().startswith("pjass")
 
     def trigger_compiler_path(self, language: str) -> str:
-        if language == "jass" and (helper := self._jasshelper_dir()):
-            return str(helper / "clijasshelper.exe")
         configured = self.get(f"trigger_compiler_{language}", "", type_=str) or ""
+        if language == "jass" and (helper := self._jasshelper_dir()):
+            if sys.platform.startswith("linux") and Path(configured).is_file() and not self._uses_pjass_as_compiler():
+                return configured
+            return str(helper / "clijasshelper.exe")
         if language != "jass":
             return configured
         if configured and not self._uses_pjass_as_compiler():
@@ -71,14 +73,18 @@ class AppSettings:
     def trigger_compiler_args(self, language: str) -> str:
         default = ('--scriptonly "{common}" "{blizzard}" "{input}" "{output}"'
                    if language == "jass" else '"{input}" "{output}"')
-        if language == "jass" and (self._jasshelper_dir() or self._uses_pjass_as_compiler()):
+        helper = self._jasshelper_dir()
+        if language == "jass" and (self._uses_pjass_as_compiler() or
+                helper and Path(self.trigger_compiler_path(language)) == helper / "clijasshelper.exe"):
             return default
         return self.get(f"trigger_compiler_args_{language}", default, type_=str) or default
 
     def trigger_script_path(self, name: str) -> str:
         helper = self._jasshelper_dir()
-        if helper and (helper / f"{name}.j").is_file():
-            return str(helper / f"{name}.j")
+        if helper:
+            for candidate in helper.iterdir():
+                if candidate.name.casefold() == f"{name}.j".casefold() and candidate.is_file():
+                    return str(candidate)
         configured = self.get(f"trigger_script_{name}", "", type_=str) or ""
         if configured and Path(configured).is_file():
             return configured
@@ -87,9 +93,6 @@ class AppSettings:
             candidate = root / "Work" / archive / "Scripts" / f"{name}.j"
             if candidate.is_file():
                 return str(candidate)
-        helper = self._jasshelper_dir()
-        if helper and (helper / f"{name}.j").is_file():
-            return str(helper / f"{name}.j")
         return configured
 
     def trigger_data(self, work_dir: Path) -> bytes:
@@ -296,7 +299,7 @@ class SettingsDialog(QDialog):
         for language, title in (("jass", "JassHelper"), ("cjass", tr("Компилятор cJass"))):
             edit = QLineEdit(settings.trigger_compiler_path(language))
             button = QPushButton(tr("Выбрать..."))
-            if language == "jass" and settings._jasshelper_dir():
+            if language == "jass" and settings._jasshelper_dir() and not sys.platform.startswith("linux"):
                 edit.setReadOnly(True)
                 edit.setToolTip(tr("Встроенный JassHelper и pJass"))
                 button.setEnabled(False)
@@ -305,7 +308,7 @@ class SettingsDialog(QDialog):
             form.addRow(f"{title}:", row)
             self.compiler_edits[language] = edit
             args = QLineEdit(settings.trigger_compiler_args(language))
-            if language == "jass" and settings._jasshelper_dir():
+            if language == "jass" and settings._jasshelper_dir() and not sys.platform.startswith("linux"):
                 args.setReadOnly(True)
             if language == "cjass":
                 def update_adic_hint(path, field=args):

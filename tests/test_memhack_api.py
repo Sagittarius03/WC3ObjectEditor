@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QTabBar, QWidget
 from core import memhack_api as api
 from core.trigger_blocks import Catalogue, integer, string
 from core.trigger_project import TriggerProject
+from core.api_archive_merger import ApiArchiveMerger
 from ui.trigger_editor import CompilerError, TriggerEditorDialog, _CompileTask
 from ui.trigger_blocks import Picker
 
@@ -138,6 +139,9 @@ class EditorTests(unittest.TestCase):
             b"WTG!" + integer(7) + integer(1) + integer(1) + string("Tests")
             + integer(0) + integer(2) + integer(0) + integer(0))
         (self.root / "war3map.wct").write_bytes(integer(1) + b"\0" + integer(0) + integer(0))
+        # Never read the developer's local archive from an editor test.
+        archive = ApiArchiveMerger(self.root.parent / "Missing.w3x")
+        self.enterContext(patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive))
         self.dialog = TriggerEditorDialog(self.script, {}, {}, {}, self.root)
         self.dialog._live_timer.stop()
         self.addCleanup(self.dialog.deleteLater)
