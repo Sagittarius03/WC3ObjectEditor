@@ -1086,7 +1086,6 @@ class TriggerEditorDialog(QDialog):
         menu.addAction(icon("report"), tr("Отчёт об очистке…"), self._report_cleanup)
         menu.addAction(icon("folder"), tr("Указать папку NewGen…"), self._newgen_folder)
         self.package_action = menu.addAction(icon("folder"), tr("Пакеты API…"), self._manage_packages)
-        menu.addAction(icon("report"), tr("Сверить библиотеки TriggerAPI…"), self._audit_api)
         menu.addAction(icon("check"), tr("Состояние MemHack v1.7…"), self._memhack_status)
         self.sidebar_button = QToolButton()
         tool_icon(self.sidebar_button, "folder")
@@ -1469,15 +1468,6 @@ class TriggerEditorDialog(QDialog):
         source_id = item.data(0, Qt.ItemDataRole.UserRole + 1)
         title = tr("TriggerAPI · {name} · только чтение", name=self.api_groups[source_id][0])
         self._view_text(title, self.api_previews[source_id], jass=True)
-
-    def _audit_api(self):
-        previews = []
-        report = audit(self.map_root, self.trigger_data, project=self.project, edits=self._snapshot(),
-                       previews=previews)
-        self.api_previews = previews if not report.error else []
-        self._show_missing(report)
-        self.status.setText(report.summary)
-        self._view_text(tr("TriggerAPI · текущие исходники"), report.text())
 
     def _stage_api(self, trigger_data):
         archive = ApiArchiveMerger()
@@ -1935,13 +1925,14 @@ class TriggerEditorDialog(QDialog):
 
     def _tree_menu(self, point):
         item = self.tree.itemAt(point)
-        if item and self.missing_branch and (item == self.missing_branch or item.parent() == self.missing_branch):
-            menu = QMenu(self.tree)
+        if item and self.missing_branch:
+            if item == self.missing_branch:
+                return
             if item.parent() == self.missing_branch:
+                menu = QMenu(self.tree)
                 menu.addAction(icon("vjass"), tr("Просмотреть исходник…"), lambda: self._preview_api_source(item))
-            menu.addAction(icon("report"), tr("Сверить библиотеки TriggerAPI…"), self._audit_api)
-            menu.exec(self.tree.viewport().mapToGlobal(point))
-            return
+                menu.exec(self.tree.viewport().mapToGlobal(point))
+                return
         if item is not None:
             self.tree.setCurrentItem(item)
         menu = QMenu(self.tree)
