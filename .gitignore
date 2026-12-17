@@ -11,3 +11,4 @@ __pycache__/
 /migration_stage/
 /wc3_metadata.db.pre-*
 Work/
+**.work
