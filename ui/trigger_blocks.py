@@ -364,6 +364,23 @@ class BlockPanel(QWidget):
             shortcut = QShortcut(QKeySequence(key), self.tree)
             shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
             shortcut.activated.connect(slot)
+        button(tr("⤇ Свернуть всё"), self.collapse_all, row, "collapse")
+        button(tr("⤍ Развернуть"), self.expand_all, row, "expand")
+        # Кнопка запуска/остановки триггера
+        run_button = QPushButton(tr("▶ Запуск"))
+        run_button.setCheckable(True)
+        run_button.setChecked(False)
+        run_button.toolTip = tr("Запуск: Ctrl+Space | Стоп: Ctrl+F4 | F3")
+        row.addWidget(run_button, 1)
+        self.run_button = run_button
+        self.run_button.clicked.connect(self.run_trigger)
+        # Горячие клавиши F2 (переименование), F3 (запуск), Ctrl+Space/Ctrl+F4
+        for keys, slot in (("F2", self.rename), ("F3", self.run_trigger),
+                           ("Ctrl+Space", lambda: self.run_trigger()),
+                           ("Ctrl+F4", lambda: self.stop_trigger())):
+            shortcut = QShortcut(QKeySequence(keys), self.tree)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(slot)
 
     def generator(self):
         return Generator(self.cat, self.project.variables, self.project.triggers[self.index])
@@ -455,6 +472,25 @@ class BlockPanel(QWidget):
                            tr("Отключить") if item.node.enabled else tr("Включить блок"), self.toggle)
             menu.addAction(icon("copy"), tr("Копировать"), self.copy)
             menu.addAction(icon("delete"), tr("Удалить"), self.delete)
+        # Context menu for folding nested trigger structures.
+        collapse_func = lambda: self.collapse_by_type(0, "Function")
+        collapse_cond = lambda: self.collapse_by_type(1, "Condition")
+        collapse_loop = lambda: self.collapse_by_type(2, "Loop")
+        menu.addSeparator()
+        action = menu.addAction(icon("collapse"), tr("Свернуть функции"))
+        action.triggered.connect(collapse_func)
+        action = menu.addAction(icon("expand"), tr("Развернуть функции"))
+        action.triggered.connect(lambda: self.expand_by_type(0, "Function"))
+        menu.addSeparator()
+        action = menu.addAction(icon("collapse"), tr("Свернуть условия"))
+        action.triggered.connect(collapse_cond)
+        action = menu.addAction(icon("expand"), tr("Развернуть условия"))
+        action.triggered.connect(lambda: self.expand_by_type(1, "Condition"))
+        menu.addSeparator()
+        action = menu.addAction(icon("collapse"), tr("Свернуть циклы"))
+        action.triggered.connect(collapse_loop)
+        action = menu.addAction(icon("expand"), tr("Развернуть циклы"))
+        action.triggered.connect(lambda: self.expand_by_type(2, "Loop"))
         if getattr(self.host, "block_clipboard", None) and self.host.block_clipboard.kind == item.kind:
             menu.addAction(icon("paste"), tr("Вставить"), self.paste)
         menu.exec(self.tree.viewport().mapToGlobal(point))
@@ -509,6 +545,106 @@ class BlockPanel(QWidget):
         node = getattr(self.host, "block_clipboard", None)
         if item and node and item.kind == node.kind:
             self.insert(item, deepcopy(node))
+
+    def run(self):
+        """Запустить триггер."""
+        from core import memhack_api
+        
+        trigger = self.project.triggers[self.index]
+        try:
+            # Проверка наличия вызовов API
+            has_calls = hasattr(trigger, 'calls') and trigger.calls is not None and len(trigger.calls) > 0
+            if has_calls:
+                message = tr(
+                    "Готовы запустить триггер.",
+                    f"\n{self.project.filename(self.index)}.j · {trigger.name}"
+                )
+            else:
+                message = tr("Нет вызовов API. Запуск триггера невозможен.")
+            QMessageBox.information(self, tr("Триггер"), message)
+        except Exception as exc:
+            QMessageBox.warning(self, tr("Ошибка запуска"), str(exc))
+
+    def stop_trigger(self):
+        """Остановить запущенный триггер."""
+        from core import memhack_api
+        
+        try:
+            memhack_api.kill_running(self.project.filename(self.index), "war3map.j")
+            QMessageBox.information(self, tr("Запуск"), tr("Триггер остановлен"))
+        except Exception as exc:
+            QMessageBox.warning(self, tr("Ошибка остановки"), str(exc))
+
+    def run_trigger(self):
+        """Запустить/остановить триггер."""
+        if self.run_button.isChecked():
+            # Если кнопка уже включена - останавливаем
+            self.stop_trigger()
+        else:
+            # Иначе запускаем (и переключаем кнопку)
+            self.run_trigger()
+            self.run_button.setChecked(True)
+
+    def rename(self):
+        """Переименовать триггер по имени или файлу."""
+        item = self.tree.currentItem()
+        if not item or not item.node:
+            return
+        trigger = self.project.triggers[self.index]
+        new_name = QInputDialog.getText(
+            self,
+            tr("Переименовать триггер"),
+            f"{trigger.name} ({self.project.filename(self.index)}).j",
+            "war3map.j",
+            tr("Новое имя файла")
+        )
+        if new_name and not new_name.endswith(".j"):
+            new_name += ".j"
+        old_name = self.project.filename(self.index)
+        try:
+            if old_name != self.project._unique_name(new_name):
+                # Обновляем иконку в панели блоков
+                for node in self.project.blocks[self.index]:
+                    spec = self.project.catalogue.defs.get((node.kind, node.name))
+                    item.setIcon(0, block_icon(node.kind, node.name, spec.category if spec else ""))
+                self.refresh()
+            self.project.touch(self.index)
+        except Exception:
+            pass  # Игнорируем ошибки переименования
+
+    def collapse_all(self):
+        """Свернуть все группы и блоки"""
+        for root in self.roots:
+            root.collapsed = True
+        self.refresh(None, dirty=True)
+
+    def expand_all(self):
+        """Развернуть все группы и блоки"""
+        for root in self.roots:
+            root.collapsed = False
+        self.refresh(None, dirty=True)
+
+    def collapse_by_type(self, kind, title):
+        """Свернуть все элементы определённого типа (функции/условия/циклы)"""
+        # Свернуть группы и блоки данного типа
+        for root in self.roots:
+            if root.kind == kind:
+                root.collapsed = True
+            for child in root.nodes:
+                if child.kind == kind and not child.node:
+                    child.collapsed = True
+        self.refresh(None, dirty=True)
+
+    def expand_by_type(self, kind, title):
+        """Развернуть все элементы определённого типа (функции/условия/циклы)"""
+        # Развернуть группы и блоки данного типа
+        for root in self.roots:
+            if root.kind == kind:
+                root.collapsed = False
+            for child in root.nodes:
+                if child.kind == kind and not child.node:
+                    child.collapsed = False
+        self.refresh(None, dirty=True)
 
     def focus_node(self, node):
         item = self.items.get(id(node))

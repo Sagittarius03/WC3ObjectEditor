@@ -32,7 +32,7 @@ import tempfile
 from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QRect, QTimer, QEvent, QRegularExpression
+from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QPoint, QRect, QTimer, QEvent, QRegularExpression
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QSyntaxHighlighter, QTextCursor, QPainter, QKeySequence, QShortcut, QTextFormat, QTextDocument
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
@@ -195,9 +195,30 @@ class _LineNumbers(QWidget):
                 break
             if block.isVisible():
                 painter.setPen(QColor("#f4e5ca" if block == editor.textCursor().block() else "#8791a1"))
-                painter.drawText(0, top, self.width() - 5, editor.fontMetrics().height(),
+                painter.drawText(0, top, self.width() - 17, editor.fontMetrics().height(),
                                  Qt.AlignmentFlag.AlignRight, str(block.blockNumber() + 1))
+                if block.blockNumber() in editor.fold_ranges:
+                    painter.setPen(QColor("#dca94d" if block.blockNumber() in editor.collapsed else "#728093"))
+                    x, y = self.width() - 11, top + 4
+                    if block.blockNumber() in editor.collapsed:
+                        painter.drawLine(x, y, x + 6, y + 4)
+                        painter.drawLine(x + 6, y + 4, x, y + 8)
+                        painter.drawLine(x, y + 8, x, y)
+                    else:
+                        painter.drawLine(x, y, x + 7, y)
+                        painter.drawLine(x + 7, y, x + 3, y + 6)
+                        painter.drawLine(x + 3, y + 6, x, y)
             block = block.next()
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        block = self.editor.cursorForPosition(QPoint(0, int(event.position().y()))).block()
+        if block.isValid() and block.blockNumber() in self.editor.fold_ranges:
+            self.editor.toggle_fold(block.blockNumber())
+        else:
+            self.editor.setTextCursor(QTextCursor(block))
+            self.editor.setFocus()
 
 
 class _SourceOverview(QWidget):
@@ -285,6 +306,12 @@ class _SourceEdit(QPlainTextEdit):
         self.completer.highlighted[str].connect(self._hint)
         self.signatures = {}
         self.problems = {}
+        self.fold_ranges = {}
+        self.collapsed = set()
+        self.textChanged.connect(self._clear_folds)
+        for key, slot in (("Ctrl+Shift+[", self._fold_cursor), ("Ctrl+Shift+]", self._unfold_all)):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(slot)
 
     def viewportEvent(self, event):
         if event.type() == QEvent.Type.ToolTip:
@@ -301,11 +328,84 @@ class _SourceEdit(QPlainTextEdit):
         self._update_gutter()
 
     def _update_gutter(self):
-        width = self.fontMetrics().horizontalAdvance("9") * len(str(self.blockCount())) + 12
+        width = self.fontMetrics().horizontalAdvance("9") * len(str(self.blockCount())) + 26
         self.setViewportMargins(width, 0, 0, 0)
         rect = self.contentsRect()
         self.gutter.setGeometry(QRect(rect.left(), rect.top(), width, rect.height()))
         self.gutter.update()
+
+    def _fold_ranges(self):
+        pairs = {"function": "endfunction", "method": "endmethod", "if": "endif",
+                 "loop": "endloop", "globals": "endglobals", "library": "endlibrary",
+                 "library_once": "endlibrary", "scope": "endscope", "struct": "endstruct",
+                 "interface": "endinterface", "module": "endmodule", "textmacro": "endtextmacro"}
+        closers = {value: {key for key, close in pairs.items() if close == value}
+                   for value in pairs.values()}
+        stack, ranges = [], {}
+        block = self.document().firstBlock()
+        while block.isValid():
+            code = block.text().split("//", 1)[0].strip()
+            match = re.match(r"([A-Za-z_][A-Za-z_0-9]*)\b", code)
+            if match:
+                word = match[1].lower()
+                if word in closers:
+                    openers = closers[word]
+                    pos = next((i for i in range(len(stack) - 1, -1, -1) if stack[i][1] in openers), None)
+                    if pos is not None:
+                        start, _ = stack[pos]
+                        if block.blockNumber() > start + 1:
+                            ranges[start] = block.blockNumber()
+                        del stack[pos:]
+                elif word in pairs and (word != "if" or re.search(r"\bthen\b", code, re.I)):
+                    stack.append((block.blockNumber(), word))
+            block = block.next()
+        return ranges
+
+    def _apply_folds(self):
+        document = self.document()
+        block = document.firstBlock()
+        while block.isValid():
+            block.setVisible(True)
+            block.setLineCount(1)
+            block = block.next()
+        for start in self.collapsed:
+            end = self.fold_ranges.get(start)
+            if end is None:
+                continue
+            for number in range(start + 1, end + 1):
+                block = document.findBlockByNumber(number)
+                if block.isValid():
+                    block.setVisible(False)
+                    block.setLineCount(0)
+        document.markContentsDirty(0, document.characterCount())
+        self.gutter.update()
+        self.viewport().update()
+
+    def toggle_fold(self, line):
+        self.fold_ranges = self._fold_ranges()
+        if line not in self.fold_ranges:
+            return
+        if line in self.collapsed:
+            self.collapsed.remove(line)
+        else:
+            self.collapsed.add(line)
+        self._apply_folds()
+
+    def _fold_cursor(self):
+        line = self.textCursor().blockNumber()
+        self.fold_ranges = self._fold_ranges()
+        if line in self.fold_ranges:
+            self.collapsed.add(line)
+            self._apply_folds()
+
+    def _unfold_all(self):
+        self.collapsed.clear()
+        self._apply_folds()
+
+    def _clear_folds(self):
+        self.collapsed.clear()
+        self.fold_ranges = self._fold_ranges()
+        self._apply_folds()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1000,6 +1100,7 @@ class TriggerEditorDialog(QDialog):
                 self.global_types.update(variables)
         self.api.update(_signatures(self.project.script))
         self.modified = False
+        self._saved_without_compile = False
         self._task = None
         self._resource_paths = None
         self._script_import_paths = ()
@@ -1035,6 +1136,13 @@ class TriggerEditorDialog(QDialog):
         self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
         self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
         self.save_button.setObjectName("compileSave")
+        # Горячая клавиша Ctrl+Enter для компиляции + сохранения
+        save_shortcut = QShortcut(QKeySequence("Ctrl+Enter"), self)
+        save_shortcut.activated.connect(self.save_button.click)
+        self.ignore_errors = QCheckBox(tr("Сохранять при ошибках"))
+        self.ignore_errors.setToolTip(tr("При ошибке компиляции сохранить триггеры и оставить прежний игровой war3map.j."))
+        self.ignore_errors.setChecked(True)
+        toolbar.addWidget(self.ignore_errors)
         self.close_button = QPushButton(icon("close"), tr("Закрыть"))
         toolbar.addWidget(self.language)
         toolbar.addWidget(self.save_button)
@@ -1122,6 +1230,7 @@ class TriggerEditorDialog(QDialog):
                 tr("Добавить курсор — Alt+щелчок, средняя кнопка или Ctrl+Alt+↑ / ↓"),
                 tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
                 tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
+                tr("Свернуть блок кода — стрелка в нумерации строк или Ctrl+Shift+[; развернуть всё — Ctrl+Shift+]"),
                 tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
         actions.addWidget(keys)
@@ -1297,6 +1406,11 @@ class TriggerEditorDialog(QDialog):
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
                              ("Ctrl+Shift+M", self._toggle_problems)):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.activated.connect(action)
+        # Горячие клавиши для запуска триггера: F3 (запуск), Ctrl+Space (запустить), Ctrl+F4 (остановить)
+        for keys, action in (("F3", self._run_selected), ("Ctrl+Space", self._run_selected),
+                             ("Ctrl+F4", self._stop_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
         horizontal.setSizes([285, 1065])
@@ -1952,6 +2066,8 @@ class TriggerEditorDialog(QDialog):
                 menu.addAction(icon("jass"), tr("Просмотреть код"), lambda: self.block_pages[index][1].setCurrentIndex(1))
                 menu.addAction(icon("jass"), tr("Преобразовать в JASS"), lambda: self._convert(index, "jass"))
                 menu.addAction(icon("vjass"), tr("Преобразовать в vJASS"), lambda: self._convert(index, "vjass"))
+            elif isinstance(index, int) and index >= 0 and index in self.original:
+                menu.addAction(icon("edit"), tr("Переименовать файл-триггер…"), lambda: self._rename_gui(index))
             elif index in self.original and index >= 0 and self.project.triggers[index].name in self.project.backups:
                 menu.addAction(icon("undo"), tr("Восстановить визуальные блоки…"), lambda: self._convert(index, "blocks"))
             if index in self.original or index in self.project.blocks:
@@ -2575,10 +2691,16 @@ class TriggerEditorDialog(QDialog):
                 self._source = report.code
         except BlockError as exc:
             self._block_diagnostic(exc.index, exc.block, str(exc))
+            if save and self.ignore_errors.isChecked() and self.project.structured:
+                self._save_unchecked()
+                return
             self._save_failed(tr("Исправьте параметры блока перед сборкой."))
             return
         except (ValueError, OSError) as exc:
             self._diagnostic(str(exc))
+            if save and self.ignore_errors.isChecked() and self.project.structured:
+                self._save_unchecked()
+                return
             self._save_failed(tr("Не удалось подготовить скрипт карты"))
             return
         self._task = _CompileTask(self._source, self.language.currentData(),
@@ -2637,6 +2759,9 @@ class TriggerEditorDialog(QDialog):
         self._set_busy(False)
         if error is not None:
             self._compiler_diagnostics(error, _task)
+            if self._save_on_success and self.ignore_errors.isChecked() and self.project.structured:
+                self._save_unchecked()
+                return
             self._save_failed(tr("Скрипт карты не прошёл проверку"))
             if self._save_on_success and _task.memhack.error:
                 QMessageBox.warning(self, "MemHack v1.7", _task.memhack.error + "\n\n" + self.status.text())
@@ -2678,6 +2803,24 @@ class TriggerEditorDialog(QDialog):
             self.status.setText(tr("Игровой JASS прошёл проверку") if _task.runtime
                                 else tr("Исходники карты прошли компиляцию"))
 
+    def _save_unchecked(self):
+        """Save the assembled JASS even when the external compiler rejected it."""
+        self._saved_without_compile = True
+        try:
+            edits = self._edits
+            # Persist WTG/WCT edits while keeping the map's last known playable script.
+            raw = self.project.script_bytes
+            if self.save_handler is not None:
+                self._set_busy(True)
+                self.status.setText(tr("Запись триггеров без проверки компилятора…"))
+                self._task = self.save_handler(self, self.project, edits, raw)
+                return
+            changed = self.project.write(edits, raw)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.finish_trigger_save(False, exc)
+            return
+        self.finish_trigger_save(changed, None)
+
     def finish_trigger_save(self, changed, error):
         self._task = None
         self._set_busy(False)
@@ -2686,7 +2829,9 @@ class TriggerEditorDialog(QDialog):
             self._save_failed(tr("Не удалось сохранить триггеры"))
             return
         self.modified = changed
-        self.status.setText(tr("Триггеры и игровой скрипт сохранены в карте"))
+        self.status.setText(
+            tr("Триггеры сохранены. Игровой war3map.j оставлен прежним из-за ошибки компиляции.")
+            if self._saved_without_compile else tr("Триггеры и игровой скрипт сохранены в карте"))
         self._mark_saved()
         if self.loaded_draft is not None:
             try:
@@ -2826,15 +2971,64 @@ class TriggerEditorDialog(QDialog):
         self._set_busy(False)
         self.status.setText(tr("Есть несохранённые изменения блоков"))
 
+    def _run_selected(self):
+        """Запустить запущенный триггер или запустить новый."""
+        from core import memhack_api
+        
+        for i, (panel, _) in self.block_pages.items():
+            if panel.run_button.isChecked():
+                # Если триггер уже запущен - останавливаем
+                self._stop_selected(i)
+                return
+        else:
+            # Ни один триггер не запущен - запускаем выделенный
+            pass
+        
+        # Запуск триггера через API
+        for i, (panel, _) in self.block_pages.items():
+            if panel.run_button.isChecked() and panel.run_trigger():
+                return
+        else:
+            # Запуск триггера из текущего файла
+            trigger = self.project.triggers[self.tree.currentItem().data(0, Qt.ItemDataRole.UserRole)]
+            filename = self.project.filename(self._get_index(trigger))
+            try:
+                memhack_api.run(filename, "war3map.j")
+                QMessageBox.information(self, tr("Запуск"), tr("Триггер запущен"))
+            except Exception as exc:
+                QMessageBox.warning(self, tr("Ошибка запуска"), str(exc))
+
+    def _stop_selected(self):
+        """Остановить запущенный триггер."""
+        from core import memhack_api
+        
+        for i, (panel, _) in self.block_pages.items():
+            if panel.run_button.isChecked():
+                # Остановка запущенного триггера
+                try:
+                    memhack_api.kill_running(self.project.filename(i), "war3map.j")
+                    QMessageBox.information(self, tr("Стоп"), tr("Триггер остановлен"))
+                except Exception as exc:
+                    QMessageBox.warning(self, tr("Ошибка остановки"), str(exc))
+                return
+
     def _rename_gui(self, index):
-        name, ok = QInputDialog.getText(self, tr("Переименование"), tr("Имя триггера"),
+        name, ok = QInputDialog.getText(self, tr("Переименование"), tr("Имя файла-триггера"),
                                        text=self.project.triggers[index].name)
         if ok:
             try:
                 self.project.source.update(self._snapshot())
                 self.project.rename(index, name)
                 self._sync_references()
-                self._blocks_changed(index)
+                if index in self.block_pages:
+                    self._blocks_changed(index)
+                else:
+                    suffix = " *" if index in self._new_files or self.editors[index][1].toPlainText() != self.original[index] else ""
+                    label = self.project.triggers[index].name + ".j"
+                    self.items[index].setText(0, label + suffix)
+                    tab = self._tab_for(index)
+                    if tab >= 0:
+                        self.tabs.setTabText(tab, label + ("  ●" if suffix else ""))
             except ValueError as exc:
                 QMessageBox.warning(self, tr("Переименование"), str(exc))
 

@@ -4,7 +4,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QVBoxLayout)
 
-from core.api_packages import packages
+from core.api_packages import package_key, packages
 from utils.i18n import tr
 
 
@@ -16,8 +16,9 @@ class PackageDialog(QDialog):
         self.resize(650, min(550, int(parent.screen().availableGeometry().height() * .85)))
         layout = QVBoxLayout(self)
         hint = QLabel(tr("Отметьте пакеты для импорта сейчас и при открытии редактора этой карты. "
-                         "Поддерживаются визуальные триггеры без Custom Script и функции с одним "
-                         "вычисляемым return. Отключение пакета не удаляет уже добавленные записи."))
+                         "Импортируются поддерживаемые визуальные триггеры, JASS/vJASS записи WCT "
+                         "и файлы .j. Отключение пакета "
+                         "не удаляет уже добавленные записи."))
         hint.setWordWrap(True)
         layout.addWidget(hint)
         path = QLabel(str(directory))
@@ -47,7 +48,7 @@ class PackageDialog(QDialog):
 
     def populate(self, selected):
         try:
-            available = {path.name for path in packages(self.directory)}
+            available = {package_key(path, self.directory) for path in packages(self.directory)}
         except OSError as exc:
             self.details.setPlainText(str(exc))
             return
@@ -59,7 +60,7 @@ class PackageDialog(QDialog):
                 item.setToolTip(tr("Файл не найден. Снимите отметку для отключения."))
                 item.setForeground(self.palette().placeholderText())
         if not self.files.count():
-            self.details.setPlainText(tr("Поместите карты .w3x в папку APIs и нажмите «Обновить»."))
+            self.details.setPlainText(tr("Поместите карты .w3x или файлы JASS .j в папку APIs и нажмите «Обновить»."))
 
     def open_directory(self):
         try:

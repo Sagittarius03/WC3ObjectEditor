@@ -30,8 +30,13 @@ def selection_key(work_dir):
 def packages(directory):
     if not directory.is_dir():
         return []
-    return sorted((p for p in directory.iterdir() if p.suffix.lower() == ".w3x"
+    return sorted((p for p in directory.rglob("*") if p.suffix.lower() in {".w3x", ".j"}
                    and not p.is_symlink() and p.is_file()), key=lambda p: (p.name.casefold(), p.name))
+
+
+def package_key(path, directory):
+    """Stable display/selection path for packages nested under APIs."""
+    return Path(path).relative_to(directory).as_posix()
 
 
 def _records(path, trigger_data):
@@ -40,10 +45,12 @@ def _records(path, trigger_data):
             files = {n.casefold(): n for n in archive.namelist()}
             wtg = archive.read(files["war3map.wtg"]) if "war3map.wtg" in files else None
             wct = archive.read(files["war3map.wct"]) if "war3map.wct" in files else None
+            script = archive.read(files["war3map.j"]) if "war3map.j" in files else b""
     else:
         with open_mpyq_archive(path) as archive:
             wtg = archive.read_file("war3map.wtg")
             wct = archive.read_file("war3map.wct")
+            script = archive.read_file("war3map.j") or b""
     if not wtg:
         raise ValueError(tr("Нет war3map.wtg с метаданными триггеров."))
     _, triggers, _, _, _, blocks, _ = read_wtg(wtg, argument_counts(trigger_data))
@@ -52,7 +59,26 @@ def _records(path, trigger_data):
         _, _, header, bodies = read_wct(wct)
         if len(bodies) != len(triggers):
             raise ValueError(tr("Количество записей WTG и WCT не совпадает."))
-    return triggers, blocks, header, bodies
+    return triggers, blocks, header, bodies, script
+
+
+_GLOBAL_BLOCK = re.compile(r"(?ms)^globals\s*\n(.*?)^endglobals\b")
+
+
+def _compiled_trigger_source(script, symbol):
+    """Fallback to a donor map's compiled functions when its GUI blocks are unsupported."""
+    text = decode(script)
+    functions = [match[0].strip() for match in re.finditer(
+        rf"(?ms)^\s*function\s+(?:InitTrig_{re.escape(symbol)}|Trig_{re.escape(symbol)}_\w+)\s+takes\b.*?^\s*endfunction\b[^\n]*",
+        text)]
+    if not functions:
+        return ""
+    declarations = []
+    for match in _GLOBAL_BLOCK.finditer(text):
+        declarations.extend(line.rstrip() for line in match[1].splitlines()
+                            if re.search(rf"\bgg_trg_{re.escape(symbol)}\b", line))
+    prefix = "globals\n" + "\n".join(declarations) + "\nendglobals\n\n" if declarations else ""
+    return prefix + "\n\n".join(functions) + "\n"
 
 
 _FUNCTION = re.compile(r"(?m)^[ \t]*(?:(?:public|private|constant)\s+)*(?:function|native)\s+(\w+)\s+takes\b")
@@ -149,7 +175,9 @@ def import_packages(project, directory, enabled, trigger_data, edits):
         return report
     if not project.structured or project.error:
         raise ValueError(tr("Для импорта нужны исходники WTG и WCT."))
-    paths = {p.name: p for p in packages(directory)}
+    paths = {package_key(p, directory): p for p in packages(directory)}
+    # Keep selections stored by older releases working for top-level packages.
+    paths.update({p.name: p for p in packages(directory) if p.parent == Path(directory)})
     used = {t.symbol.casefold() for t in project.triggers if not t.comment}
     functions, libraries = set(), set()
     for text in (project.script, *edits.values()):
@@ -161,7 +189,13 @@ def import_packages(project, directory, enabled, trigger_data, edits):
             report.notes.append(tr("Не найден пакет {name}", name=filename))
             continue
         try:
-            triggers, blocks, header, bodies = _records(path, trigger_data)
+            if path.suffix.lower() == ".j":
+                code = decode(path.read_bytes())
+                if not code.strip():
+                    raise ValueError(tr("Файл JASS пуст."))
+                triggers, blocks, header, bodies, script = [], {}, b"", [], b""
+            else:
+                triggers, blocks, header, bodies, script = _records(path, trigger_data)
         except Exception as exc:
             report.notes.append(f"{filename} — {exc}")
             continue
@@ -172,6 +206,8 @@ def import_packages(project, directory, enabled, trigger_data, edits):
             continue
         records = [(t.name, t, blocks.get(i), bodies[i]) for i, t in enumerate(triggers)
                    if t.enabled and not t.comment]
+        if path.suffix.lower() == ".j":
+            records = [(path.stem, None, None, code.encode("utf-8"))]
         if header.rstrip(b"\0").strip():
             records.insert(0, (path.stem + "_Header", None, None, header))
         if not records:
@@ -183,10 +219,25 @@ def import_packages(project, directory, enabled, trigger_data, edits):
                 if symbol in used:
                     raise ValueError(tr("Имя триггера уже занято."))
                 if nodes is None:
-                    code, defs, libs = _formulas(raw)
+                    # Preserve full JASS bodies from donor maps. The old scalar formula
+                    # parser discarded ordinary functions, which made most map packages unusable.
+                    code = decode(raw.rstrip(b"\0"))
+                    defs = _FUNCTION.findall(code)
+                    libs = list(declarations(code))
+                    if not code.strip():
+                        raise ValueError(tr("Исходник триггера пуст."))
                 else:
-                    _validate_blocks(project, meta, nodes)
-                    defs, libs = ["InitTrig_" + symbol, "Trig_" + symbol + "_Actions"], []
+                    try:
+                        _validate_blocks(project, meta, nodes)
+                        defs, libs = ["InitTrig_" + symbol, "Trig_" + symbol + "_Actions"], []
+                    except (ValueError, KeyError, RecursionError):
+                        code = _compiled_trigger_source(script, meta.symbol)
+                        if not code:
+                            raise
+                        nodes = None
+                        raw = code.encode("utf-8")
+                        defs = _FUNCTION.findall(code)
+                        libs = list(declarations(code))
                 keys = {n.casefold() for n in defs}
                 lib_keys = {n.casefold() for n in libs}
                 collisions = (keys & functions) | (lib_keys & libraries)
