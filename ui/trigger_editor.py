@@ -1032,6 +1032,8 @@ class TriggerTree(QTreeWidget):
 
 
 class TriggerEditorDialog(QDialog):
+    save_finished = Signal(bool)
+
     def __init__(self, path, compiler_paths, compiler_args, script_paths, map_root,
                  parent=None, trigger_data=b"", object_db=None, work_dir=None, catalogue=None,
                  save_handler=None):
@@ -1132,6 +1134,9 @@ class TriggerEditorDialog(QDialog):
             self.language.addItem(name, name.lower())
         if not self.project.structured:
             self.language.setCurrentIndex(1)
+        else:
+            preferred_language = self.preferences.value("trigger/language", "vjass", type=str)
+            self.language.setCurrentIndex(max(0, self.language.findData(preferred_language)))
         self.check_button = QPushButton(icon("check"), tr("Проверить исходники"))
         self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
         self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
@@ -1213,6 +1218,8 @@ class TriggerEditorDialog(QDialog):
         live.setCheckable(True)
         live.setChecked(True)
         self.language.currentIndexChanged.connect(self._reschedule)
+        self.language.currentIndexChanged.connect(
+            lambda: self.preferences.setValue("trigger/language", self.language.currentData()))
         live.toggled.connect(self._reschedule)
         self.live_check = live
         actions.addWidget(live)
@@ -1231,6 +1238,7 @@ class TriggerEditorDialog(QDialog):
                 tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
                 tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
                 tr("Свернуть блок кода — стрелка в нумерации строк или Ctrl+Shift+[; развернуть всё — Ctrl+Shift+]"),
+                tr("Переименовать выбранный триггер — F2"),
                 tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
         actions.addWidget(keys)
@@ -1405,7 +1413,8 @@ class TriggerEditorDialog(QDialog):
                              ("F8", self._next_problem),
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
-                             ("Ctrl+Shift+M", self._toggle_problems)):
+                             ("Ctrl+Shift+M", self._toggle_problems),
+                             ("F2", self._rename_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
         # Горячие клавиши для запуска триггера: F3 (запуск), Ctrl+Space (запустить), Ctrl+F4 (остановить)
@@ -2066,7 +2075,8 @@ class TriggerEditorDialog(QDialog):
                 menu.addAction(icon("jass"), tr("Просмотреть код"), lambda: self.block_pages[index][1].setCurrentIndex(1))
                 menu.addAction(icon("jass"), tr("Преобразовать в JASS"), lambda: self._convert(index, "jass"))
                 menu.addAction(icon("vjass"), tr("Преобразовать в vJASS"), lambda: self._convert(index, "vjass"))
-            elif isinstance(index, int) and index >= 0 and index in self.original:
+            elif (isinstance(index, int) and index >= 0 and index in self.original
+                  and not self.project.triggers[index].comment):
                 menu.addAction(icon("edit"), tr("Переименовать файл-триггер…"), lambda: self._rename_gui(index))
             elif index in self.original and index >= 0 and self.project.triggers[index].name in self.project.backups:
                 menu.addAction(icon("undo"), tr("Восстановить визуальные блоки…"), lambda: self._convert(index, "blocks"))
@@ -2679,6 +2689,8 @@ class TriggerEditorDialog(QDialog):
         self._clear_diagnostics()
         self._edits = self._snapshot()
         self._save_on_success = save
+        if save:
+            self._saved_without_compile = False
         self._spans = []
         try:
             if runtime:
@@ -2785,6 +2797,7 @@ class TriggerEditorDialog(QDialog):
                     if project.structured:
                         project, edits = deepcopy(project), dict(edits)
                         memhack_api.add_sources(project, edits, _task.memhack.source())
+                project.source.update(edits)
                 if self.save_handler is not None:
                     self._set_busy(True)
                     self.status.setText(tr("Запись триггеров в карту…"))
@@ -2839,12 +2852,48 @@ class TriggerEditorDialog(QDialog):
                 self.loaded_draft = None
             except OSError as exc:
                 QMessageBox.warning(self, tr("Черновик"), str(exc))
-        self._closing = True
-        self._auto_timer.stop()
-        self._live_timer.stop()
+        self._adopt_saved_project()
         if self.last_report and self.parent() is not None:
             self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
-        self.accept()
+        self._live_timer.start()
+        self._auto_timer.start()
+        self.setResult(QDialog.DialogCode.Accepted)
+        self.save_finished.emit(changed)
+
+    def _adopt_saved_project(self):
+        """Refresh the in-memory baseline after saving, while keeping this dialog open."""
+        try:
+            saved = TriggerProject(self.map_root, self.project.script_path, self.trigger_data,
+                                   catalogue=self.project.catalogue, work_dir=self.work_dir)
+            if saved.error:
+                return
+        except (OSError, ValueError, RuntimeError):
+            return
+        self.project = saved
+        for key, name in saved.folders.items():
+            if key not in self.folder_items and key not in saved.deleted_folders:
+                self.folder_items[key] = _folder_item(self.tree, name)
+        for panel, _tabs in self.block_pages.values():
+            panel.project = saved
+            panel.cat = saved.catalogue
+            panel.refresh(dirty=False)
+        if saved.GENERATED in self.editors:
+            self.editors[saved.GENERATED][1].setPlainText(saved.script)
+        for index, code in saved.source.items():
+            if index in (saved.HEADER, saved.GENERATED) or index in self.items:
+                continue
+            trigger = saved.triggers[index]
+            suffix = tr(" (комментарий)") if trigger.comment else ".j"
+            self._add_file(trigger.name + suffix, index, code, trigger.description,
+                           folder=self.folder_items.get(trigger.category))
+        self._mark_saved()
+        self._refresh_missing()
+
+    def _rename_selected(self):
+        item = self.tree.currentItem()
+        index = item.data(0, Qt.ItemDataRole.UserRole) if item else None
+        if isinstance(index, int) and 0 <= index < len(self.project.triggers):
+            self._rename_gui(index)
 
     def _go_to_diagnostic(self, row, _column):
         index = self.diagnostics.item(row, 0).data(Qt.ItemDataRole.UserRole)
@@ -3024,7 +3073,8 @@ class TriggerEditorDialog(QDialog):
                     self._blocks_changed(index)
                 else:
                     suffix = " *" if index in self._new_files or self.editors[index][1].toPlainText() != self.original[index] else ""
-                    label = self.project.triggers[index].name + ".j"
+                    trigger = self.project.triggers[index]
+                    label = trigger.name + (tr(" (комментарий)") if trigger.comment else ".j")
                     self.items[index].setText(0, label + suffix)
                     tab = self._tab_for(index)
                     if tab >= 0:

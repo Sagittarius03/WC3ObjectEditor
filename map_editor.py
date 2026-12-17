@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.map_db import MapSession
-from core.trigger_project import verify_game_script
+from core.trigger_project import TriggerProject, verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
@@ -63,7 +63,7 @@ from ui.map_release_dialog import MapReleaseDialog
 from ui.folder_manager import FolderManagerDialog
 from ui.object_list_picker import ObjectListPickerDialog
 from ui.relationship_graph import RelationshipGraphDialog
-from ui.trigger_editor import TriggerEditorDialog
+from ui.trigger_editor import TriggerEditorDialog, _CompileTask
 from core.api_inventory import audit, LibraryReport
 from ui.field_editors import (
     _guess_editor_kind, configure_int_spin, configure_real_spin,
@@ -954,21 +954,53 @@ class _TerrainPreloadTask(QRunnable):
 
 
 class _TestMapTask(QRunnable):
-    def __init__(self, session, out_path, executable, helper, scripts):
+    def __init__(self, session, out_path, executable, language, compilers, args, scripts,
+                 trigger_data=b""):
         super().__init__()
         self.session, self.out_path = session, out_path
         self.executable = executable
-        self.helper, self.scripts = helper, scripts
+        self.language, self.compilers, self.args, self.scripts = language, compilers, args, scripts
+        self.trigger_data = trigger_data
         self.signals = _MapSaveSignals()
 
     def run(self):
         try:
-            verify_game_script(self.session.extracted_dir, self.helper, self.scripts)
-            result = self.session.save(in_place=False, out_path=self.out_path,
-                only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"})
+            root = self.session.extracted_dir
+            script = root / "war3map.j"
+            previous = script.read_bytes() if script.is_file() else b""
+            project = TriggerProject(root, script, self.trigger_data)
+            compiled = None
+            if project.structured and not project.error:
+                try:
+                    source, _spans = project.assemble(project.source)
+                    task = _CompileTask(source, self.language, self.compilers,
+                                        self.args, self.scripts, root)
+                    compiled = task._run()
+                    if not compiled:
+                        raise RuntimeError(tr("Компилятор не вернул игровой JASS."))
+                except Exception as exc:
+                    raise _TestMapCompileError(str(exc)) from exc
+            elif project.error:
+                raise _TestMapCompileError(project.error)
+            if compiled is not None:
+                script.write_bytes(compiled)
+            try:
+                try:
+                    verify_game_script(root, self.compilers["jass"], self.scripts)
+                except Exception as exc:
+                    raise _TestMapCompileError(str(exc)) from exc
+                result = self.session.save(in_place=False, out_path=self.out_path,
+                    only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"})
+            finally:
+                if compiled is not None:
+                    script.write_bytes(previous)
             self.signals.finished.emit((result, self.executable), None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
+
+
+class _TestMapCompileError(RuntimeError):
+    """Compilation failed, so the test map must not be launched."""
 
 
 def _wine_test_launch(executable, archive):
@@ -3646,10 +3678,16 @@ class MainWindow(QMainWindow):
         else:
             stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             out_path = test_dir / f"{self.session.map_path.stem}_test_{stamp}{suffix}"
+        language = QSettings("wc3tools", "map_editor").value("trigger/language", "vjass", type=str)
+        compilers = {kind: self.app_settings.trigger_compiler_path(kind)
+                     for kind in ("jass", "cjass")}
+        compiler_args = {kind: self.app_settings.trigger_compiler_args(kind)
+                         for kind in ("jass", "cjass")}
         task = _TestMapTask(
-            self.session, out_path, executable, self.app_settings.trigger_compiler_path("jass"),
+            self.session, out_path, executable, language, compilers, compiler_args,
             {name: self.app_settings.trigger_script_path(name)
-             for name in ("common", "blizzard")})
+             for name in ("common", "blizzard")},
+            self.app_settings.trigger_data(self.session.work_dir))
         task.signals.finished.connect(self._on_test_map_saved)
         self._save_task = task
         self._set_busy_ui(True)
@@ -3662,7 +3700,12 @@ class MainWindow(QMainWindow):
         self._set_busy_ui(False)
         self.progress.setVisible(False)
         if error is not None:
-            QMessageBox.critical(self, tr("Тест карты"), f"Не удалось собрать копию карты:\n{error}")
+            if isinstance(error, _TestMapCompileError):
+                QMessageBox.warning(self, tr("Ошибки компиляции триггеров"),
+                    tr("Карта не загружена. Исправьте ошибки компиляции и повторите тестирование.\n\n{error}",
+                       error=str(error)))
+            else:
+                QMessageBox.critical(self, tr("Тест карты"), f"Не удалось собрать копию карты:\n{error}")
             self.status.showMessage(tr("Не удалось подготовить тестовую карту"))
             return
         archive, executable = result
@@ -4087,6 +4130,7 @@ class MainWindow(QMainWindow):
             self.session.extracted_dir,
             self, trigger_data=trigger_data, catalogue=catalogue,
             object_db=self.db, work_dir=self.session.work_dir, save_handler=self._start_trigger_save)
+        dialog.save_finished.connect(lambda changed: self._trigger_editor_saved(dialog, changed))
         def finished(result):
             if result == QDialog.Accepted:
                 # This commit did not save any pending object or terrain edits.
@@ -4097,6 +4141,14 @@ class MainWindow(QMainWindow):
                 self._navigate_to_object(*dialog.object_target)
 
         self._show_tool("triggers", dialog, finished)
+
+    def _trigger_editor_saved(self, dialog, changed):
+        self._update_title()
+        if dialog._saved_without_compile:
+            message = tr("Триггеры сохранены; игровой war3map.j оставлен прежним из-за ошибок компиляции.")
+        else:
+            message = tr("Триггеры и игровой скрипт сохранены в карте") if changed else tr("Изменений в триггерах нет")
+        self.status.showMessage(message, 5000)
 
     def _open_jass_sources(self):
         if self._raise_tool("jass-sources"):

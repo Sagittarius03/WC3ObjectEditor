@@ -375,7 +375,7 @@ class BlockPanel(QWidget):
         self.run_button = run_button
         self.run_button.clicked.connect(self.run_trigger)
         # Горячие клавиши F2 (переименование), F3 (запуск), Ctrl+Space/Ctrl+F4
-        for keys, slot in (("F2", self.rename), ("F3", self.run_trigger),
+        for keys, slot in (("F3", self.run_trigger),
                            ("Ctrl+Space", lambda: self.run_trigger()),
                            ("Ctrl+F4", lambda: self.stop_trigger())):
             shortcut = QShortcut(QKeySequence(keys), self.tree)
