@@ -23,6 +23,7 @@ from core.release_optimizer import read_import_table
 from core.object_db import KIND_LABELS
 from ui.object_list_picker import ObjectListPickerDialog
 import json
+import html
 import os
 import shutil
 import re
@@ -103,11 +104,7 @@ class _Highlighter(QSyntaxHighlighter):
         rule(r"\b(PLAYER_NEUTRAL_PASSIVE|PLAYER_NEUTRAL_AGGRESSIVE|bj_[A-Za-z0-9_]+|EVENT_[A-Za-z0-9_]+|UNIT_TYPE_[A-Za-z0-9_]+)\b", "#c792ea")
         rule(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b", "#f0b66b")
         rule(r"\$[0-9a-f]+\b|\b0x[0-9a-f]+\b", "#f0b66b")
-        self.known_functions = set()
-        self.function_format = QTextCharFormat()
-        self.function_format.setForeground(QColor("#82cfff"))
-        self.unknown_function_format = QTextCharFormat()
-        self.unknown_function_format.setForeground(QColor("#d6cfc2"))
+        rule(r"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()", "#82cfff")
         self.literal_formats = {}
         for kind, color in (("string", "#dda0a0"), ("rawcode", "#f0b66b"),
                             ("comment", "#819681"), ("directive", "#c792ea")):
@@ -129,10 +126,6 @@ class _Highlighter(QSyntaxHighlighter):
             for pattern, fmt in self.rules:
                 for match in pattern.finditer(text, start, end):
                     paint(match.start(), match.end(), fmt)
-            for match in re.finditer(r"\b([A-Za-z_]\w*)(?=\s*\()", text, start, end):
-                fmt = (self.function_format if match[1].casefold() in self.known_functions
-                       else self.unknown_function_format)
-                paint(match.start(1), match.end(1), fmt)
 
         self.setCurrentBlockState(0)
         start = 0
@@ -222,6 +215,41 @@ SYMBOL = re.compile(
 def _signatures(text):
     return {match[2]: match[0].strip().split("//", 1)[0].rstrip()
             for match in SYMBOL.finditer(text)}
+
+
+def _build_completion_symbols(sources, api_types, global_types):
+    entries = {name: "keyword\t" for name in JASS_KEYWORDS.split()}
+    sources = list(sources)
+    function_types, variable_types = dict(api_types), dict(global_types)
+    signatures = {}
+    for code in sources:
+        funcs, variables = symbols(code)
+        function_types.update(funcs)
+        variable_types.update(variables)
+        signatures.update(_signatures(code))
+    for name, signature in signatures.items():
+        if name in function_types:
+            entries[name] = "function\t" + signature
+    for name, typ in variable_types.items():
+        entries[name] = "variable\t" + typ
+    type_names = {"nothing", "boolean", "integer", "real", "string", "code", "handle", "agent",
+                  "event", "player", "widget", "unit", "destructable", "item", "ability", "buff",
+                  "force", "group", "trigger", "timer", "location", "region", "rect", "boolexpr",
+                  "conditionfunc", "filterfunc", "sound", "effect", "quest", "dialog", "gamecache",
+                  "hashtable", "lightning", "image", "ubersplat", "texttag", "trackable", "damagetype",
+                  "weapontype", "attacktype", "pathingtype"}
+    all_text = "\n".join(sources)
+    for code in sources:
+        type_names.update(re.findall(r"(?m)^\s*type\s+(\w+)\s+extends\s+\w+", code, re.I))
+        for typ, name in re.findall(r"(?m)^\s*local\s+(\w+)\s+(?:array\s+)?(\w+)\b", code, re.I):
+            entries[name] = "variable\t" + typ
+        for name in re.findall(r"(?mi)^\s*constant\s+(?!native\b)\w+(?:\s+array)?\s+(\w+)\b", code):
+            entries[name] = "constant\t"
+    for name in type_names:
+        entries.setdefault(name, "type\t")
+    for name in re.findall(r"\b(?:bj_|udg_|EVENT_|PLAYER_|UNIT_TYPE_)[A-Za-z_0-9]+\b", all_text):
+        entries.setdefault(name, "constant\t")
+    return entries
 
 
 class _LineNumbers(QWidget):
@@ -330,7 +358,7 @@ class _SourceEdit(QPlainTextEdit):
     signatureChanged = Signal(str)
     NON_CODE = re.compile(r'"(?:[^"\\]|\\.)*"|//.*$|"(?:[^"\\]|\\.)*$')
 
-    def __init__(self, symbols, paths=lambda _directive: ()):
+    def __init__(self, symbols, paths=lambda _directive: (), completion_model=None):
         super().__init__()
         self.symbols = symbols
         self.paths = paths
@@ -343,10 +371,13 @@ class _SourceEdit(QPlainTextEdit):
         self.blockCountChanged.connect(self._update_gutter)
         self.updateRequest.connect(lambda _rect, _dy: self.gutter.update())
         self.cursorPositionChanged.connect(self._cursor_changed)
-        self.model = QStandardItemModel(self)
-        self.completer = QCompleter(self.model, self)
+        self.completion_model = (completion_model if completion_model is not None
+                                 else QStandardItemModel(self))
+        self.path_model = QStandardItemModel(self)
+        self.completer = QCompleter(self.completion_model, self)
         self.completer.setWidget(self)
         self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.completer.setModelSorting(QCompleter.ModelSorting.CaseInsensitivelySortedModel)
         self.completer.setMaxVisibleItems(8)
         self.completer.popup().setItemDelegate(_CompletionDelegate(self.completer.popup()))
         self.completer.activated[str].connect(self._complete)
@@ -355,7 +386,9 @@ class _SourceEdit(QPlainTextEdit):
         self.problems = {}
         self.fold_ranges = {}
         self.collapsed = set()
-        self.textChanged.connect(self._clear_folds)
+        self.fold_timer = QTimer(self, interval=250, singleShot=True)
+        self.fold_timer.timeout.connect(self._clear_folds)
+        self.textChanged.connect(self.fold_timer.start)
         for key, slot in (("Ctrl+Shift+[", self._fold_cursor), ("Ctrl+Shift+]", self._unfold_all)):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(slot)
@@ -450,9 +483,12 @@ class _SourceEdit(QPlainTextEdit):
         self._apply_folds()
 
     def _clear_folds(self):
+        had_folds = bool(self.collapsed)
         self.collapsed.clear()
-        self.fold_ranges = self._fold_ranges()
-        self._apply_folds()
+        if had_folds:
+            self._apply_folds()
+        else:
+            self.gutter.update()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -503,11 +539,9 @@ class _SourceEdit(QPlainTextEdit):
     def _call_hint(self):
         cursor = self.textCursor()
         before = QTextCursor(cursor)
-        before.movePosition(QTextCursor.MoveOperation.Start)
+        before.setPosition(max(0, cursor.position() - 8192))
         before.setPosition(cursor.position(), QTextCursor.MoveMode.KeepAnchor)
         code = before.selectedText().replace("\u2029", "\n")
-        if len(code) > 65536:
-            code = code[-65536:]
         code = self.NON_CODE.sub(lambda match: " " * len(match[0]), code)
         code = re.sub(r"/\*.*?(?:\*/|$)",
                       lambda match: "".join("\n" if char == "\n" else " " for char in match[0]),
@@ -582,25 +616,47 @@ class _SourceEdit(QPlainTextEdit):
         self._hint(word)
 
     @staticmethod
-    def _format_signature(signature, active_parameter=None):
+    def _signature_parts(signature):
         match = re.search(r"\btakes\s+(.*?)\s+returns\s+(\w+)\b", signature, re.I)
         if not match:
-            return signature.strip()
+            return [], ""
         params = []
         for part in match[1].split(","):
             words = part.split()
             if len(words) >= 2 and words[0].lower() != "nothing":
                 params.append(f"{words[-1]}: {' '.join(words[:-1])}")
-        if active_parameter is not None and params:
-            if active_parameter < len(params):
-                params[active_parameter] = "▶ " + params[active_parameter]
-            else:
-                params.append("▶ …")
-        return f"({', '.join(params) if params else tr('без параметров')}) → {match[2]}"
+        return params, match[2]
+
+    @staticmethod
+    def _format_signature(signature, active_parameter=None):
+        params, result = _SourceEdit._signature_parts(signature)
+        if not result:
+            return signature.strip()
+        if active_parameter is not None and active_parameter < len(params):
+            params[active_parameter] = "▶ " + params[active_parameter]
+        elif active_parameter is not None and params:
+            params.append("▶ …")
+        return f"({', '.join(params) if params else tr('без параметров')}) → {result}"
+
+    @staticmethod
+    def _format_signature_html(name, signature, active_parameter):
+        params, result = _SourceEdit._signature_parts(signature)
+        if not result:
+            return html.escape(signature.strip())
+        rendered = []
+        for number, parameter in enumerate(params):
+            escaped = html.escape(parameter)
+            if number == active_parameter:
+                escaped = ("<span style='color:#ffd36e; background-color:#514125; "
+                           "font-weight:700; padding:1px 4px'>" + escaped + "</span>")
+            rendered.append(escaped)
+        arguments = ", ".join(rendered) if rendered else html.escape(tr("без параметров"))
+        return (f"<span style='color:#e8edf4'><b>ƒ {html.escape(name)}</b> "
+                f"({arguments}) → {html.escape(result)}</span>")
 
     def _hint(self, word, active_parameter=None):
         if self.path_completion:
-            self.signatureChanged.emit(word)
+            self.signatureChanged.emit(html.escape(word))
             return
         entry = self.signatures.get(word, "")
         if "\t" in entry:
@@ -608,15 +664,18 @@ class _SourceEdit(QPlainTextEdit):
         else:
             kind, detail = "keyword", entry
         if kind == "function":
-            detail = self._format_signature(detail, active_parameter)
-            message = f"ƒ  {word} {detail}"
-            self.signatureChanged.emit(message)
+            if active_parameter is not None:
+                message = self._format_signature_html(word, detail, active_parameter)
+                self.signatureChanged.emit(message)
+            else:
+                message = f"ƒ  {word} {self._format_signature(detail)}"
+                self.signatureChanged.emit(html.escape(message))
             if active_parameter is not None and self.hasFocus():
                 rect = self.cursorRect()
                 QToolTip.showText(self.viewport().mapToGlobal(rect.bottomLeft()), message,
                                   self, QRect(), 30000)
         elif detail:
-            self.signatureChanged.emit(f"{word}  {detail}")
+            self.signatureChanged.emit(html.escape(f"{word}  {detail}"))
         else:
             self.signatureChanged.emit("")
 
@@ -886,7 +945,7 @@ class _SourceEdit(QPlainTextEdit):
             if not matches and "\\" not in prefix:
                 matches = [name for name in paths
                            if name.rsplit("\\", 1)[-1].casefold().startswith(prefix)]
-            self._show_completions(matches, "")
+            self._show_completions("", path_items=matches)
             return
         if event.text() == "(":
             call = re.search(r"([A-Za-z_]\w*)\($", code)
@@ -899,8 +958,7 @@ class _SourceEdit(QPlainTextEdit):
                              or code != line and not code.endswith(prefix)):
             popup.hide()
             return
-        self.signatures = self.symbols()
-        self._show_completions(sorted(self.signatures, key=str.casefold), prefix)
+        self._show_completions(prefix)
 
     def _duplicate_lines(self):
         self._clear_cursors()
@@ -910,31 +968,25 @@ class _SourceEdit(QPlainTextEdit):
         cursor.insertText("\n" + "\n".join(block.text() for block in blocks))
         self.setTextCursor(cursor)
 
-    def _show_completions(self, items, prefix):
+    def _show_completions(self, prefix, *, path_items=None):
         popup = self.completer.popup()
-        self.model.clear()
-        entries = {} if self.path_completion else (self.signatures or self.symbols())
-        for name in items:
-            value = entries.get(name, "")
-            kind, _, detail = value.partition("\t")
-            icon_key = {"function": "function", "variable": "variable",
-                        "type": "game", "constant": "report"}.get(kind, "jass")
-            row = QStandardItem(icon(icon_key), name)
-            row.setData(self._format_signature(detail) if kind == "function" else detail,
-                        Qt.ItemDataRole.UserRole + 1)
-            kind_label = {"function": tr("Функция"), "variable": tr("Переменная"),
-                          "type": tr("Тип"), "constant": tr("Константа"),
-                          "keyword": tr("Ключевое слово")}.get(kind, kind)
-            row.setToolTip((kind_label + " · " + detail).strip(" ·"))
-            self.model.appendRow(row)
+        if path_items is not None:
+            self.path_model.clear()
+            for name in path_items:
+                self.path_model.appendRow(QStandardItem(icon("folder" if "\\" not in name else "jass"), name))
+            if self.completer.model() is not self.path_model:
+                self.completer.setModel(self.path_model)
+        else:
+            if self.completer.model() is not self.completion_model:
+                self.completer.setModel(self.completion_model)
+            self.signatures = self.symbols()
         self.completer.setCompletionPrefix(prefix)
         if not self.completer.completionCount():
             popup.hide()
             return
         popup.setCurrentIndex(self.completer.completionModel().index(0, 0))
         rect = self.cursorRect()
-        rect.setWidth(min(max(440, popup.sizeHintForColumn(0) + popup.verticalScrollBar().sizeHint().width()),
-                          self.screen().availableGeometry().width() - 24))
+        rect.setWidth(min(480, max(280, self.screen().availableGeometry().width() - 24)))
         self.completer.complete(rect)
         selected = popup.currentIndex()
         if selected.isValid():
@@ -983,6 +1035,22 @@ class _ProjectSearchTask(QRunnable):
             self.signals.finished.emit(self.generation, results, None)
         except re.error as exc:
             self.signals.finished.emit(self.generation, [], str(exc))
+
+
+class _CompletionSignals(QObject):
+    finished = Signal(int, object)
+
+
+class _CompletionTask(QRunnable):
+    def __init__(self, generation, sources, api_types, global_types):
+        super().__init__()
+        self.generation = generation
+        self.sources, self.api_types, self.global_types = sources, api_types, global_types
+        self.signals = _CompletionSignals()
+
+    def run(self):
+        entries = _build_completion_symbols(self.sources, self.api_types, self.global_types)
+        self.signals.finished.emit(self.generation, entries)
 
 
 class CompilerError(RuntimeError):
@@ -1277,11 +1345,24 @@ class TriggerEditorDialog(QDialog):
         self._live_rendering = False
         self._live_timer = QTimer(self, interval=350, singleShot=True)
         self._live_timer.timeout.connect(self._check_while_typing)
-        self._syntax_timer = QTimer(self, interval=260, singleShot=True)
-        self._syntax_timer.timeout.connect(self._refresh_syntax_functions)
         self.pool = QThreadPool(self)
+        self.completion_model = QStandardItemModel(self)
+        self._completion_cache = {name: "keyword\t" for name in JASS_KEYWORDS.split()}
+        self._completion_generation = 0
+        self._completion_model_generation = 0
+        self._completion_model_rows = []
+        self._completion_model_index = 0
+        self._completion_source_cache = {}
+        self._completion_pending_indexes = set()
+        self._completion_timer = QTimer(self, interval=450, singleShot=True)
+        self._completion_timer.timeout.connect(self._start_completion_update)
+        for name in sorted(self._completion_cache, key=str.casefold):
+            row = QStandardItem(icon("jass"), name)
+            row.setData("", Qt.ItemDataRole.UserRole + 1)
+            self.completion_model.appendRow(row)
         self.editors, self.items = {}, {}
         self.original = {}
+        self._dirty_editors = set()
         self._new_files = set()
         self.tab_width = max(1, min(16, self.preferences.value("trigger/tab_width", 4, type=int)))
         self.use_spaces = self.preferences.value("trigger/use_spaces", True, type=bool)
@@ -1570,7 +1651,7 @@ class TriggerEditorDialog(QDialog):
         code_layout.addWidget(self.search_panel)
         code_layout.addWidget(self.stack, 1)
         self.signature = QLabel()
-        self.signature.setTextFormat(Qt.TextFormat.PlainText)
+        self.signature.setTextFormat(Qt.TextFormat.RichText)
         self.signature.setFont(QFont("Consolas", 9))
         self.signature.setWordWrap(True)
         self.signature.setMinimumHeight(self.signature.fontMetrics().height() + 4)
@@ -1688,6 +1769,7 @@ class TriggerEditorDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         self.diagnostics.cellDoubleClicked.connect(self._go_to_diagnostic)
         self._set_busy(False)
+        self._completion_timer.start()
         self._live_timer.start()
         if self.project.error:
             self.status.setText(tr("Исходники триггеров недоступны · {error}", error=self.project.error))
@@ -2305,10 +2387,16 @@ class TriggerEditorDialog(QDialog):
             self.project.remove_folder(key)
             del self.folder_items[key]
         self.tree.setCurrentItem(self.items[self.project.GENERATED])
+        self._completion_generation += 1
+        self._completion_timer.start()
         for index in indices:
             self.block_pages.pop(index, None)
             self.block_errors.pop(index, None)
             self.original.pop(index, None)
+            self._completion_source_cache.pop(index, None)
+            self._completion_pending_indexes.discard(index)
+            self._dirty_editors.discard(index)
+            self._new_files.discard(index)
             self.external.pop(index, None)
             self.items.pop(index)
             tab = self._tab_for(index)
@@ -2330,7 +2418,12 @@ class TriggerEditorDialog(QDialog):
 
     def _mark_saved(self):
         self.original = self._snapshot()
+        self._completion_source_cache = dict(self.original)
+        self._completion_pending_indexes.clear()
+        self._completion_generation += 1
+        self._completion_timer.start()
         self._new_files.clear()
+        self._dirty_editors.clear()
         for index, item in self.items.items():
             item.setText(0, item.text(0).removesuffix(" *"))
             tab = self._tab_for(index)
@@ -2357,39 +2450,49 @@ class TriggerEditorDialog(QDialog):
         return True
 
     def _completion_symbols(self):
-        entries = {name: "keyword\t" for name in JASS_KEYWORDS.split()}
-        sources = list(self._snapshot().values())
-        sources.extend(self.api.values())
-        function_types, variable_types = dict(self.api_types), dict(self.global_types)
-        signatures = {}
-        for code in sources:
-            funcs, variables = symbols(code)
-            function_types.update(funcs)
-            variable_types.update(variables)
-            signatures.update(_signatures(code))
-        for name, signature in signatures.items():
-            if name in function_types:
-                entries[name] = "function\t" + signature
-        for name, typ in variable_types.items():
-            entries[name] = "variable\t" + typ
-        type_names = {"nothing", "boolean", "integer", "real", "string", "code", "handle", "agent",
-                      "event", "player", "widget", "unit", "destructable", "item", "ability", "buff",
-                      "force", "group", "trigger", "timer", "location", "region", "rect", "boolexpr",
-                      "conditionfunc", "filterfunc", "sound", "effect", "quest", "dialog", "gamecache",
-                      "hashtable", "lightning", "image", "ubersplat", "texttag", "trackable", "damagetype",
-                      "weapontype", "attacktype", "pathingtype"}
-        for code in sources:
-            type_names.update(re.findall(r"(?m)^\s*type\s+(\w+)\s+extends\s+\w+", code, re.I))
-            for typ, name in re.findall(r"(?m)^\s*local\s+(\w+)\s+(?:array\s+)?(\w+)\b", code, re.I):
-                entries[name] = "variable\t" + typ
-            for name in re.findall(r"(?mi)^\s*constant\s+(?!native\b)\w+(?:\s+array)?\s+(\w+)\b", code):
-                entries[name] = "constant\t"
-        for name in type_names:
-            entries.setdefault(name, "type\t")
-        for name in set(re.findall(r"\b(?:bj_|udg_|EVENT_|PLAYER_|UNIT_TYPE_)[A-Za-z_0-9]+\b",
-                                  "\n".join(sources))):
-            entries.setdefault(name, "constant\t")
-        return entries
+        return self._completion_cache
+
+    def _start_completion_update(self):
+        for index in self._completion_pending_indexes:
+            if index in self.editors and index in self.original:
+                self._completion_source_cache[index] = self.editors[index][1].toPlainText()
+        self._completion_pending_indexes.clear()
+        sources = [*self._completion_source_cache.values(), *self.api.values()]
+        self._completion_generation += 1
+        task = _CompletionTask(self._completion_generation, sources,
+                               dict(self.api_types), dict(self.global_types))
+        task.signals.finished.connect(self._completion_update_finished)
+        self.pool.start(task)
+
+    def _completion_update_finished(self, generation, entries):
+        if generation != self._completion_generation:
+            return
+        self._completion_cache = entries
+        self._completion_model_generation += 1
+        self._completion_model_rows = sorted(entries.items(), key=lambda pair: pair[0].casefold())
+        self._completion_model_index = 0
+        self.completion_model.clear()
+        self._append_completion_rows(self._completion_model_generation)
+
+    def _append_completion_rows(self, generation):
+        if generation != self._completion_model_generation:
+            return
+        icon_keys = {"function": "function", "variable": "variable",
+                     "type": "game", "constant": "report"}
+        labels = {"function": tr("Функция"), "variable": tr("Переменная"),
+                  "type": tr("Тип"), "constant": tr("Константа"),
+                  "keyword": tr("Ключевое слово")}
+        end = min(self._completion_model_index + 120, len(self._completion_model_rows))
+        for name, value in self._completion_model_rows[self._completion_model_index:end]:
+            kind, _, detail = value.partition("\t")
+            row = QStandardItem(icon(icon_keys.get(kind, "jass")), name)
+            row.setData(_SourceEdit._format_signature(detail) if kind == "function" else detail,
+                        Qt.ItemDataRole.UserRole + 1)
+            row.setToolTip((labels.get(kind, kind) + " · " + detail).strip(" ·"))
+            self.completion_model.appendRow(row)
+        self._completion_model_index = end
+        if end < len(self._completion_model_rows):
+            QTimer.singleShot(0, lambda current=generation: self._append_completion_rows(current))
 
     def _map_resource_paths(self, directive=False):
         if self._resource_paths is None:
@@ -2785,7 +2888,8 @@ class TriggerEditorDialog(QDialog):
             description_box.setWidget(label)
             description_box.setMaximumHeight(min(84, label.heightForWidth(650) + 12))
             layout.addWidget(description_box)
-        editor = _SourceEdit(self._completion_symbols, self._map_resource_paths)
+        editor = _SourceEdit(self._completion_symbols, self._map_resource_paths,
+                             self.completion_model)
         editor.setFont(QFont("Consolas", 11))
         editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         editor.setReadOnly(read_only)
@@ -2793,7 +2897,6 @@ class TriggerEditorDialog(QDialog):
         editor.signatureChanged.connect(self.signature.setText)
         editor.setPlainText(text)
         editor.highlighter = _Highlighter(editor.document())
-        editor.highlighter.known_functions = {name.casefold() for name in self.api_types}
         editor.highlighter.rehighlight()
         editor.cursorPositionChanged.connect(self._update_position)
         editor.blockCountChanged.connect(self._update_position)
@@ -2809,10 +2912,13 @@ class TriggerEditorDialog(QDialog):
         self.items[index] = item
         if not read_only:
             self.original[index] = editor.toPlainText()
+            self._completion_source_cache[index] = self.original[index]
             if index >= self.project.original_trigger_count and index not in self.draft_sources:
                 self._new_files.add(index)
+                self._dirty_editors.add(index)
                 item.setText(0, name + " *")
             editor.textChanged.connect(lambda: self._changed(index, name))
+        self._completion_timer.start()
 
     def _select(self, current, _previous):
         self.signature.clear()
@@ -2849,28 +2955,25 @@ class TriggerEditorDialog(QDialog):
 
     def _changed(self, index, name):
         self._generation += 1
+        self._completion_generation += 1
+        self._completion_pending_indexes.add(index)
         self._auto_timer.stop()
-        dirty = index in self._new_files or self.editors[index][1].toPlainText() != self.original[index]
+        dirty = index in self._new_files or self.editors[index][1].document().isModified()
+        if dirty:
+            self._dirty_editors.add(index)
+        else:
+            self._dirty_editors.discard(index)
         self.items[index].setText(0, name + (" *" if dirty else ""))
         tab = self._tab_for(index)
         if tab >= 0:
             self.tabs.setTabText(tab, name + ("  ●" if dirty else ""))
         self._update_position()
         self._live_timer.start()
-        self._syntax_timer.start()
+        self._completion_timer.start()
         if self.project_search.isVisible():
             self.project_search_timer.start()
-        self.status.setText(tr("Есть несохранённые изменения") if dirty or self._snapshot() != self.original else "")
-
-    def _refresh_syntax_functions(self):
-        known = {name.casefold() for name in self.api_types}
-        for code in self._snapshot().values():
-            known.update(name.casefold() for name in symbols(code)[0])
-        for _, editor in self.editors.values():
-            editor.highlighter.known_functions = known
-        active = self._active_editor()
-        if active is not None:
-            active.highlighter.rehighlight()
+        has_changes = bool(self._dirty_editors or self.project.structure_changed or self.loaded_draft is not None)
+        self.status.setText(tr("Есть несохранённые изменения") if has_changes else "")
 
     def _set_busy(self, busy):
         self.check_button.setEnabled(not busy and not self.project.error)
@@ -3338,10 +3441,17 @@ class TriggerEditorDialog(QDialog):
         page.deleteLater()
         parent.removeChild(item)
         self.original.pop(index, None)
+        self._completion_source_cache.pop(index, None)
+        self._completion_pending_indexes.discard(index)
+        self._dirty_editors.discard(index)
+        self._new_files.discard(index)
+        self._completion_generation += 1
+        self._completion_timer.start()
         self.external.pop(index, None)
         self.block_pages.pop(index, None)
         self.block_errors.pop(index, None)
         self._live_cache.pop(index, None)
+        self._completion_timer.start()
         if target == "blocks":
             self._add_blocks(index)
         else:
