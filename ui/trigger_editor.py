@@ -32,14 +32,14 @@ import tempfile
 from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QPoint, QRect, QTimer, QEvent, QRegularExpression
-from PySide6.QtGui import QColor, QFont, QTextCharFormat, QSyntaxHighlighter, QTextCursor, QPainter, QKeySequence, QShortcut, QTextFormat, QTextDocument
+from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QProcess, QSettings, QPoint, QRect, QTimer, QEvent
+from PySide6.QtGui import QColor, QFont, QIcon, QTextCharFormat, QSyntaxHighlighter, QTextCursor, QPainter, QKeySequence, QShortcut, QTextFormat, QTextDocument, QStandardItemModel, QStandardItem
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
     QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
-    QSizePolicy, QTabWidget, QScrollArea,
+    QSizePolicy, QTabWidget, QScrollArea, QStyledItemDelegate, QStyle, QStyleOptionViewItem,
 )
 
 WORKSPACE_STYLE = """
@@ -103,7 +103,11 @@ class _Highlighter(QSyntaxHighlighter):
         rule(r"\b(PLAYER_NEUTRAL_PASSIVE|PLAYER_NEUTRAL_AGGRESSIVE|bj_[A-Za-z0-9_]+|EVENT_[A-Za-z0-9_]+|UNIT_TYPE_[A-Za-z0-9_]+)\b", "#c792ea")
         rule(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b", "#f0b66b")
         rule(r"\$[0-9a-f]+\b|\b0x[0-9a-f]+\b", "#f0b66b")
-        rule(r"\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\()", "#82cfff")
+        self.known_functions = set()
+        self.function_format = QTextCharFormat()
+        self.function_format.setForeground(QColor("#82cfff"))
+        self.unknown_function_format = QTextCharFormat()
+        self.unknown_function_format.setForeground(QColor("#d6cfc2"))
         self.literal_formats = {}
         for kind, color in (("string", "#dda0a0"), ("rawcode", "#f0b66b"),
                             ("comment", "#819681"), ("directive", "#c792ea")):
@@ -125,6 +129,10 @@ class _Highlighter(QSyntaxHighlighter):
             for pattern, fmt in self.rules:
                 for match in pattern.finditer(text, start, end):
                     paint(match.start(), match.end(), fmt)
+            for match in re.finditer(r"\b([A-Za-z_]\w*)(?=\s*\()", text, start, end):
+                fmt = (self.function_format if match[1].casefold() in self.known_functions
+                       else self.unknown_function_format)
+                paint(match.start(1), match.end(1), fmt)
 
         self.setCurrentBlockState(0)
         start = 0
@@ -156,6 +164,44 @@ class _Highlighter(QSyntaxHighlighter):
                 kind = "directive"
             paint(match.start(), match.end(), self.literal_formats[kind])
             start = match.end()
+
+
+class _CompletionDelegate(QStyledItemDelegate):
+    """Two-line completion rows with a symbol type and call signature."""
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setHeight(38)
+        return size
+
+    def paint(self, painter, option, index):
+        styled = QStyleOptionViewItem(option)
+        self.initStyleOption(styled, index)
+        name = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        detail = index.data(Qt.ItemDataRole.UserRole + 1) or ""
+        symbol_icon = index.data(Qt.ItemDataRole.DecorationRole)
+        widget = styled.widget
+        style = widget.style() if widget else QApplication.style()
+        styled.text = ""
+        styled.icon = QIcon()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, widget)
+        rect = styled.rect
+        if symbol_icon:
+            symbol_icon.paint(painter, QRect(rect.left() + 7, rect.top() + 10, 16, 16))
+        painter.save()
+        left = rect.left() + 30
+        selected = bool(styled.state & QStyle.StateFlag.State_Selected)
+        painter.setPen(QColor("#f3f5f8" if selected else "#dce2eb"))
+        painter.setFont(styled.font)
+        painter.drawText(left, rect.top() + 16, name)
+        small = QFont(styled.font)
+        small.setPointSize(max(7, small.pointSize() - 1))
+        painter.setFont(small)
+        painter.setPen(QColor("#c4cedb" if selected else "#929eae"))
+        painter.drawText(left, rect.top() + 33,
+                         painter.fontMetrics().elidedText(detail, Qt.TextElideMode.ElideRight,
+                                                         max(0, rect.right() - left - 8)))
+        painter.restore()
 
 
 JASS_KEYWORDS = """
@@ -297,11 +343,12 @@ class _SourceEdit(QPlainTextEdit):
         self.blockCountChanged.connect(self._update_gutter)
         self.updateRequest.connect(lambda _rect, _dy: self.gutter.update())
         self.cursorPositionChanged.connect(self._cursor_changed)
-        self.model = QStringListModel(self)
+        self.model = QStandardItemModel(self)
         self.completer = QCompleter(self.model, self)
         self.completer.setWidget(self)
         self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.completer.setMaxVisibleItems(8)
+        self.completer.popup().setItemDelegate(_CompletionDelegate(self.completer.popup()))
         self.completer.activated[str].connect(self._complete)
         self.completer.highlighted[str].connect(self._hint)
         self.signatures = {}
@@ -454,19 +501,41 @@ class _SourceEdit(QPlainTextEdit):
         self.viewport().update()
 
     def _call_hint(self):
-        code = self.NON_CODE.sub(lambda match: " " * len(match[0]), self._before_cursor())
+        cursor = self.textCursor()
+        before = QTextCursor(cursor)
+        before.movePosition(QTextCursor.MoveOperation.Start)
+        before.setPosition(cursor.position(), QTextCursor.MoveMode.KeepAnchor)
+        code = before.selectedText().replace("\u2029", "\n")
+        if len(code) > 65536:
+            code = code[-65536:]
+        code = self.NON_CODE.sub(lambda match: " " * len(match[0]), code)
+        code = re.sub(r"/\*.*?(?:\*/|$)",
+                      lambda match: "".join("\n" if char == "\n" else " " for char in match[0]),
+                      code, flags=re.S)
         stack = []
-        for token in re.finditer(r"([A-Za-z_]\w*)?[ \t]*\(|\)", code):
-            if token[0] == ")":
+        candidate, candidate_end = "", -1
+        for token in re.finditer(r"[A-Za-z_]\w*|[(),]", code):
+            value = token[0]
+            if value == "(":
+                name = candidate if candidate and not code[candidate_end:token.start()].strip() else None
+                stack.append([name, 0])
+                candidate = ""
+            elif value == ",":
+                if stack:
+                    stack[-1][1] += 1
+                candidate = ""
+            elif value == ")":
                 if stack:
                     stack.pop()
+                candidate = ""
             else:
-                stack.append(token[1])
-        name = next((name for name in reversed(stack) if name), None)
-        if name:
-            self._hint(name)
+                candidate, candidate_end = value, token.end()
+        active = next((frame for frame in reversed(stack) if frame[0]), None)
+        if active:
+            self._hint(active[0], active[1])
         else:
             self.signatureChanged.emit("")
+            QToolTip.hideText()
 
     def _before_cursor(self):
         cursor = self.textCursor()
@@ -512,12 +581,44 @@ class _SourceEdit(QPlainTextEdit):
         self.setTextCursor(cursor)
         self._hint(word)
 
-    def _hint(self, word):
+    @staticmethod
+    def _format_signature(signature, active_parameter=None):
+        match = re.search(r"\btakes\s+(.*?)\s+returns\s+(\w+)\b", signature, re.I)
+        if not match:
+            return signature.strip()
+        params = []
+        for part in match[1].split(","):
+            words = part.split()
+            if len(words) >= 2 and words[0].lower() != "nothing":
+                params.append(f"{words[-1]}: {' '.join(words[:-1])}")
+        if active_parameter is not None and params:
+            if active_parameter < len(params):
+                params[active_parameter] = "▶ " + params[active_parameter]
+            else:
+                params.append("▶ …")
+        return f"({', '.join(params) if params else tr('без параметров')}) → {match[2]}"
+
+    def _hint(self, word, active_parameter=None):
         if self.path_completion:
             self.signatureChanged.emit(word)
             return
-        signature = self.signatures.get(word, "")
-        self.signatureChanged.emit(" ".join(signature.split()))
+        entry = self.signatures.get(word, "")
+        if "\t" in entry:
+            kind, detail = entry.split("\t", 1)
+        else:
+            kind, detail = "keyword", entry
+        if kind == "function":
+            detail = self._format_signature(detail, active_parameter)
+            message = f"ƒ  {word} {detail}"
+            self.signatureChanged.emit(message)
+            if active_parameter is not None and self.hasFocus():
+                rect = self.cursorRect()
+                QToolTip.showText(self.viewport().mapToGlobal(rect.bottomLeft()), message,
+                                  self, QRect(), 30000)
+        elif detail:
+            self.signatureChanged.emit(f"{word}  {detail}")
+        else:
+            self.signatureChanged.emit("")
 
     def mousePressEvent(self, event):
         if not self.isReadOnly() and (
@@ -742,6 +843,15 @@ class _SourceEdit(QPlainTextEdit):
             return
         explicit = key == Qt.Key.Key_Space and modifiers == Qt.KeyboardModifier.ControlModifier
         if self.secondary:
+            if modifiers == ctrl and key in (Qt.Key.Key_C, Qt.Key.Key_X):
+                cursors = sorted([self.textCursor(), *self.secondary], key=lambda cursor: cursor.selectionStart())
+                selected = [cursor.selectedText().replace("\u2029", "\n")
+                            for cursor in cursors if cursor.hasSelection()]
+                if selected:
+                    QApplication.clipboard().setText("\n".join(selected))
+                    if key == Qt.Key.Key_X:
+                        self._edit_cursors(lambda cursor: cursor.removeSelectedText())
+                    return
             if not modifiers and key == Qt.Key.Key_Backspace:
                 self._edit_cursors(QTextCursor.deletePreviousChar)
                 return
@@ -802,14 +912,28 @@ class _SourceEdit(QPlainTextEdit):
 
     def _show_completions(self, items, prefix):
         popup = self.completer.popup()
-        self.model.setStringList(items)
+        self.model.clear()
+        entries = {} if self.path_completion else (self.signatures or self.symbols())
+        for name in items:
+            value = entries.get(name, "")
+            kind, _, detail = value.partition("\t")
+            icon_key = {"function": "function", "variable": "variable",
+                        "type": "game", "constant": "report"}.get(kind, "jass")
+            row = QStandardItem(icon(icon_key), name)
+            row.setData(self._format_signature(detail) if kind == "function" else detail,
+                        Qt.ItemDataRole.UserRole + 1)
+            kind_label = {"function": tr("Функция"), "variable": tr("Переменная"),
+                          "type": tr("Тип"), "constant": tr("Константа"),
+                          "keyword": tr("Ключевое слово")}.get(kind, kind)
+            row.setToolTip((kind_label + " · " + detail).strip(" ·"))
+            self.model.appendRow(row)
         self.completer.setCompletionPrefix(prefix)
         if not self.completer.completionCount():
             popup.hide()
             return
         popup.setCurrentIndex(self.completer.completionModel().index(0, 0))
         rect = self.cursorRect()
-        rect.setWidth(min(max(280, popup.sizeHintForColumn(0) + popup.verticalScrollBar().sizeHint().width()),
+        rect.setWidth(min(max(440, popup.sizeHintForColumn(0) + popup.verticalScrollBar().sizeHint().width()),
                           self.screen().availableGeometry().width() - 24))
         self.completer.complete(rect)
         selected = popup.currentIndex()
@@ -819,6 +943,46 @@ class _SourceEdit(QPlainTextEdit):
 
 class _CompileSignals(QObject):
     finished = Signal(object, object, object)
+
+
+class _ProjectSearchSignals(QObject):
+    finished = Signal(int, object, object)
+
+
+class _ProjectSearchTask(QRunnable):
+    def __init__(self, generation, sources, query, *, match_case, whole_words, regex):
+        super().__init__()
+        self.generation, self.sources, self.query = generation, sources, query
+        self.match_case, self.whole_words, self.regex = match_case, whole_words, regex
+        self.signals = _ProjectSearchSignals()
+
+    def run(self):
+        try:
+            pattern = self.query if self.regex else re.escape(self.query)
+            if self.whole_words:
+                pattern = r"(?<!\w)(?:" + pattern + r")(?!\w)"
+            compiled = re.compile(pattern, 0 if self.match_case else re.IGNORECASE)
+            results = []
+            for index, text in self.sources:
+                line_starts = [0]
+                line_starts.extend(position + 1 for position, char in enumerate(text) if char == "\n")
+                astral = [position for position, char in enumerate(text) if ord(char) > 0xFFFF]
+                for match in compiled.finditer(text):
+                    start, end = match.span()
+                    line = bisect_right(line_starts, start)
+                    line_start = line_starts[line - 1]
+                    line_end = line_starts[line] - 1 if line < len(line_starts) else len(text)
+                    # Python indexes Unicode code points; Qt text cursors use UTF-16 units.
+                    qt_start = start + bisect_right(astral, start - 1)
+                    qt_end = end + bisect_right(astral, end - 1)
+                    results.append((index, qt_start, qt_end, line, text[line_start:line_end].strip()))
+                    if len(results) >= 500:
+                        break
+                if len(results) >= 500:
+                    break
+            self.signals.finished.emit(self.generation, results, None)
+        except re.error as exc:
+            self.signals.finished.emit(self.generation, [], str(exc))
 
 
 class CompilerError(RuntimeError):
@@ -1082,6 +1246,9 @@ class TriggerEditorDialog(QDialog):
         self.external = {}
         self.api = {name: entry.signature for name, entry in memhack_api.catalogue().items()}
         self.api_types, self.global_types = symbols(self.project.script)
+        source_functions, source_variables = symbols("\n".join(self.project.source.values()))
+        self.api_types.update(source_functions)
+        self.global_types.update(source_variables)
         self.api_types = {**symbols("\n".join(self.api.values()))[0], **self.api_types}
         self.block_pages = {}
         self.block_errors = {}
@@ -1110,6 +1277,8 @@ class TriggerEditorDialog(QDialog):
         self._live_rendering = False
         self._live_timer = QTimer(self, interval=350, singleShot=True)
         self._live_timer.timeout.connect(self._check_while_typing)
+        self._syntax_timer = QTimer(self, interval=260, singleShot=True)
+        self._syntax_timer.timeout.connect(self._refresh_syntax_functions)
         self.pool = QThreadPool(self)
         self.editors, self.items = {}, {}
         self.original = {}
@@ -1141,6 +1310,7 @@ class TriggerEditorDialog(QDialog):
         self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
         self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
         self.save_button.setObjectName("compileSave")
+        self.save_button.setObjectName('compileSave', )
         # Горячая клавиша Ctrl+Enter для компиляции + сохранения
         save_shortcut = QShortcut(QKeySequence("Ctrl+Enter"), self)
         save_shortcut.activated.connect(self.save_button.click)
@@ -1238,6 +1408,7 @@ class TriggerEditorDialog(QDialog):
                 tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
                 tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
                 tr("Свернуть блок кода — стрелка в нумерации строк или Ctrl+Shift+[; развернуть всё — Ctrl+Shift+]"),
+                tr("Свернуть или развернуть дерево файлов — Ctrl+K"),
                 tr("Переименовать выбранный триггер — F2"),
                 tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
@@ -1265,6 +1436,11 @@ class TriggerEditorDialog(QDialog):
         layout = QVBoxLayout(explorer)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tree, 1)
+        self.collapse_button = QPushButton(tr("Свернуть всё"))
+        self.collapse_button.setToolTip(tr("Свернуть или развернуть все файлы и папки"))
+        self._tree_expanded = True
+        self.collapse_button.clicked.connect(self._toggle_tree_expansion)
+        layout.addWidget(self.collapse_button)
         self.move_buttons = QWidget()
         buttons = QHBoxLayout(self.move_buttons)
         buttons.setContentsMargins(0, 0, 0, 0)
@@ -1324,15 +1500,17 @@ class TriggerEditorDialog(QDialog):
         self.project_results.itemClicked.connect(self._open_project_result)
         search_layout.addWidget(self.project_results, 1)
         sidebar.addWidget(self.project_search)
+        sidebar.insertWidget(1, self.project_search)
         self.project_search.hide()
         self.project_search_timer = QTimer(self, interval=250, singleShot=True)
         self.project_search_timer.timeout.connect(self._search_project)
+        self._project_search_generation = 0
         self.project_query.textChanged.connect(lambda: self.project_search_timer.start())
         self.project_query.returnPressed.connect(self._search_project)
         for toggle in (self.project_case, self.project_words, self.project_regex):
             toggle.toggled.connect(lambda: self.project_search_timer.start())
         self.symbol_items = []
-        sidebar.setSizes([400, 230])
+        sidebar.setSizes([400, 230, 180])
         horizontal.addWidget(sidebar)
         sidebar.setVisible(self.sidebar_button.isChecked())
         self.sidebar_button.toggled.connect(sidebar.setVisible)
@@ -1414,6 +1592,7 @@ class TriggerEditorDialog(QDialog):
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
                              ("Ctrl+Shift+M", self._toggle_problems),
+                             ("Ctrl+K", self._toggle_tree_expansion),
                              ("F2", self._rename_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
@@ -1673,6 +1852,15 @@ class TriggerEditorDialog(QDialog):
     def _toggle_problems(self):
         self.problems_button.click()
 
+    def _toggle_tree_expansion(self):
+        self._tree_expanded = not self._tree_expanded
+        if self._tree_expanded:
+            self.tree.expandAll()
+            self.collapse_button.setText(tr("Свернуть всё"))
+        else:
+            self.tree.collapseAll()
+            self.collapse_button.setText(tr("Развернуть всё"))
+
     def _clear_diagnostics(self):
         self.diagnostics.setRowCount(0)
         for _, editor in self.editors.values():
@@ -1855,49 +2043,48 @@ class TriggerEditorDialog(QDialog):
         if not query:
             self.project_results.setHeaderLabel(tr("Результаты"))
             return
-        flags = QTextDocument.FindFlag(0)
-        if self.project_case.isChecked():
-            flags |= QTextDocument.FindFlag.FindCaseSensitively
-        if self.project_words.isChecked():
-            flags |= QTextDocument.FindFlag.FindWholeWords
-        if self.project_regex.isChecked():
-            query = QRegularExpression(query)
-            if not query.isValid():
-                self.project_results.setHeaderLabel(query.errorString())
-                return
-        count, limit = 0, 500
-        for index, (_, editor) in self.editors.items():
-            document = editor.document()
-            position = 0
-            group = None
-            while position < document.characterCount() and count < limit:
-                found = document.find(query, position, flags)
-                if found.isNull():
-                    break
-                if group is None:
-                    group = QTreeWidgetItem(self.project_results, [self.project.filename(index)])
-                line = found.blockNumber() + 1
-                item = QTreeWidgetItem(group, [f"{line}  {found.block().text().strip()}"])
-                item.setData(0, Qt.ItemDataRole.UserRole, (index, found))
-                position = max(found.selectionStart() + 1, found.selectionEnd())
-                count += 1
-            if count >= limit:
-                break
-        self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count, suffix='+' if count == limit else ''))
+        self._project_search_generation += 1
+        task = _ProjectSearchTask(
+            self._project_search_generation,
+            [(index, editor.toPlainText()) for index, (_, editor) in self.editors.items()],
+            query, match_case=self.project_case.isChecked(),
+            whole_words=self.project_words.isChecked(), regex=self.project_regex.isChecked())
+        task.signals.finished.connect(self._project_search_finished)
+        self.pool.start(task)
+
+    def _project_search_finished(self, generation, results, error):
+        if generation != self._project_search_generation or not self.project_search.isVisible():
+            return
+        self.project_results.clear()
+        if error:
+            self.project_results.setHeaderLabel(error)
+            return
+        groups = {}
+        for index, start, end, line, snippet in results:
+            group = groups.get(index)
+            if group is None:
+                group = groups[index] = QTreeWidgetItem(self.project_results, [self.project.filename(index)])
+            item = QTreeWidgetItem(group, [f"{line}  {snippet}"])
+            item.setData(0, Qt.ItemDataRole.UserRole, (index, start, end))
+        count = len(results)
+        self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count,
+                                                suffix="+" if count == 500 else ""))
         self.project_results.expandAll()
 
     def _open_project_result(self, item, _column):
         result = item.data(0, Qt.ItemDataRole.UserRole)
         if result is None or self._task:
             return
-        index, cursor = result
+        index, start, end = result
         if index in self.editors:
             self.tree.setCurrentItem(self.items[index])
             editor = self.editors[index][1]
-            if cursor.document() == editor.document():
-                editor.setTextCursor(cursor)
-                editor.centerCursor()
-                editor.setFocus()
+            cursor = QTextCursor(editor.document())
+            cursor.setPosition(min(start, editor.document().characterCount() - 1))
+            cursor.setPosition(min(end, editor.document().characterCount() - 1), QTextCursor.MoveMode.KeepAnchor)
+            editor.setTextCursor(cursor)
+            editor.centerCursor()
+            editor.setFocus()
 
     def _focus_outline(self):
         if self._task or not self.outline.topLevelItemCount():
@@ -2170,11 +2357,39 @@ class TriggerEditorDialog(QDialog):
         return True
 
     def _completion_symbols(self):
-        symbols = dict.fromkeys(JASS_KEYWORDS.split(), "")
-        symbols.update(self.api)
-        for code in self._snapshot().values():
-            symbols.update(_signatures(code))
-        return symbols
+        entries = {name: "keyword\t" for name in JASS_KEYWORDS.split()}
+        sources = list(self._snapshot().values())
+        sources.extend(self.api.values())
+        function_types, variable_types = dict(self.api_types), dict(self.global_types)
+        signatures = {}
+        for code in sources:
+            funcs, variables = symbols(code)
+            function_types.update(funcs)
+            variable_types.update(variables)
+            signatures.update(_signatures(code))
+        for name, signature in signatures.items():
+            if name in function_types:
+                entries[name] = "function\t" + signature
+        for name, typ in variable_types.items():
+            entries[name] = "variable\t" + typ
+        type_names = {"nothing", "boolean", "integer", "real", "string", "code", "handle", "agent",
+                      "event", "player", "widget", "unit", "destructable", "item", "ability", "buff",
+                      "force", "group", "trigger", "timer", "location", "region", "rect", "boolexpr",
+                      "conditionfunc", "filterfunc", "sound", "effect", "quest", "dialog", "gamecache",
+                      "hashtable", "lightning", "image", "ubersplat", "texttag", "trackable", "damagetype",
+                      "weapontype", "attacktype", "pathingtype"}
+        for code in sources:
+            type_names.update(re.findall(r"(?m)^\s*type\s+(\w+)\s+extends\s+\w+", code, re.I))
+            for typ, name in re.findall(r"(?m)^\s*local\s+(\w+)\s+(?:array\s+)?(\w+)\b", code, re.I):
+                entries[name] = "variable\t" + typ
+            for name in re.findall(r"(?mi)^\s*constant\s+(?!native\b)\w+(?:\s+array)?\s+(\w+)\b", code):
+                entries[name] = "constant\t"
+        for name in type_names:
+            entries.setdefault(name, "type\t")
+        for name in set(re.findall(r"\b(?:bj_|udg_|EVENT_|PLAYER_|UNIT_TYPE_)[A-Za-z_0-9]+\b",
+                                  "\n".join(sources))):
+            entries.setdefault(name, "constant\t")
+        return entries
 
     def _map_resource_paths(self, directive=False):
         if self._resource_paths is None:
@@ -2578,6 +2793,7 @@ class TriggerEditorDialog(QDialog):
         editor.signatureChanged.connect(self.signature.setText)
         editor.setPlainText(text)
         editor.highlighter = _Highlighter(editor.document())
+        editor.highlighter.known_functions = {name.casefold() for name in self.api_types}
         editor.highlighter.rehighlight()
         editor.cursorPositionChanged.connect(self._update_position)
         editor.blockCountChanged.connect(self._update_position)
@@ -2641,9 +2857,20 @@ class TriggerEditorDialog(QDialog):
             self.tabs.setTabText(tab, name + ("  ●" if dirty else ""))
         self._update_position()
         self._live_timer.start()
+        self._syntax_timer.start()
         if self.project_search.isVisible():
             self.project_search_timer.start()
         self.status.setText(tr("Есть несохранённые изменения") if dirty or self._snapshot() != self.original else "")
+
+    def _refresh_syntax_functions(self):
+        known = {name.casefold() for name in self.api_types}
+        for code in self._snapshot().values():
+            known.update(name.casefold() for name in symbols(code)[0])
+        for _, editor in self.editors.values():
+            editor.highlighter.known_functions = known
+        active = self._active_editor()
+        if active is not None:
+            active.highlighter.rehighlight()
 
     def _set_busy(self, busy):
         self.check_button.setEnabled(not busy and not self.project.error)
@@ -2855,7 +3082,10 @@ class TriggerEditorDialog(QDialog):
         self._adopt_saved_project()
         if self.last_report and self.parent() is not None:
             self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
-        self._live_timer.start()
+        if not self._saved_without_compile:
+            self._live_timer.start()
+        else:
+            self._live_timer.stop()
         self._auto_timer.start()
         self.setResult(QDialog.DialogCode.Accepted)
         self.save_finished.emit(changed)

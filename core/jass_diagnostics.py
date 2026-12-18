@@ -121,6 +121,7 @@ def split_args(text):
 
 def check_types(source, functions, globals_, *, strict=True):
     issues, local, declared = [], {}, set()
+    function_lookup = {name.casefold(): signature for name, signature in functions.items()}
     comment = False
     primitive = {"integer", "real", "string", "boolean", "nothing"}
     def mismatch(expected, actual):
@@ -149,11 +150,10 @@ def check_types(source, functions, globals_, *, strict=True):
             if depth:
                 return None
             name = call[1]
-            if name not in functions:
-                if strict:
-                    issues.append((line, tr("Неизвестная функция ") + name + "."))
+            signature = function_lookup.get(name.casefold())
+            if signature is None:
                 return None
-            types, result = functions[name]
+            types, result = signature
             args = split_args(call[2])
             if len(types) != len(args):
                 issues.append((line, tr("{name} · ожидается аргументов {expected}, получено {actual}.", name=name, expected=len(types), actual=len(args))))
@@ -173,10 +173,19 @@ def check_types(source, functions, globals_, *, strict=True):
             raw = raw.partition("*/")[2]
             comment = False
         text = TOKEN.sub(lambda m: "" if m[0].startswith("//") else
-                         ('""' if m[0].startswith('"') else m[0]), raw).strip()
+                         ('""' if m[0].startswith('"') else
+                          ("'____'" if m[0].startswith("'") else m[0])), raw).strip()
         if "/*" in text:
             comment = "*/" not in text
             text = text.partition("/*")[0].strip()
+        # Catch calls in expressions and standalone expressions as well as the
+        # simpler `call`, `set`, and `local` forms handled by infer() below.
+        for call in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", text):
+            name = call[1]
+            if name.casefold() in {"if", "elseif", "while", "for", "function", "method", "native"}:
+                continue
+            if name.casefold() not in function_lookup:
+                issues.append((line, tr("Неизвестная функция ") + name + "."))
         if fn := DECL.match(text):
             local = {a[1]: a[0] for p in fn[2].split(",") if len(a := p.split()) == 2}
             if fn[1] in declared and not text.startswith("private") and "method " not in text:
