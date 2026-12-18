@@ -465,6 +465,8 @@ class _ModelLoad(QRunnable):
     def run(self):
         try:
             data, *source = self.assets.model(self.value, self.stop, with_path=self.with_path)
+            if self.with_path:
+                source.append(data)
             encoded = base64.b64encode(data).decode("ascii")
             payload = encoded, source, ""
         except FileNotFoundError:
@@ -587,6 +589,7 @@ def texture_tooltip(path, encoded=""):
 class ModelPreview(QWidget):
     snapshot_ready = Signal(str)
     model_saved = Signal(object)
+    model_copied = Signal(str, object)
 
     def __init__(self, root, archives, parent=None, *, snapshot_only=False, orbit=False,
                  edit_textures=False, can_edit_textures=lambda: True):
@@ -597,6 +600,8 @@ class ModelPreview(QWidget):
         self._stop = Event()
         self._source = None
         self._model_file = None
+        self._model_bytes = None
+        self._model_value = ""
         self._allow_texture_edit = edit_textures
         self._can_edit_textures = can_edit_textures
         self._texture_icons = {}
@@ -637,7 +642,7 @@ class ModelPreview(QWidget):
         texture_buttons.addWidget(self.reset_texture)
         self.edit_textures = QPushButton(tr("Изменить пути…"))
         self.edit_textures.setEnabled(False)
-        self.edit_textures.setToolTip(tr("Редактирование доступно для файла модели внутри карты."))
+        self.edit_textures.setToolTip(tr("Для стандартной модели создайте копию в карте, чтобы редактировать её текстуры."))
         self.edit_textures.clicked.connect(self._edit_texture_paths)
         if edit_textures:
             texture_buttons.addWidget(self.edit_textures)
@@ -675,6 +680,7 @@ class ModelPreview(QWidget):
 
     def load(self, value: str, *, animation="", snapshot=False):
         self.clear()
+        self._model_value = value.strip()
         self._snapshot = snapshot
         self._animation = animation_tags(animation)
         if not value.strip():
@@ -698,6 +704,7 @@ class ModelPreview(QWidget):
         self._generation += 1
         self._source = None
         self._model_file = None
+        self._model_bytes = None
         self.edit_textures.setEnabled(False)
         self._texture_icons.clear()
         self._pending = ""
@@ -737,6 +744,7 @@ class ModelPreview(QWidget):
             return
         self._source = source[:3]
         model_file = source[3]
+        self._model_bytes = source[4]
         root = self._assets.map_root
         if model_file is not None and root is not None and self._allow_texture_edit:
             try:
@@ -745,7 +753,10 @@ class ModelPreview(QWidget):
                     self._model_file = resolved
             except OSError:
                 pass
-        self.edit_textures.setEnabled(self._model_file is not None)
+        self.edit_textures.setEnabled(
+            self._allow_texture_edit and self._can_edit_textures()
+            and (self._model_file is not None
+                 or (self._assets.map_root is not None and self._model_bytes is not None)))
         if self._page_ready:
             self._bridge.model.emit(generation, encoded)
         else:
@@ -856,11 +867,19 @@ class ModelPreview(QWidget):
         from ui.model_texture_editor import ModelTextureEditor
 
         path = self._model_file
-        if path is None or self._source is None or not self._can_edit_textures():
+        copy_only = path is None
+        if self._source is None or not self._can_edit_textures():
             return
+        if path is None and (self._assets.map_root is None or self._model_bytes is None):
+            return
+        if path is None:
+            from pathlib import PurePosixPath
+            path = Path(*PurePosixPath(self._model_value.replace("\\", "/")).parts)
         try:
             dialog = ModelTextureEditor(path, self._assets, self._source, self,
-                                        can_save=self._can_edit_textures)
+                                        can_save=self._can_edit_textures,
+                                        model_data=self._model_bytes if copy_only else None,
+                                        map_root=self._assets.map_root)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, tr("Текстуры модели"), str(exc))
             return
@@ -871,6 +890,12 @@ class ModelPreview(QWidget):
                     asset_name(path, self._assets.map_root.resolve()),)))
                 animation = self.animations.currentText()
                 self.load(str(path), animation=animation)
+            elif dialog.copy_created:
+                changes = AssetChanges(added=(dialog.copy_created,))
+                self.model_saved.emit(changes)
+                self.model_copied.emit(dialog.copy_created, changes)
+                animation = self.animations.currentText()
+                self.load(dialog.copy_created, animation=animation)
         finally:
             dialog.deleteLater()
 

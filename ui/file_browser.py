@@ -11,10 +11,10 @@ from PySide6.QtCore import (
     Qt, QEvent, QModelIndex, QDir, QSortFilterProxyModel,
     QItemSelectionModel, QObject, QRunnable, QSettings, QThreadPool, Signal,
 )
-from PySide6.QtGui import QAction, QKeySequence, QIcon, QPixmap
+from PySide6.QtGui import QAction, QClipboard, QKeySequence, QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QTreeView, QListView,
-    QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QTreeView, QListView,
+    QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox, QLineEdit,
     QDialogButtonBox, QFileIconProvider, QFileSystemModel, QAbstractItemView, QSplitter,
     QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea, QProgressBar,
 )
@@ -196,12 +196,32 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
                 or not _is_system_map_file(model.fileName(index)))
 
 
+class _MapDropMixin:
+    def dropEvent(self, event):
+        if self._dialog._handle_external_drop(self, event):
+            return
+        super().dropEvent(event)
+
+
+class _MapDropTreeView(_MapDropMixin, QTreeView):
+    def __init__(self, dialog, parent=None):
+        self._dialog = dialog
+        super().__init__(parent)
+
+
+class _MapDropListView(_MapDropMixin, QListView):
+    def __init__(self, dialog, parent=None):
+        self._dialog = dialog
+        super().__init__(parent)
+
+
 # ─────────────────────────── dialog ───────────────────────────
 
 class FileBrowserDialog(QDialog):
     assets_changed = Signal(object)
 
-    def __init__(self, extracted_dir: Path, parent=None, *, can_import=lambda: True):
+    def __init__(self, extracted_dir: Path, parent=None, *, can_import=lambda: True,
+                 save_model_name: str | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("Файлы карты"))
         self.resize(1100, 750)
@@ -213,6 +233,10 @@ class FileBrowserDialog(QDialog):
         self._clipboard_is_cut = False
         self._import_task = None
         self._can_import = can_import
+        self._save_model_name = save_model_name
+        self.selected_model_path: Path | None = None
+        if save_model_name is not None:
+            self.setWindowTitle(tr("Создать копию модели"))
 
         # Модель
         self.model = W3MapFileSystemModel(self)
@@ -222,7 +246,7 @@ class FileBrowserDialog(QDialog):
         self.proxy.setSourceModel(self.model)
 
         # Левый tree
-        self.tree = QTreeView()
+        self.tree = _MapDropTreeView(self)
         self.tree.setModel(self.proxy)
         self.tree.setRootIndex(self.proxy.mapFromSource(self.model.index(str(self._root))))
         self.tree.setColumnHidden(1, True)
@@ -241,7 +265,7 @@ class FileBrowserDialog(QDialog):
         self.tree.selectionModel().selectionChanged.connect(self._on_list_selection_changed)
 
         # Правый list
-        self.list_view = QListView()
+        self.list_view = _MapDropListView(self)
         self.list_view.setModel(self.proxy)
         self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
         self.list_view.setDefaultDropAction(Qt.MoveAction)
@@ -325,8 +349,18 @@ class FileBrowserDialog(QDialog):
         row.addStretch(1)
         row.addWidget(self.rebuild_imp_btn)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.rejected.connect(self.reject)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Save | QDialogButtonBox.Cancel
+            if save_model_name is not None else QDialogButtonBox.Close)
+        if save_model_name is not None:
+            self._save_name_edit = QLineEdit(save_model_name)
+            self._save_name_edit.setPlaceholderText(tr("Имя модели"))
+            self._save_name_edit.setClearButtonEnabled(True)
+            buttons.button(QDialogButtonBox.Save).setText(tr("Сохранить копию"))
+            buttons.button(QDialogButtonBox.Save).clicked.connect(self._accept_model_path)
+            buttons.rejected.connect(self.reject)
+        else:
+            buttons.rejected.connect(self.reject)
         self._close_buttons = buttons
 
         self._import_status = QLabel()
@@ -349,6 +383,8 @@ class FileBrowserDialog(QDialog):
         lay.addWidget(self._tools)
         lay.addWidget(splitter, 1)
         lay.addWidget(self._import_panel)
+        if save_model_name is not None:
+            lay.addWidget(self._save_name_edit)
         lay.addWidget(buttons)
 
         self.add_file_btn.clicked.connect(self._add_file)
@@ -366,6 +402,9 @@ class FileBrowserDialog(QDialog):
             view.installEventFilter(self)
         self._setup_actions()
         self._navigate_to(self._root)
+        imported_dir = self._root / "war3mapImported"
+        if save_model_name is not None and imported_dir.is_dir():
+            self._navigate_to(imported_dir)
 
     # ─────────── shortcuts ───────────
 
@@ -385,6 +424,57 @@ class FileBrowserDialog(QDialog):
             add_action([QKeySequence(Qt.Key_F2)],
                        lambda _checked=False, v=view: self._rename_selected(self._selected_paths(v)))
             add_action([QKeySequence(Qt.Key_Backspace), QKeySequence("Alt+Up")], self._navigate_up)
+
+    def _handle_external_drop(self, view, event):
+        source = event.source()
+        if isinstance(source, QWidget) and source.window() is self:
+            return False
+        data = event.mimeData()
+        if not data.hasUrls():
+            return False
+        urls = data.urls()
+        paths = [Path(url.toLocalFile()) for url in urls if url.isLocalFile()]
+        if not paths or len(paths) != len(urls):
+            return False
+        index = view.indexAt(event.position().toPoint())
+        destination = self._path(index) if index.isValid() else self._current_dir
+        if destination.is_file():
+            destination = destination.parent
+        if not destination.is_dir() or not _is_inside(destination, self._root):
+            return False
+        self._start_import(paths, destination, False)
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        return True
+
+    def _accept_model_path(self):
+        if not self._save_name_edit.text().strip():
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Укажите имя файла."))
+            return
+        name = self._save_name_edit.text().strip()
+        if not self._valid_name(name):
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Укажите допустимое имя файла."))
+            return
+        if not Path(name).suffix:
+            name += Path(self._save_model_name).suffix
+        target = self._current_dir / name
+        if target.suffix.casefold() not in _MODEL_EXTENSIONS:
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Выберите файл модели MDX или MDL."))
+            return
+        casefold_collision = any(
+            entry.name.casefold() == target.name.casefold()
+            for entry in target.parent.iterdir())
+        if target.exists() or casefold_collision:
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Файл уже существует. Выберите другое имя."))
+            return
+        if is_protected_asset(target, self._root):
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Этот путь зарезервирован для файла карты."))
+            return
+        if not _is_inside(target, self._root):
+            QMessageBox.warning(self, tr("Файлы карты"), tr("Файл должен находиться внутри карты."))
+            return
+        self.selected_model_path = target
+        self.accept()
 
     # ─────────── навигация ───────────
 
@@ -684,7 +774,8 @@ class FileBrowserDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def _selected_paths(self, view) -> list[Path]:
-        return [self._path(idx) for idx in view.selectedIndexes() if idx.isValid()]
+        return list(dict.fromkeys(
+            self._path(idx) for idx in view.selectedIndexes() if idx.isValid()))
 
     def _active_selection(self):
         return self._selected_paths(self._active_view)
@@ -982,6 +1073,8 @@ class FileBrowserDialog(QDialog):
             action.triggered.connect(slot)
 
         add_action("Копировать", bool(mutable), lambda: self._copy_selection(paths))
+        add_action(tr("Копировать расположение"), len(paths) == 1,
+                   lambda _checked=False, selected=path: self._copy_location(selected))
         add_action("Вырезать", bool(mutable), lambda: self._cut_selection(paths))
         add_action("Вставить сюда", bool(self._clipboard), lambda: self._paste(target))
         menu.addSeparator()
@@ -996,6 +1089,16 @@ class FileBrowserDialog(QDialog):
             else:
                 add_action("Предпросмотр / текстовый редактор", True, lambda: self._open_preview(path))
         menu.exec(view.viewport().mapToGlobal(pos))
+
+    def _copy_location(self, path: Path | None):
+        if path is None:
+            return
+        try:
+            internal = "\\".join(path.relative_to(self._root).parts)
+        except ValueError:
+            return
+        clipboard = QApplication.clipboard()
+        clipboard.setText(internal, QClipboard.Mode.Clipboard)
 
     # ─────────── properties ───────────
 

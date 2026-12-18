@@ -50,14 +50,19 @@ class _TexturePaths(QRunnable):
 
 
 class ModelTextureEditor(QDialog):
-    def __init__(self, path, assets, source, parent, *, can_save=lambda: True):
+    def __init__(self, path, assets, source, parent, *, can_save=lambda: True,
+                 model_data=None, map_root=None, save_as_copy=False):
         super().__init__(parent)
         self.setWindowTitle(tr("Текстуры модели · {name}", name=path.name))
         self.resize(680, 460)
         self.changed = False
         self._can_save = can_save
         self._file = path
-        self._model = ModelTextureData(_read(path))
+        self._model = ModelTextureData(model_data if model_data is not None else _read(path))
+        self._map_root = Path(map_root or assets.map_root).resolve() if (map_root or assets.map_root) else None
+        self._new_copy = save_as_copy
+        self._source_only = model_data is not None and not save_as_copy
+        self.copy_created = ""
         self._paths = [slot.path for slot in self._model.slots]
         self._assets, self._source = assets, source
         self._stop = Event()
@@ -84,10 +89,12 @@ class ModelTextureEditor(QDialog):
         self.add = QPushButton(tr("Добавить слот"))
         self.apply = QPushButton(tr("Изменить путь"))
         self.remove = QPushButton(tr("Удалить путь"))
+        self.copy = QPushButton(tr("Создать копию модели…"))
         self.add.clicked.connect(self._add)
         self.apply.clicked.connect(self._apply)
         self.remove.clicked.connect(self._remove)
-        for button in (self.add, self.apply, self.remove):
+        self.copy.clicked.connect(self._create_copy)
+        for button in (self.add, self.apply, self.remove, self.copy):
             button.setAutoDefault(False)
         self.edit.returnPressed.connect(self._apply_or_add)
         controls = QHBoxLayout()
@@ -97,6 +104,7 @@ class ModelTextureEditor(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setAutoDefault(False)
+        buttons.button(QDialogButtonBox.Save).setEnabled(not self._source_only)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -107,6 +115,7 @@ class ModelTextureEditor(QDialog):
         layout.addWidget(self.items, 1)
         layout.addWidget(self.edit)
         layout.addLayout(controls)
+        layout.addWidget(self.copy)
         layout.addWidget(buttons)
         self._refresh()
         self.finished.connect(self._stop_work)
@@ -194,6 +203,55 @@ class ModelTextureEditor(QDialog):
             self._paths[row] = ""
         self._refresh(min(row, len(self._paths) - 1))
 
+    def _create_copy(self):
+        if self._map_root is None:
+            QMessageBox.warning(self, tr("Текстуры модели"),
+                                tr("Для создания копии сначала откройте карту."))
+            return
+        if not self._can_save():
+            QMessageBox.information(self, tr("Текстуры модели"),
+                                    tr("Дождитесь окончания операции с картой."))
+            return
+        row = self.items.currentRow()
+        current_path = self.edit.text().strip().replace("/", "\\")
+        if row >= 0 and not self._replaceable(row) and current_path:
+            self._paths[row] = current_path
+        source_data = self._validated(self._paths)
+        if source_data is None:
+            return
+        model_suffix = ".mdx" if self._model.binary else ".mdl"
+        default_name = f"{self._file.stem}_skin{model_suffix}"
+        from ui.file_browser import FileBrowserDialog
+        browser = FileBrowserDialog(
+            self._map_root, self, can_import=self._can_save,
+            save_model_name=default_name)
+        if browser.exec() != QDialog.Accepted or browser.selected_model_path is None:
+            browser.deleteLater()
+            return
+        target = browser.selected_model_path
+        browser.deleteLater()
+        try:
+            resolved = target.resolve()
+            if not resolved.is_relative_to(self._map_root):
+                raise ValueError(tr("Копию модели нужно сохранить внутри файлов карты."))
+            if target.suffix.casefold() != model_suffix:
+                raise ValueError(tr("Расширение копии должно быть {extension}.",
+                                     extension=model_suffix))
+            if target.exists():
+                raise FileExistsError(tr("Файл уже существует. Выберите другое имя."))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Создать копию модели"), str(exc))
+            return
+
+        editor = ModelTextureEditor(
+            target, self._assets, self._source, self,
+            can_save=self._can_save, model_data=source_data,
+            map_root=self._map_root, save_as_copy=True)
+        if editor.exec() == QDialog.Accepted and editor.changed:
+            self.copy_created = "\\".join(target.resolve().relative_to(self._map_root).parts)
+            self.accept()
+        editor.deleteLater()
+
     def _hover(self, item):
         self._hover_stop.set()
         self._hover_stop = Event()
@@ -229,14 +287,17 @@ class ModelTextureEditor(QDialog):
         content = self._validated(self._paths)
         if content is None:
             return
-        if content != self._model.data:
+        if content != self._model.data or self._new_copy:
             if not self._can_save():
                 QMessageBox.information(self, tr("Текстуры модели"),
                                         tr("Дождитесь окончания операции с картой."))
                 return
             try:
-                if _read(self._file) != self._model.data:
+                if not self._new_copy and _read(self._file) != self._model.data:
                     raise ValueError(tr("Файл изменился. Откройте редактор текстур заново."))
+                self._file.parent.mkdir(parents=True, exist_ok=True)
+                if self._new_copy and self._file.exists():
+                    raise FileExistsError(tr("Файл уже существует. Выберите другое имя."))
                 with TemporaryDirectory(prefix=".model_edit_", dir=self._file.parent) as temp:
                     staged = Path(temp) / self._file.name
                     staged.write_bytes(content)

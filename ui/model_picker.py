@@ -181,6 +181,7 @@ class ModelPickerDialog(QDialog):
         self.preview = ModelPreview(self._root, self._game_mpqs, edit_textures=True,
                                     can_edit_textures=can_edit_textures)
         self.preview.model_saved.connect(self._model_saved)
+        self.preview.model_copied.connect(self._model_copied)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(220)
@@ -246,6 +247,11 @@ class ModelPickerDialog(QDialog):
         self.thumbnails.reset(self.view_mode.currentIndex() >= 2, refresh=True)
         self.map_resources.viewport().update()
         self.assets_changed.emit(changes)
+
+    def _model_copied(self, internal_path, _changes):
+        self.value_edit.setText(internal_path)
+        self._result = internal_path
+        QTimer.singleShot(0, self.accept)
 
     def _resource_path(self, index, on_map):
         value = index.data(Qt.UserRole)
