@@ -24,6 +24,7 @@ from core.object_db import KIND_LABELS
 from ui.object_list_picker import ObjectListPickerDialog
 import json
 import html
+import difflib
 import os
 import shutil
 import re
@@ -62,6 +63,7 @@ QDialog#triggerWorkspace, #triggerWorkspace QWidget {
 }
 #triggerWorkspace QPushButton:hover, #triggerWorkspace QToolButton:hover,
 #triggerWorkspace QComboBox:hover, #triggerWorkspace QLineEdit:focus { border-color: #dca94d; }
+#triggerWorkspace QToolButton:checked { background: #493b28; border-color: #dca94d; color: #fff0d6; }
 #triggerWorkspace QPushButton:disabled, #triggerWorkspace QComboBox:disabled { color: #777d88; }
 #triggerWorkspace QPushButton#compileSave { background: #dbab54; color: #18130c; font-weight: bold; }
 #triggerWorkspace QPushButton#compileSave:disabled { background: #403a31; color: #aba398; }
@@ -384,6 +386,7 @@ class _SourceEdit(QPlainTextEdit):
         self.completer.highlighted[str].connect(self._hint)
         self.signatures = {}
         self.problems = {}
+        self.search_selections = []
         self.fold_ranges = {}
         self.collapsed = set()
         self.fold_timer = QTimer(self, interval=250, singleShot=True)
@@ -511,6 +514,7 @@ class _SourceEdit(QPlainTextEdit):
             current_line = next((item for item in selections
                                  if item.format.boolProperty(QTextFormat.Property.FullWidthSelection)), None)
         markers = [current_line] if current_line else []
+        markers.extend(self.search_selections)
         for cursor in self.secondary:
             marker = QTextEdit.ExtraSelection()
             marker.cursor = QTextCursor(cursor)
@@ -1001,6 +1005,35 @@ class _ProjectSearchSignals(QObject):
     finished = Signal(int, object, object)
 
 
+def _search_pattern(query, *, match_case=False, whole_words=False, regex=False):
+    pattern = query if regex else re.escape(query)
+    if whole_words:
+        pattern = r"(?<!\w)(?:" + pattern + r")(?!\w)"
+    flags = re.MULTILINE if regex else 0
+    if not match_case:
+        flags |= re.IGNORECASE
+    return re.compile(pattern, flags)
+
+
+def _replacement_template(text):
+    """Accept VS Code style capture references in Python regular expressions."""
+    def convert(match):
+        group = match[1]
+        if group == "$":
+            return "$"
+        if group == "&":
+            group = "0"
+        elif group.startswith("<") and group.endswith(">"):
+            group = group[1:-1]
+        return r"\g<" + group + ">"
+
+    return re.sub(r"\$(\$|&|\d+|<[^>]+>)", convert, text)
+
+
+def _replace_text(match, replacement, regex):
+    return match.expand(_replacement_template(replacement)) if regex else replacement
+
+
 class _ProjectSearchTask(QRunnable):
     def __init__(self, generation, sources, query, *, match_case, whole_words, regex):
         super().__init__()
@@ -1010,10 +1043,8 @@ class _ProjectSearchTask(QRunnable):
 
     def run(self):
         try:
-            pattern = self.query if self.regex else re.escape(self.query)
-            if self.whole_words:
-                pattern = r"(?<!\w)(?:" + pattern + r")(?!\w)"
-            compiled = re.compile(pattern, 0 if self.match_case else re.IGNORECASE)
+            compiled = _search_pattern(self.query, match_case=self.match_case,
+                                       whole_words=self.whole_words, regex=self.regex)
             results = []
             for index, text in self.sources:
                 line_starts = [0]
@@ -1072,6 +1103,9 @@ class _CompileTask(QRunnable):
         self.check_only = False
         self.memhack = memhack_api.LinkPlan()
         self.signals = _CompileSignals()
+        self.spans = []
+        self.edits = {}
+        self.origins = []
 
     def run(self):
         try:
@@ -1327,6 +1361,8 @@ class TriggerEditorDialog(QDialog):
         self._auto_timer.timeout.connect(self._auto_check)
         self._closing = False
         self.last_report = ""
+        self._search_editor = None
+        self._last_local_match = None
         self._origins = []
         for path in script_paths.values():
             if Path(path).is_file():
@@ -1391,6 +1427,9 @@ class TriggerEditorDialog(QDialog):
         self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
         self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
         self.save_button.setObjectName("compileSave")
+        for button in (self.check_button, self.runtime_button, self.save_button):
+            button.setAutoDefault(False)
+            button.setDefault(False)
         # Горячая клавиша Ctrl+Enter для компиляции + сохранения
         save_shortcut = QShortcut(QKeySequence("Ctrl+Enter"), self)
         save_shortcut.activated.connect(self.save_button.click)
@@ -1483,7 +1522,7 @@ class TriggerEditorDialog(QDialog):
                 tr("Автодополнение — Ctrl+Пробел"), tr("Перейти к строке — Ctrl+G"),
                 tr("Найти / заменить — Ctrl+F / Ctrl+H"), tr("Закомментировать — Ctrl+/"),
                 tr("Отступ / убрать отступ — Ctrl+] / Ctrl+["),
-                tr("Поиск по всем файлам — Ctrl+Shift+F"),
+                tr("Поиск / замена по всем файлам — Ctrl+Shift+F / Ctrl+Shift+H"),
                 tr("Добавить курсор — Alt+щелчок, средняя кнопка или Ctrl+Alt+↑ / ↓"),
                 tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
                 tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
@@ -1555,7 +1594,10 @@ class TriggerEditorDialog(QDialog):
         self.project_query = QLineEdit()
         self.project_query.setPlaceholderText(tr("Поиск по файлам"))
         self.project_query.setClearButtonEnabled(True)
-        self.project_case = QCheckBox(tr("Регистр"))
+        self.project_case = QToolButton()
+        self.project_case.setText("Aa")
+        self.project_case.setCheckable(True)
+        self.project_case.setToolTip(tr("Учитывать регистр"))
         self.project_words = QToolButton()
         self.project_words.setText("Ab")
         self.project_words.setCheckable(True)
@@ -1564,16 +1606,39 @@ class TriggerEditorDialog(QDialog):
         self.project_regex.setText(".*")
         self.project_regex.setCheckable(True)
         self.project_regex.setToolTip(tr("Регулярное выражение"))
+        self.project_previous = QToolButton()
+        self.project_previous.setText("↑")
+        self.project_previous.setToolTip(tr("Предыдущее совпадение"))
+        self.project_next = QToolButton()
+        self.project_next.setText("↓")
+        self.project_next.setToolTip(tr("Следующее совпадение"))
         close_project_search = QToolButton()
         close_project_search.setText("×")
         close_project_search.setToolTip(tr("Закрыть поиск по файлам"))
         close_project_search.clicked.connect(self.project_search.hide)
         search_header.addWidget(self.project_query, 1)
+        search_header.addWidget(self.project_previous)
+        search_header.addWidget(self.project_next)
         search_header.addWidget(self.project_case)
         search_header.addWidget(self.project_words)
         search_header.addWidget(self.project_regex)
         search_header.addWidget(close_project_search)
         search_layout.addLayout(search_header)
+        project_replace_row = QHBoxLayout()
+        project_replace_row.setContentsMargins(0, 0, 0, 0)
+        self.project_replace_text = QLineEdit()
+        self.project_replace_text.setPlaceholderText(tr("Заменить на"))
+        self.project_replace_text.setClearButtonEnabled(True)
+        self.project_replace_one = QPushButton(tr("Заменить"))
+        self.project_replace_one.setAutoDefault(False)
+        self.project_replace_one.setToolTip(tr("Заменить выбранное совпадение"))
+        self.project_replace_all = QPushButton(tr("Все"))
+        self.project_replace_all.setAutoDefault(False)
+        self.project_replace_all.setToolTip(tr("Заменить все совпадения во всех редактируемых файлах"))
+        project_replace_row.addWidget(self.project_replace_text, 1)
+        project_replace_row.addWidget(self.project_replace_one)
+        project_replace_row.addWidget(self.project_replace_all)
+        search_layout.addLayout(project_replace_row)
         self.project_results = QTreeWidget()
         self.project_results.setHeaderLabel(tr("Результаты"))
         self.project_results.itemActivated.connect(self._open_project_result)
@@ -1585,8 +1650,16 @@ class TriggerEditorDialog(QDialog):
         self.project_search_timer = QTimer(self, interval=250, singleShot=True)
         self.project_search_timer.timeout.connect(self._search_project)
         self._project_search_generation = 0
+        self._project_navigation_pending = False
+        self._project_search_running = False
+        self._last_project_search_options = None
         self.project_query.textChanged.connect(lambda: self.project_search_timer.start())
-        self.project_query.returnPressed.connect(self._search_project)
+        self.project_query.returnPressed.connect(self._next_project_result)
+        self.project_replace_text.returnPressed.connect(self._replace_project_one)
+        self.project_previous.clicked.connect(lambda: self._next_project_result(backward=True))
+        self.project_next.clicked.connect(self._next_project_result)
+        self.project_replace_one.clicked.connect(self._replace_project_one)
+        self.project_replace_all.clicked.connect(self._replace_project_all)
         for toggle in (self.project_case, self.project_words, self.project_regex):
             toggle.toggled.connect(lambda: self.project_search_timer.start())
         self.symbol_items = []
@@ -1625,27 +1698,51 @@ class TriggerEditorDialog(QDialog):
         search.addWidget(self.replace_row)
         self.find_text = QLineEdit()
         self.find_text.setPlaceholderText(tr("Найти"))
+        self.find_text.setClearButtonEnabled(True)
         self.replace_text = QLineEdit()
         self.replace_text.setPlaceholderText(tr("Заменить на"))
-        self.match_case = QCheckBox(tr("Регистр"))
-        previous = QPushButton("↑")
+        self.replace_text.setClearButtonEnabled(True)
+        self.match_case = QToolButton()
+        self.match_case.setText("Aa")
+        self.match_case.setCheckable(True)
+        self.match_case.setToolTip(tr("Учитывать регистр"))
+        self.match_words = QToolButton()
+        self.match_words.setText("Ab")
+        self.match_words.setCheckable(True)
+        self.match_words.setToolTip(tr("Только целые слова"))
+        self.search_regex = QToolButton()
+        self.search_regex.setText(".*")
+        self.search_regex.setCheckable(True)
+        self.search_regex.setToolTip(tr("Регулярное выражение"))
+        previous = QToolButton()
+        previous.setText("↑")
         previous.setToolTip(tr("Предыдущее совпадение"))
-        following = QPushButton("↓")
+        following = QToolButton()
+        following.setText("↓")
         following.setToolTip(tr("Следующее совпадение"))
         self.replace_button = QPushButton(tr("Заменить"))
         self.replace_all_button = QPushButton(tr("Заменить все"))
-        close_search = QPushButton("×")
+        self.replace_button.setAutoDefault(False)
+        self.replace_all_button.setAutoDefault(False)
+        self.find_count = QLabel("0 из 0")
+        close_search = QToolButton()
+        close_search.setText("×")
         close_search.setToolTip(tr("Закрыть поиск"))
-        for widget in (self.find_text, previous, following, self.match_case, close_search):
+        for widget in (self.find_text, self.match_case, self.match_words, self.search_regex,
+                       self.find_count, previous, following, close_search):
             find_row.addWidget(widget)
         for widget in (self.replace_text, self.replace_button, self.replace_all_button):
             replace_row.addWidget(widget)
         previous.clicked.connect(lambda: self._find(backward=True))
         following.clicked.connect(self._find)
         self.find_text.returnPressed.connect(self._find)
+        self.replace_text.returnPressed.connect(self._replace_one)
         self.replace_button.clicked.connect(self._replace_one)
         self.replace_all_button.clicked.connect(self._replace_all)
         close_search.clicked.connect(self._hide_search)
+        self.find_text.textChanged.connect(self._update_search_highlights)
+        for toggle in (self.match_case, self.match_words, self.search_regex):
+            toggle.toggled.connect(self._update_search_highlights)
         self.search_panel.hide()
         code_layout.addWidget(self.search_panel)
         code_layout.addWidget(self.stack, 1)
@@ -1664,20 +1761,27 @@ class TriggerEditorDialog(QDialog):
         horizontal.addWidget(vertical)
         horizontal.setStretchFactor(1, 1)
         for keys, action in (("Ctrl+F", self._show_search), ("Ctrl+H", lambda: self._show_search(True)),
-                             ("F3", self._find), ("Shift+F3", lambda: self._find(backward=True)),
+                             ("Shift+F3", lambda: self._f3_action(backward=True)),
                              ("Ctrl+G", self._go_to_line), ("Ctrl+/", self._toggle_comment),
                              ("Ctrl+S", self.draft_button.click),
                              ("Ctrl+W", lambda: self._close_tab(self.tabs.currentIndex())),
                              ("F8", self._next_problem),
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
+                             ("Ctrl+Shift+H", lambda: self._show_project_search(replace=True)),
                              ("Ctrl+Shift+M", self._toggle_problems),
                              ("Ctrl+K", self._toggle_tree_expansion),
                              ("F2", self._rename_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
+        for parent, keys, action in (
+                (self.search_panel, "Escape", self._hide_search),
+                (self.project_search, "Escape", self.project_search.hide)):
+            shortcut = QShortcut(QKeySequence(keys), parent)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(action)
         # Горячие клавиши для запуска триггера: F3 (запуск), Ctrl+Space (запустить), Ctrl+F4 (остановить)
-        for keys, action in (("F3", self._run_selected), ("Ctrl+Space", self._run_selected),
+        for keys, action in (("F3", self._f3_action), ("Ctrl+Space", self._run_selected),
                              ("Ctrl+F4", self._stop_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
@@ -1766,7 +1870,12 @@ class TriggerEditorDialog(QDialog):
         self.runtime_button.clicked.connect(lambda: self._compile(False, runtime=True))
         self.save_button.clicked.connect(lambda: self._compile(True))
         self.close_button.clicked.connect(self.reject)
-        self.diagnostics.cellDoubleClicked.connect(self._go_to_diagnostic)
+        self.diagnostics.cellClicked.connect(self._go_to_diagnostic)
+        # Enter in a search field must run its search action, never an implicit
+        # QDialog default button such as Compile and Save.
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
+            button.setDefault(False)
         self._set_busy(False)
         self._completion_timer.start()
         self._live_timer.start()
@@ -2107,24 +2216,37 @@ class TriggerEditorDialog(QDialog):
                 self._go_to_symbol(item, 0)
                 break
 
-    def _show_project_search(self):
+    def _show_project_search(self, replace=False):
+        if self._task:
+            return
+        if self.search_panel.isVisible():
+            self._hide_search()
         self.sidebar_button.setChecked(True)
         self.project_search.show()
         editor = self._active_editor()
         selection = editor.textCursor().selectedText() if editor else ""
         if selection and "\u2029" not in selection:
             self.project_query.setText(selection)
-        self.project_query.setFocus()
-        self.project_query.selectAll()
+        field = self.project_replace_text if replace and self.project_query.text() else self.project_query
+        field.setFocus()
+        field.selectAll()
         self._search_project()
 
     def _search_project(self):
+        if self._task:
+            return
         self.project_results.clear()
         query = self.project_query.text()
+        options = (query, self.project_case.isChecked(), self.project_words.isChecked(),
+                   self.project_regex.isChecked())
+        self._last_project_search_options = options
+        self._project_search_generation += 1
         if not query:
+            self._project_search_running = False
+            self._project_navigation_pending = False
             self.project_results.setHeaderLabel(tr("Результаты"))
             return
-        self._project_search_generation += 1
+        self._project_search_running = True
         task = _ProjectSearchTask(
             self._project_search_generation,
             [(index, editor.toPlainText()) for index, (_, editor) in self.editors.items()],
@@ -2136,9 +2258,11 @@ class TriggerEditorDialog(QDialog):
     def _project_search_finished(self, generation, results, error):
         if generation != self._project_search_generation or not self.project_search.isVisible():
             return
+        self._project_search_running = False
         self.project_results.clear()
         if error:
             self.project_results.setHeaderLabel(error)
+            self._project_navigation_pending = False
             return
         groups = {}
         for index, start, end, line, snippet in results:
@@ -2151,8 +2275,11 @@ class TriggerEditorDialog(QDialog):
         self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count,
                                                 suffix="+" if count == 500 else ""))
         self.project_results.expandAll()
+        if self._project_navigation_pending:
+            self._project_navigation_pending = False
+            self._next_project_result()
 
-    def _open_project_result(self, item, _column):
+    def _open_project_result(self, item, _column, *, focus=True):
         result = item.data(0, Qt.ItemDataRole.UserRole)
         if result is None or self._task:
             return
@@ -2165,7 +2292,128 @@ class TriggerEditorDialog(QDialog):
             cursor.setPosition(min(end, editor.document().characterCount() - 1), QTextCursor.MoveMode.KeepAnchor)
             editor.setTextCursor(cursor)
             editor.centerCursor()
-            editor.setFocus()
+            if focus:
+                editor.setFocus()
+
+    def _next_project_result(self, *, backward=False):
+        if self._task or not self.project_query.text():
+            return
+        options = (self.project_query.text(), self.project_case.isChecked(),
+                   self.project_words.isChecked(), self.project_regex.isChecked())
+        if (self._project_search_running
+                or self._last_project_search_options != options):
+            self._project_navigation_pending = True
+            if not self._project_search_running:
+                self._search_project()
+            return
+        results = [self.project_results.topLevelItem(group).child(row)
+                   for group in range(self.project_results.topLevelItemCount())
+                   for row in range(self.project_results.topLevelItem(group).childCount())]
+        if not results:
+            return
+        current = self.project_results.currentItem()
+        try:
+            position = results.index(current)
+        except ValueError:
+            position = 0 if backward else -1
+        target = results[(position - 1 if backward else position + 1) % len(results)]
+        self.project_results.setCurrentItem(target)
+        self.project_results.scrollToItem(target)
+        self._open_project_result(target, 0, focus=False)
+
+    def _project_pattern(self):
+        query = self.project_query.text()
+        if not query:
+            return None
+        try:
+            return _search_pattern(query, match_case=self.project_case.isChecked(),
+                                   whole_words=self.project_words.isChecked(),
+                                   regex=self.project_regex.isChecked())
+        except re.error as exc:
+            self.status.setText(tr("Ошибка регулярного выражения: {error}", error=exc))
+            return None
+
+    def _replace_project_one(self):
+        if self._task:
+            return
+        pattern = self._project_pattern()
+        if pattern is None:
+            return
+        item = self.project_results.currentItem()
+        if item is None or item.data(0, Qt.ItemDataRole.UserRole) is None:
+            item = next((self.project_results.topLevelItem(group).child(row)
+                         for group in range(self.project_results.topLevelItemCount())
+                         for row in range(self.project_results.topLevelItem(group).childCount())), None)
+        result = item.data(0, Qt.ItemDataRole.UserRole) if item else None
+        if result is None:
+            self.status.setText(tr("Сначала найдите совпадение"))
+            return
+        index, start, end = result
+        self.project_results.setCurrentItem(item)
+        self._open_project_result(item, 0, focus=False)
+        editor = self.editors.get(index, (None, None))[1]
+        if editor is None or editor.isReadOnly():
+            self.status.setText(tr("Этот файл доступен только для чтения"))
+            return
+        text = editor.toPlainText()
+        positions = self._qt_positions(text)
+        py_start = self._python_position(positions, start)
+        py_end = self._python_position(positions, end)
+        match = next((candidate for candidate in pattern.finditer(text)
+                      if candidate.start() == py_start and candidate.end() == py_end), None)
+        if match is None:
+            self.status.setText(tr("Совпадение устарело · обновляю поиск"))
+            self._search_project()
+            return
+        cursor = QTextCursor(editor.document())
+        cursor.setPosition(positions[match.start()])
+        cursor.setPosition(positions[match.end()], QTextCursor.MoveMode.KeepAnchor)
+        try:
+            cursor.insertText(_replace_text(match, self.project_replace_text.text(),
+                                            self.project_regex.isChecked()))
+        except (re.error, IndexError) as exc:
+            self.status.setText(tr("Ошибка замены: {error}", error=exc))
+            return
+        editor.setTextCursor(cursor)
+        editor.centerCursor()
+        self.project_search_timer.start()
+
+    def _replace_project_all(self):
+        if self._task:
+            return
+        pattern = self._project_pattern()
+        if pattern is None:
+            return
+        replacement = self.project_replace_text.text()
+        count = 0
+        changes = []
+        try:
+            for index, (_, editor) in self.editors.items():
+                if editor.isReadOnly():
+                    continue
+                text = editor.toPlainText()
+                matches = list(pattern.finditer(text))
+                if not matches:
+                    continue
+                replacements = [(match, _replace_text(match, replacement,
+                                                       self.project_regex.isChecked()))
+                                for match in matches]
+                changes.append((editor, text, replacements))
+        except (re.error, IndexError) as exc:
+            self.status.setText(tr("Ошибка замены: {error}", error=exc))
+            return
+        for editor, text, replacements in changes:
+            positions = self._qt_positions(text)
+            cursor = QTextCursor(editor.document())
+            cursor.beginEditBlock()
+            for match, value in reversed(replacements):
+                cursor.setPosition(positions[match.start()])
+                cursor.setPosition(positions[match.end()], QTextCursor.MoveMode.KeepAnchor)
+                cursor.insertText(value)
+            cursor.endEditBlock()
+            count += len(replacements)
+        self.status.setText(tr("Заменено совпадений во всех файлах: {count}", count=count))
+        self._search_project()
 
     def _focus_outline(self):
         if self._task or not self.outline.topLevelItemCount():
@@ -2224,18 +2472,101 @@ class TriggerEditorDialog(QDialog):
         editable = editor is not None and not editor.isReadOnly()
         for widget in (self.replace_text, self.replace_button, self.replace_all_button):
             widget.setEnabled(editable)
+        project_editable = any(not candidate.isReadOnly()
+                               for _, candidate in self.editors.values())
+        for widget in (self.project_replace_text, self.project_replace_one, self.project_replace_all):
+            widget.setEnabled(project_editable and self._task is None)
+
+    @staticmethod
+    def _qt_positions(text):
+        positions = [0]
+        for char in text:
+            positions.append(positions[-1] + (2 if ord(char) > 0xFFFF else 1))
+        return positions
+
+    @staticmethod
+    def _python_position(positions, qt_position):
+        return max(0, min(len(positions) - 1, bisect_right(positions, qt_position) - 1))
+
+    def _local_pattern(self):
+        query = self.find_text.text()
+        if not query:
+            return None
+        try:
+            return _search_pattern(query, match_case=self.match_case.isChecked(),
+                                   whole_words=self.match_words.isChecked(),
+                                   regex=self.search_regex.isChecked())
+        except re.error as exc:
+            self.find_count.setText("!")
+            self.find_count.setToolTip(str(exc))
+            self.status.setText(tr("Ошибка регулярного выражения: {error}", error=exc))
+            return None
+
+    def _local_search_data(self, editor):
+        pattern = self._local_pattern()
+        if pattern is None:
+            return None
+        text = editor.toPlainText()
+        try:
+            matches = list(pattern.finditer(text))
+        except re.error as exc:
+            self.status.setText(tr("Ошибка поиска: {error}", error=exc))
+            return None
+        return text, pattern, matches, self._qt_positions(text)
+
+    def _update_search_highlights(self, *_args):
+        editor = self._active_editor()
+        previous = getattr(self, "_search_editor", None)
+        if previous is not None and previous is not editor:
+            previous.search_selections = []
+            previous._paint_markers()
+        self._search_editor = editor
+        if editor is None or not self.search_panel.isVisible() or not self.find_text.text():
+            self.find_count.setText("0 из 0")
+            self.find_count.setToolTip("")
+            if editor is not None:
+                editor.search_selections = []
+                editor._paint_markers()
+            return
+        data = self._local_search_data(editor)
+        if data is None:
+            editor.search_selections = []
+            editor._paint_markers()
+            return
+        text, pattern, matches, positions = data
+        selections = []
+        for match in matches[:1000]:
+            if match.start() == match.end():
+                continue
+            selection = QTextEdit.ExtraSelection()
+            selection.cursor = QTextCursor(editor.document())
+            selection.cursor.setPosition(positions[match.start()])
+            selection.cursor.setPosition(positions[match.end()], QTextCursor.MoveMode.KeepAnchor)
+            selection.format.setBackground(QColor("#514123"))
+            selections.append(selection)
+        editor.search_selections = selections
+        editor._paint_markers()
+        cursor = editor.textCursor()
+        py_start = self._python_position(positions, cursor.selectionStart())
+        py_end = self._python_position(positions, cursor.selectionEnd())
+        current = next((i for i, match in enumerate(matches, 1)
+                        if match.start() == py_start and match.end() == py_end), 0)
+        self.find_count.setText(f"{current} из {len(matches)}")
+        self.find_count.setToolTip(tr("Совпадений: {count}", count=len(matches)))
 
     def _show_search(self, replace=False):
         if self._task:
             return
+        self.project_search.hide()
         editor = self._active_editor()
         if editor and editor.textCursor().hasSelection():
             text = editor.textCursor().selectedText()
             if "\u2029" not in text:
                 self.find_text.setText(text)
-        self.replace_row.setVisible(replace)
+        self.replace_row.setVisible(True)
         self.search_panel.show()
         self._update_search_actions()
+        self._update_search_highlights()
         field = self.replace_text if replace and self.replace_text.isEnabled() and self.find_text.text() else self.find_text
         field.setFocus()
         field.selectAll()
@@ -2243,60 +2574,115 @@ class TriggerEditorDialog(QDialog):
     def _hide_search(self):
         self.search_panel.hide()
         editor = self._active_editor()
+        if editor is not None:
+            editor.search_selections = []
+            editor._paint_markers()
+        self.find_count.setText("0 из 0")
+        editor = self._active_editor()
         if editor:
             editor.setFocus()
 
-    def _find_flags(self, backward=False):
-        flags = QTextDocument.FindFlag(0)
-        if self.match_case.isChecked():
-            flags |= QTextDocument.FindFlag.FindCaseSensitively
-        if backward:
-            flags |= QTextDocument.FindFlag.FindBackward
-        return flags
-
     def _find(self, *, backward=False):
         editor = self._active_editor()
-        text = self.find_text.text()
-        if self._task or not editor or not text:
+        if self._task or not editor or not self.find_text.text():
             return False
-        flags = self._find_flags(backward)
-        if not editor.find(text, flags):
-            origin = editor.textCursor()
-            editor.moveCursor(QTextCursor.MoveOperation.End if backward else QTextCursor.MoveOperation.Start)
-            if not editor.find(text, flags):
-                editor.setTextCursor(origin)
-                self.status.setText(tr("Совпадений нет"))
-                return False
+        data = self._local_search_data(editor)
+        if data is None:
+            return False
+        text, pattern, matches, positions = data
+        if not matches:
+            self.find_count.setText("0 из 0")
+            self.status.setText(tr("Совпадений нет"))
+            self._update_search_highlights()
+            return False
+        cursor = editor.textCursor()
+        position = self._python_position(
+            positions, cursor.selectionStart() if backward else cursor.selectionEnd())
+        signature = (editor, pattern.pattern, pattern.flags, editor.document().revision())
+        if (not cursor.hasSelection() and self._last_local_match
+                and self._last_local_match[:4] == signature
+                and self._last_local_match[4:] == (position, position)):
+            position = max(0, position - 1) if backward else min(len(text), position + 1)
+        if backward:
+            target = next((match for match in reversed(matches) if match.end() <= position), matches[-1])
+        else:
+            target = next((match for match in matches if match.start() >= position), matches[0])
+        self._last_local_match = (*signature, target.start(), target.end())
+        cursor = QTextCursor(editor.document())
+        cursor.setPosition(positions[target.start()])
+        cursor.setPosition(positions[target.end()], QTextCursor.MoveMode.KeepAnchor)
+        editor.setTextCursor(cursor)
+        editor.centerCursor()
+        self._update_search_highlights()
         return True
+
+    def _f3_action(self, *, backward=False):
+        if self.search_panel.isVisible() and self.find_text.text():
+            return self._find(backward=backward)
+        if self.project_search.isVisible() and self.project_query.text():
+            return self._next_project_result(backward=backward)
+        return False if backward else self._run_selected()
 
     def _replace_one(self):
         editor = self._active_editor()
-        query = self.find_text.text()
-        if not editor or editor.isReadOnly() or not query:
+        if not editor or editor.isReadOnly() or not self.find_text.text() or self._task:
             return
-        current = editor.textCursor().selectedText()
-        same = current == query if self.match_case.isChecked() else current.casefold() == query.casefold()
-        if same or self._find():
+        data = self._local_search_data(editor)
+        if data is None:
+            return
+        text, _pattern, matches, positions = data
+        cursor = editor.textCursor()
+        py_start = self._python_position(positions, cursor.selectionStart())
+        py_end = self._python_position(positions, cursor.selectionEnd())
+        match = next((candidate for candidate in matches
+                      if candidate.start() == py_start and candidate.end() == py_end), None)
+        if match is None:
+            if not self._find():
+                return
+            data = self._local_search_data(editor)
+            if data is None:
+                return
+            text, _pattern, matches, positions = data
             cursor = editor.textCursor()
-            cursor.insertText(self.replace_text.text())
-            editor.setTextCursor(cursor)
-            self._find()
+            py_start = self._python_position(positions, cursor.selectionStart())
+            py_end = self._python_position(positions, cursor.selectionEnd())
+            match = next((candidate for candidate in matches
+                          if candidate.start() == py_start and candidate.end() == py_end), None)
+        if match is None:
+            return
+        try:
+            cursor.insertText(_replace_text(match, self.replace_text.text(),
+                                            self.search_regex.isChecked()))
+        except (re.error, IndexError) as exc:
+            self.status.setText(tr("Ошибка замены: {error}", error=exc))
+            return
+        editor.setTextCursor(cursor)
+        self._find()
 
     def _replace_all(self):
         editor = self._active_editor()
-        query = self.find_text.text()
-        if not editor or editor.isReadOnly() or not query:
+        if not editor or editor.isReadOnly() or not self.find_text.text() or self._task:
             return
-        document = editor.document()
-        cursor = QTextCursor(document)
-        count = 0
+        data = self._local_search_data(editor)
+        if data is None:
+            return
+        text, _pattern, matches, positions = data
+        try:
+            replacements = [(match, _replace_text(match, self.replace_text.text(),
+                                                   self.search_regex.isChecked()))
+                            for match in matches]
+        except (re.error, IndexError) as exc:
+            self.status.setText(tr("Ошибка замены: {error}", error=exc))
+            return
+        cursor = QTextCursor(editor.document())
         cursor.beginEditBlock()
-        while not (match := document.find(query, cursor, self._find_flags())).isNull():
-            match.insertText(self.replace_text.text())
-            cursor.setPosition(match.position())
-            count += 1
+        for match, value in reversed(replacements):
+            cursor.setPosition(positions[match.start()])
+            cursor.setPosition(positions[match.end()], QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(value)
         cursor.endEditBlock()
-        self.status.setText(tr("Заменено совпадений: {count}", count=count))
+        self.status.setText(tr("Заменено совпадений: {count}", count=len(replacements)))
+        self._update_search_highlights()
 
     def _go_to_line(self):
         editor = self._active_editor()
@@ -2898,6 +3284,7 @@ class TriggerEditorDialog(QDialog):
         editor.highlighter = _Highlighter(editor.document())
         editor.highlighter.rehighlight()
         editor.cursorPositionChanged.connect(self._update_position)
+        editor.cursorPositionChanged.connect(self._update_search_highlights)
         editor.blockCountChanged.connect(self._update_position)
         editor.textChanged.connect(self.outline_timer.start)
         source = QHBoxLayout()
@@ -2938,6 +3325,7 @@ class TriggerEditorDialog(QDialog):
         self._update_outline()
         self._update_position()
         self._update_search_actions()
+        self._update_search_highlights()
         self.object_button.setEnabled(self.object_db is not None and index in self.original
                                       and self._task is None)
         self.region_button.setEnabled(index in self.original and self._task is None)
@@ -2967,6 +3355,9 @@ class TriggerEditorDialog(QDialog):
         if tab >= 0:
             self.tabs.setTabText(tab, name + ("  ●" if dirty else ""))
         self._update_position()
+        if (self.search_panel.isVisible()
+                and self.editors[index][0] == self.stack.currentWidget()):
+            self._update_search_highlights()
         self._live_timer.start()
         self._completion_timer.start()
         if self.project_search.isVisible():
@@ -2986,6 +3377,7 @@ class TriggerEditorDialog(QDialog):
         self.move_buttons.setEnabled(not busy and self.project.structured and not self.project.error)
         self.outline.setEnabled(not busy)
         self.search_panel.setEnabled(not busy)
+        self.project_search.setEnabled(not busy)
         structured = self.project.structured and not self.project.error
         self.gui_button.setEnabled(not busy and structured and bool(self.project.catalogue.defs))
         self.variables_button.setEnabled(self.gui_button.isEnabled())
@@ -3003,6 +3395,7 @@ class TriggerEditorDialog(QDialog):
         self.object_button.setEnabled(not busy and self.object_db is not None and index in self.original)
         self.region_button.setEnabled(not busy and index in self.original)
         self.goto_object_button.setEnabled(not busy and self.object_db is not None and index in self.editors)
+        self._update_search_actions()
 
     def _save_failed(self, message):
         if self._save_on_success and self.has_unpublished_edits() and self._save_draft(recovery=True):
@@ -3047,6 +3440,9 @@ class TriggerEditorDialog(QDialog):
         self._task = _CompileTask(self._source, self.language.currentData(),
                                   self.compiler_paths, self.compiler_args,
                                   self.script_paths, self.map_root, runtime=runtime)
+        self._task.spans = list(self._spans)
+        self._task.edits = dict(self._edits)
+        self._task.origins = list(self._origins) if not runtime else []
         if not runtime:
             self._task.check_only = not save
         self._task.signals.finished.connect(self._compile_finished)
@@ -3074,25 +3470,145 @@ class TriggerEditorDialog(QDialog):
                     editor._paint_markers()
                     editor.overview.update()
 
-    def _location(self, error, line):
-        if not getattr(error, "translated", False):
-            if 0 < line <= len(self._origins):
-                line = self._origins[line - 1]
-            for start, end, index in self._spans:
-                if start <= line < end:
-                    return index, line - start + 1
-            if not self.project.structured or self.project.error:
-                return self.project.GENERATED, line
+    @staticmethod
+    def _aligned_line(stage, source, line):
+        """Map a compiler-context line back to the text passed to the compiler."""
+        if not (0 < line <= len(stage)) or not stage[line - 1].strip() or not source:
+            return None
+        if len(stage) == len(source) and stage == source:
+            return line
+        normalize = str.strip
+        matcher = difflib.SequenceMatcher(
+            None, [normalize(text) for text in stage],
+            [normalize(text) for text in source], autojunk=True)
+        line_index = line - 1
+        blocks = matcher.get_matching_blocks()
+        for block in blocks:
+            if block.a <= line_index < block.a + block.size:
+                return block.b + line_index - block.a + 1
+
+        # Preprocessing can change line counts between unchanged sections. An
+        # equal-size gap maps exactly; a bounded changed gap maps to its nearest
+        # corresponding source line (for example, a generated struct method).
+        previous = next((block for block in reversed(blocks)
+                         if block.size and block.a + block.size <= line_index), None)
+        following = next((block for block in blocks
+                          if block.size and block.a > line_index), None)
+        if previous and following:
+            stage_start = previous.a + previous.size
+            source_start = previous.b + previous.size
+            stage_gap = following.a - stage_start
+            source_gap = following.b - source_start
+            if stage_gap == source_gap:
+                return source_start + line_index - stage_start + 1
+            before = line_index - stage_start
+            after = following.a - line_index - 1
+            if (stage_gap > 0 and source_gap >= 0 and min(previous.size, following.size) >= 2
+                    and before <= 250 and after <= 250):
+                if source_gap:
+                    offset = min(source_gap - 1,
+                                  int((before + 0.5) * source_gap / stage_gap))
+                    return source_start + offset + 1
+                return max(1, source_start)
+        return None
+
+    @staticmethod
+    def _source_location(stage, line, sources):
+        """Find the source file around a transformed line using its neighbors."""
+        if not (0 < line <= len(stage)) or not stage[line - 1].strip():
+            return None
+        context_start = max(0, line - 301)
+        context_end = min(len(stage), line + 300)
+        line_index = line - 1 - context_start
+        normalized_stage = [text.strip() for text in stage[context_start:context_end]]
+        candidates = []
+        for index, text in sources.items():
+            source = text.splitlines()
+            if not source:
+                continue
+            matcher = difflib.SequenceMatcher(
+                None, normalized_stage, [row.strip() for row in source], autojunk=True)
+            blocks = matcher.get_matching_blocks()
+            match = next((block for block in blocks
+                          if block.a <= line_index < block.a + block.size), None)
+            if match is not None:
+                if match.size < 2:
+                    continue
+                source_line = match.b + line_index - match.a + 1
+                score = match.size * 10
+            else:
+                previous = next((block for block in reversed(blocks)
+                                 if block.size and block.a + block.size <= line_index), None)
+                following = next((block for block in blocks
+                                  if block.size and block.a > line_index), None)
+                if not previous or not following or min(previous.size, following.size) < 2:
+                    continue
+                stage_start = previous.a + previous.size
+                source_start = previous.b + previous.size
+                stage_gap = following.a - stage_start
+                source_gap = following.b - source_start
+                before = line_index - stage_start
+                after = following.a - line_index - 1
+                if (stage_gap <= 0 or source_gap < 0 or before > 250 or after > 250):
+                    continue
+                if source_gap:
+                    offset = min(source_gap - 1,
+                                  int((before + 0.5) * source_gap / stage_gap))
+                    source_index = source_start + offset
+                else:
+                    source_index = max(0, source_start - 1)
+                source_line = source_index + 1
+                score = ((previous.size + following.size) * 4
+                         / (1 + before + after + abs(stage_gap - source_gap) * 0.1))
+            candidates.append((score, index, source_line))
+
+        candidates.sort(reverse=True)
+        if not candidates:
+            return None
+        if len(candidates) > 1 and candidates[0][0] < candidates[1][0] * 1.5:
+            return None
+        _, index, source_line = candidates[0]
+        return index, source_line
+
+    def _location(self, error, line, task=None):
+        task = task or self._task
+        spans = getattr(task, "spans", self._spans)
+        origins = getattr(task, "origins", self._origins)
+        source_text = getattr(task, "text", self._source)
         stage = getattr(error, "source", "").splitlines()
-        if 0 < line <= len(stage):
-            snippet = stage[line - 1].strip()
-            sources = dict(self._edits)
-            sources.update((i, self.editors[i][1].toPlainText()) for i in self.block_pages)
-            candidates = [(index, n) for index, code in sources.items()
-                          for n, text in enumerate(code.splitlines(), 1)
-                          if snippet and text.strip() == snippet]
-            if len(candidates) == 1:
-                return candidates[0]
+
+        if getattr(error, "translated", False):
+            aligned = self._aligned_line(stage, source_text.splitlines(), line)
+            if aligned is not None:
+                line = aligned
+            elif 0 < line <= len(stage):
+                source_indexes = {index for _, _, index in spans}
+                snippet = stage[line - 1].strip()
+                edits = getattr(task, "edits", self._edits)
+                sources = {index: code for index, code in edits.items()
+                           if index in source_indexes}
+                for index in source_indexes - sources.keys():
+                    if index in self.project.blocks:
+                        sources[index] = self.project.generate(index)
+                    elif index in self.editors:
+                        sources[index] = self.editors[index][1].toPlainText()
+                mapped = self._source_location(stage, line, sources)
+                if mapped is not None:
+                    return mapped
+                candidates = [(index, n) for index, code in sources.items()
+                              for n, text in enumerate(code.splitlines(), 1)
+                              if snippet and text.strip() == snippet]
+                if len(candidates) == 1:
+                    return candidates[0]
+                return None, line
+
+        if 0 < line <= len(origins):
+            line = origins[line - 1]
+        for start, end, index in spans:
+            if start <= line < end:
+                return index, line - start + 1
+        if not self.project.structured or self.project.error:
+            return self.project.GENERATED, line
         return None, line
 
     def _compile_finished(self, output, error, _task):
@@ -3581,6 +4097,7 @@ class TriggerEditorDialog(QDialog):
         task.check_only = True
         task.generation = self._generation
         task.spans, task.edits = spans, edits
+        task.origins = []
         task.signals.finished.connect(self._auto_finished)
         self.pool.start(task)
 
@@ -3605,10 +4122,13 @@ class TriggerEditorDialog(QDialog):
         for message in str(error).splitlines()[:100]:
             if not message.strip() or message in existing or message.strip().lower() == "pjass.exe":
                 continue
-            match = re.search(r"(?:\bline\s+|[.:])(\d+)(?=[:)\s]|$)", message, re.I)
+            match = (re.search(r"\bline\s+(\d+)\b", message, re.I)
+                     or re.search(r"\.j\((\d+)(?:,\d+)?\)", message, re.I)
+                     or re.search(r"(?:[.:])(\d+)(?=[:),\s]|$)", message, re.I))
             if match and task.runtime and "war3map.j" in message:
                 index, line = self.project.GENERATED, int(match[1])
             else:
-                index, line = self._location(error, int(match[1])) if match and not task.runtime else (None, None)
+                index, line = (self._location(error, int(match[1]), task)
+                               if match and not task.runtime else (None, None))
             self._diagnostic(message, index, line)
         self.diagnostics.resizeColumnToContents(0)
