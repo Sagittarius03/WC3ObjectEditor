@@ -57,7 +57,7 @@ jobs:
       - name: Package ZIP
         run: |
           Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
-          uv run --no-sync python -c "from zipfile import ZipFile; from utils.github_updates import ASSET_NAME, BUNDLE_NAME, BUNDLE_ITEMS; z = ZipFile(ASSET_NAME); names = {n.replace(chr(92), '/') for n in z.namelist()}; required = [*BUNDLE_ITEMS[:-1], '_internal/base_library.zip']; assert all(f'{BUNDLE_NAME}/{name}' in names for name in required)"
+          uv run --no-sync python -c "from zipfile import ZipFile; from utils.github_updates import ASSET_NAME, BUNDLE_NAME, BUNDLE_ITEMS, BUNDLE_DATA_FILES; z = ZipFile(ASSET_NAME); names = {n.replace(chr(92), '/') for n in z.namelist()}; required = [*BUNDLE_ITEMS[:-1], '_internal/base_library.zip', *('_internal/' + name for name in BUNDLE_DATA_FILES)]; assert all(f'{BUNDLE_NAME}/{name}' in names for name in required)"
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:

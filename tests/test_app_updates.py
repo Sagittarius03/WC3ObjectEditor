@@ -8,8 +8,8 @@ from unittest.mock import Mock, patch
 import zipfile
 
 from utils.github_updates import (
-    ASSET_NAME, BUNDLE_ITEMS, EXE_NAME, HELPER_NAME, RELEASES_URL, Download,
-    DownloadCancelled, download_info, prepare_update,
+    ASSET_NAME, BUNDLE_DATA_FILES, BUNDLE_ITEMS, EXE_NAME, HELPER_NAME,
+    RELEASES_URL, Download, DownloadCancelled, download_info, prepare_update,
 )
 from utils.update_installer import install_update
 
@@ -20,6 +20,8 @@ def package_bytes(extra=None):
         for filename in BUNDLE_ITEMS[:-1]:
             archive.writestr(f"WC3ObjectEditor/{filename}", b"new")
         archive.writestr("WC3ObjectEditor/_internal/base_library.zip", b"new library")
+        for filename in BUNDLE_DATA_FILES:
+            archive.writestr(f"WC3ObjectEditor/_internal/{filename}", b"new")
         if extra:
             archive.writestr(extra, b"invalid")
     return output.getvalue()

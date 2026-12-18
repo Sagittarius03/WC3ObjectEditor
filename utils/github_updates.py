@@ -30,6 +30,7 @@ BUNDLE_NAME = "WC3ObjectEditor"
 EXE_NAME = BUNDLE_NAME + ".exe"
 HELPER_NAME = BUNDLE_NAME + "Updater.exe"
 BUNDLE_ITEMS = (EXE_NAME, HELPER_NAME, "MPQEditor.exe", "_internal")
+BUNDLE_DATA_FILES = ("APIs/README.md", "APIs/TriggerAPI.w3x")
 STAGE_PREFIX = ".wc3-update-"
 CHUNK_SIZE = 1024 * 1024
 MAX_ARCHIVE_SIZE = 1024 ** 3
@@ -169,8 +170,11 @@ def _unpack(archive, payload, cancelled):
                 for chunk in iter(lambda: source.read(CHUNK_SIZE), b""):
                     _check_cancelled(cancelled)
                     output.write(chunk)
-    if not all((payload / name).is_file() for name in BUNDLE_ITEMS[:-1]) or not (
-            payload / "_internal" / "base_library.zip").is_file():
+    internal = payload / "_internal"
+    if (not all((payload / name).is_file() for name in BUNDLE_ITEMS[:-1])
+            or not (internal / "base_library.zip").is_file()
+            or not all((internal / Path(*name.split("/"))).is_file()
+                       for name in BUNDLE_DATA_FILES)):
         raise ValueError("В архиве отсутствуют компоненты Windows-сборки.")
 
 

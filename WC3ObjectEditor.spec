@@ -18,6 +18,8 @@ datas = [
     (str(root / "assets" / "icons" / "map-files"), "assets/icons/map-files"),
     (str(root / "assets" / "warcraft3" / "WorldEditData.txt"),
      "assets/warcraft3"),
+    # Keep these in PyInstaller's _internal bundle so older updaters accept them.
+    (str(root / "APIs"), "APIs"),
 ]
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]

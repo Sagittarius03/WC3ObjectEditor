@@ -6933,10 +6933,27 @@ def apply_dark_theme(app):
     """)
 
 
+def _install_bundled_api_samples() -> None:
+    """Expose packaged API examples beside the executable on first launch."""
+    if not getattr(sys, "frozen", False):
+        return
+    bundle_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    source = bundle_root / "APIs"
+    target = Path(sys.executable).resolve().parent / "APIs"
+    if not source.is_dir() or target.exists():
+        return
+    try:
+        shutil.copytree(source, target)
+    except OSError:
+        logging.getLogger("app").exception(
+            "Could not copy bundled API examples from %s to %s", source, target)
+
+
 def main() -> None:
     log_path = configure_logging()
     install_exception_logger()
     logging.getLogger("app").info("Application started; log file: %s", log_path)
+    _install_bundled_api_samples()
     if os.name == "nt":
         from ctypes import windll
 
