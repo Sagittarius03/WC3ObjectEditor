@@ -3100,12 +3100,17 @@ class TriggerEditorDialog(QDialog):
         self._set_busy(False)
         if error is not None:
             self._compiler_diagnostics(error, _task)
+            # A missing runtime API is a hard stop even when the user allows
+            # saving scripts with ordinary compiler errors. Otherwise the
+            # unchecked-save path would publish calls with no implementation.
+            if self._save_on_success and _task.memhack.error:
+                self._save_failed(tr("Скрипт карты не прошёл проверку"))
+                QMessageBox.warning(self, "MemHack v1.7", _task.memhack.error + "\n\n" + self.status.text())
+                return
             if self._save_on_success and self.ignore_errors.isChecked() and self.project.structured:
                 self._save_unchecked()
                 return
             self._save_failed(tr("Скрипт карты не прошёл проверку"))
-            if self._save_on_success and _task.memhack.error:
-                QMessageBox.warning(self, "MemHack v1.7", _task.memhack.error + "\n\n" + self.status.text())
             return
         if self._save_on_success:
             try:

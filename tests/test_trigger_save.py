@@ -144,6 +144,9 @@ class TriggerSaveTests(unittest.TestCase):
 
     def test_failed_compile_recovers_new_and_imported_code_across_close(self):
         d = self.dialog()
+        # Exercise the recovery path, independent of the UI's default
+        # "save despite compiler errors" preference.
+        d.ignore_errors.setChecked(False)
         edits = self.edit(d)
         self.click_save(d, error=CompilerError("fixture diagnostics"))
         self.assertTrue(d.draft_path.exists())
@@ -188,6 +191,9 @@ class TriggerSaveTests(unittest.TestCase):
 
     def test_missing_api_warns_and_keeps_sources_without_publishing(self):
         d = self.dialog()
+        # Missing runtime libraries must block save even when ordinary
+        # compiler errors are allowed.
+        d.ignore_errors.setChecked(True)
         d.editors[d.project.HEADER][1].insertPlainText('call SetUnitNameMemHack(null, "Test")')
         d._edits = d._snapshot()
         d._save_on_success = True
