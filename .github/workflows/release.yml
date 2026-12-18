@@ -73,14 +73,16 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@v4
       - name: Download Windows build
         uses: actions/download-artifact@v4
         with:
           name: WC3ObjectEditor-windows-x64
           path: release-files
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          body_path: .github/release-notes/${{ github.ref_name }}.md
           files: |
             release-files/WC3ObjectEditor-windows-x64.zip
