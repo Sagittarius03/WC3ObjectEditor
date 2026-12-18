@@ -32,10 +32,10 @@ import tempfile
 from bisect import bisect_right
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QPoint, QRect, QTimer, QEvent, QRegularExpression
+from PySide6.QtCore import Qt, QObject, Signal, QRunnable, QThreadPool, QStringListModel, QProcess, QSettings, QPoint, QRect, QTimer, QEvent
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QSyntaxHighlighter, QTextCursor, QPainter, QKeySequence, QShortcut, QTextFormat, QTextDocument
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
+    QApplication, QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QLabel, QFileDialog,
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QSplitter, QMessageBox,
     QTreeWidget, QTreeWidgetItem, QStackedWidget, QWidget, QInputDialog, QCompleter, QLineEdit, QCheckBox, QSpinBox, QFormLayout,
     QDialogButtonBox, QTextEdit, QMenu, QToolButton, QAbstractItemView, QTabBar, QToolTip,
@@ -742,6 +742,15 @@ class _SourceEdit(QPlainTextEdit):
             return
         explicit = key == Qt.Key.Key_Space and modifiers == Qt.KeyboardModifier.ControlModifier
         if self.secondary:
+            if modifiers == ctrl and key in (Qt.Key.Key_C, Qt.Key.Key_X):
+                cursors = sorted([self.textCursor(), *self.secondary], key=lambda cursor: cursor.selectionStart())
+                selected = [cursor.selectedText().replace("\u2029", "\n")
+                            for cursor in cursors if cursor.hasSelection()]
+                if selected:
+                    QApplication.clipboard().setText("\n".join(selected))
+                    if key == Qt.Key.Key_X:
+                        self._edit_cursors(lambda cursor: cursor.removeSelectedText())
+                    return
             if not modifiers and key == Qt.Key.Key_Backspace:
                 self._edit_cursors(QTextCursor.deletePreviousChar)
                 return
@@ -819,6 +828,46 @@ class _SourceEdit(QPlainTextEdit):
 
 class _CompileSignals(QObject):
     finished = Signal(object, object, object)
+
+
+class _ProjectSearchSignals(QObject):
+    finished = Signal(int, object, object)
+
+
+class _ProjectSearchTask(QRunnable):
+    def __init__(self, generation, sources, query, *, match_case, whole_words, regex):
+        super().__init__()
+        self.generation, self.sources, self.query = generation, sources, query
+        self.match_case, self.whole_words, self.regex = match_case, whole_words, regex
+        self.signals = _ProjectSearchSignals()
+
+    def run(self):
+        try:
+            pattern = self.query if self.regex else re.escape(self.query)
+            if self.whole_words:
+                pattern = r"(?<!\w)(?:" + pattern + r")(?!\w)"
+            compiled = re.compile(pattern, 0 if self.match_case else re.IGNORECASE)
+            results = []
+            for index, text in self.sources:
+                line_starts = [0]
+                line_starts.extend(position + 1 for position, char in enumerate(text) if char == "\n")
+                astral = [position for position, char in enumerate(text) if ord(char) > 0xFFFF]
+                for match in compiled.finditer(text):
+                    start, end = match.span()
+                    line = bisect_right(line_starts, start)
+                    line_start = line_starts[line - 1]
+                    line_end = line_starts[line] - 1 if line < len(line_starts) else len(text)
+                    # Python indexes Unicode code points; Qt text cursors use UTF-16 units.
+                    qt_start = start + bisect_right(astral, start - 1)
+                    qt_end = end + bisect_right(astral, end - 1)
+                    results.append((index, qt_start, qt_end, line, text[line_start:line_end].strip()))
+                    if len(results) >= 500:
+                        break
+                if len(results) >= 500:
+                    break
+            self.signals.finished.emit(self.generation, results, None)
+        except re.error as exc:
+            self.signals.finished.emit(self.generation, [], str(exc))
 
 
 class CompilerError(RuntimeError):
@@ -1141,6 +1190,7 @@ class TriggerEditorDialog(QDialog):
         self.runtime_button = QPushButton(icon("check"), tr("Проверить игровой JASS"))
         self.save_button = QPushButton(icon("compile"), tr("Скомпилировать и сохранить"))
         self.save_button.setObjectName("compileSave")
+        self.save_button.setObjectName('compileSave', )
         # Горячая клавиша Ctrl+Enter для компиляции + сохранения
         save_shortcut = QShortcut(QKeySequence("Ctrl+Enter"), self)
         save_shortcut.activated.connect(self.save_button.click)
@@ -1238,6 +1288,7 @@ class TriggerEditorDialog(QDialog):
                 tr("Выделить следующее совпадение — Ctrl+D"), tr("Оставить один курсор — Esc"),
                 tr("Дублировать строки — Shift+Alt+↓"), tr("Следующая проблема — F8"),
                 tr("Свернуть блок кода — стрелка в нумерации строк или Ctrl+Shift+[; развернуть всё — Ctrl+Shift+]"),
+                tr("Свернуть или развернуть дерево файлов — Ctrl+K"),
                 tr("Переименовать выбранный триггер — F2"),
                 tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
@@ -1265,6 +1316,11 @@ class TriggerEditorDialog(QDialog):
         layout = QVBoxLayout(explorer)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tree, 1)
+        self.collapse_button = QPushButton(tr("Свернуть всё"))
+        self.collapse_button.setToolTip(tr("Свернуть или развернуть все файлы и папки"))
+        self._tree_expanded = True
+        self.collapse_button.clicked.connect(self._toggle_tree_expansion)
+        layout.addWidget(self.collapse_button)
         self.move_buttons = QWidget()
         buttons = QHBoxLayout(self.move_buttons)
         buttons.setContentsMargins(0, 0, 0, 0)
@@ -1324,15 +1380,17 @@ class TriggerEditorDialog(QDialog):
         self.project_results.itemClicked.connect(self._open_project_result)
         search_layout.addWidget(self.project_results, 1)
         sidebar.addWidget(self.project_search)
+        sidebar.insertWidget(1, self.project_search)
         self.project_search.hide()
         self.project_search_timer = QTimer(self, interval=250, singleShot=True)
         self.project_search_timer.timeout.connect(self._search_project)
+        self._project_search_generation = 0
         self.project_query.textChanged.connect(lambda: self.project_search_timer.start())
         self.project_query.returnPressed.connect(self._search_project)
         for toggle in (self.project_case, self.project_words, self.project_regex):
             toggle.toggled.connect(lambda: self.project_search_timer.start())
         self.symbol_items = []
-        sidebar.setSizes([400, 230])
+        sidebar.setSizes([400, 230, 180])
         horizontal.addWidget(sidebar)
         sidebar.setVisible(self.sidebar_button.isChecked())
         self.sidebar_button.toggled.connect(sidebar.setVisible)
@@ -1414,6 +1472,7 @@ class TriggerEditorDialog(QDialog):
                              ("Ctrl+Shift+O", self._focus_outline),
                              ("Ctrl+Shift+F", self._show_project_search),
                              ("Ctrl+Shift+M", self._toggle_problems),
+                             ("Ctrl+K", self._toggle_tree_expansion),
                              ("F2", self._rename_selected)):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.activated.connect(action)
@@ -1673,6 +1732,15 @@ class TriggerEditorDialog(QDialog):
     def _toggle_problems(self):
         self.problems_button.click()
 
+    def _toggle_tree_expansion(self):
+        self._tree_expanded = not self._tree_expanded
+        if self._tree_expanded:
+            self.tree.expandAll()
+            self.collapse_button.setText(tr("Свернуть всё"))
+        else:
+            self.tree.collapseAll()
+            self.collapse_button.setText(tr("Развернуть всё"))
+
     def _clear_diagnostics(self):
         self.diagnostics.setRowCount(0)
         for _, editor in self.editors.values():
@@ -1855,49 +1923,48 @@ class TriggerEditorDialog(QDialog):
         if not query:
             self.project_results.setHeaderLabel(tr("Результаты"))
             return
-        flags = QTextDocument.FindFlag(0)
-        if self.project_case.isChecked():
-            flags |= QTextDocument.FindFlag.FindCaseSensitively
-        if self.project_words.isChecked():
-            flags |= QTextDocument.FindFlag.FindWholeWords
-        if self.project_regex.isChecked():
-            query = QRegularExpression(query)
-            if not query.isValid():
-                self.project_results.setHeaderLabel(query.errorString())
-                return
-        count, limit = 0, 500
-        for index, (_, editor) in self.editors.items():
-            document = editor.document()
-            position = 0
-            group = None
-            while position < document.characterCount() and count < limit:
-                found = document.find(query, position, flags)
-                if found.isNull():
-                    break
-                if group is None:
-                    group = QTreeWidgetItem(self.project_results, [self.project.filename(index)])
-                line = found.blockNumber() + 1
-                item = QTreeWidgetItem(group, [f"{line}  {found.block().text().strip()}"])
-                item.setData(0, Qt.ItemDataRole.UserRole, (index, found))
-                position = max(found.selectionStart() + 1, found.selectionEnd())
-                count += 1
-            if count >= limit:
-                break
-        self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count, suffix='+' if count == limit else ''))
+        self._project_search_generation += 1
+        task = _ProjectSearchTask(
+            self._project_search_generation,
+            [(index, editor.toPlainText()) for index, (_, editor) in self.editors.items()],
+            query, match_case=self.project_case.isChecked(),
+            whole_words=self.project_words.isChecked(), regex=self.project_regex.isChecked())
+        task.signals.finished.connect(self._project_search_finished)
+        self.pool.start(task)
+
+    def _project_search_finished(self, generation, results, error):
+        if generation != self._project_search_generation or not self.project_search.isVisible():
+            return
+        self.project_results.clear()
+        if error:
+            self.project_results.setHeaderLabel(error)
+            return
+        groups = {}
+        for index, start, end, line, snippet in results:
+            group = groups.get(index)
+            if group is None:
+                group = groups[index] = QTreeWidgetItem(self.project_results, [self.project.filename(index)])
+            item = QTreeWidgetItem(group, [f"{line}  {snippet}"])
+            item.setData(0, Qt.ItemDataRole.UserRole, (index, start, end))
+        count = len(results)
+        self.project_results.setHeaderLabel(tr("Совпадения · {count}{suffix}", count=count,
+                                                suffix="+" if count == 500 else ""))
         self.project_results.expandAll()
 
     def _open_project_result(self, item, _column):
         result = item.data(0, Qt.ItemDataRole.UserRole)
         if result is None or self._task:
             return
-        index, cursor = result
+        index, start, end = result
         if index in self.editors:
             self.tree.setCurrentItem(self.items[index])
             editor = self.editors[index][1]
-            if cursor.document() == editor.document():
-                editor.setTextCursor(cursor)
-                editor.centerCursor()
-                editor.setFocus()
+            cursor = QTextCursor(editor.document())
+            cursor.setPosition(min(start, editor.document().characterCount() - 1))
+            cursor.setPosition(min(end, editor.document().characterCount() - 1), QTextCursor.MoveMode.KeepAnchor)
+            editor.setTextCursor(cursor)
+            editor.centerCursor()
+            editor.setFocus()
 
     def _focus_outline(self):
         if self._task or not self.outline.topLevelItemCount():
@@ -2855,7 +2922,10 @@ class TriggerEditorDialog(QDialog):
         self._adopt_saved_project()
         if self.last_report and self.parent() is not None:
             self.preferences.setValue("trigger/last_cleanup", self.last_report[:12000])
-        self._live_timer.start()
+        if not self._saved_without_compile:
+            self._live_timer.start()
+        else:
+            self._live_timer.stop()
         self._auto_timer.start()
         self.setResult(QDialog.DialogCode.Accepted)
         self.save_finished.emit(changed)
