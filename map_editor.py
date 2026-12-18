@@ -6934,16 +6934,27 @@ def apply_dark_theme(app):
 
 
 def _install_bundled_api_samples() -> None:
-    """Expose packaged API examples beside the executable on first launch."""
+    """Copy bundled API examples beside the executable without replacing user files."""
     if not getattr(sys, "frozen", False):
         return
-    bundle_root = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
-    source = bundle_root / "APIs"
-    target = Path(sys.executable).resolve().parent / "APIs"
-    if not source.is_dir() or target.exists():
+    executable_dir = Path(sys.executable).resolve().parent
+    bundle_root = Path(getattr(sys, "_MEIPASS", executable_dir))
+    candidates = (bundle_root / "APIs", executable_dir / "_internal" / "APIs")
+    source = next((path for path in candidates if path.is_dir()), None)
+    if source is None:
+        logging.getLogger("app").warning(
+            "Bundled API examples were not found in %s", candidates)
         return
+    target = executable_dir / "APIs"
     try:
-        shutil.copytree(source, target)
+        target.mkdir(parents=True, exist_ok=True)
+        for item in source.rglob("*"):
+            destination = target / item.relative_to(source)
+            if item.is_dir():
+                destination.mkdir(parents=True, exist_ok=True)
+            elif not destination.exists():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, destination)
     except OSError:
         logging.getLogger("app").exception(
             "Could not copy bundled API examples from %s to %s", source, target)
