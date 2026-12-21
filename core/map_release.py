@@ -364,6 +364,8 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     if mix_out and (mix_out == source_map or mix_out == map_out):
         raise ValueError("Пути карты и MIX должны быть разными и не совпадать с исходником.")
 
+    cleanup_files = bool(options.get("cleanup"))
+    cleanup_objects = bool(options.get("cleanup_objects"))
     should_transform = any(options.get(key) for key in
                            ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp",
                             "remove_editor_suffixes", "clean_slk", "inline_constants", "rawcodes_to_numbers",
@@ -536,9 +538,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
         repaired_loading_screen = _normalize_loading_screen_asset_paths(staging)
 
-        if options.get("cleanup"):
+        if cleanup_files or cleanup_objects:
             from .map_cleanup import clean_release
-            logger.info("Cleanup: %d objects, %d files", *clean_release(staging, session.db_path))
+            removed = clean_release(staging, session.db_path,
+                                    remove_files=cleanup_files, remove_objects=cleanup_objects)
+            logger.info("Cleanup (objects=%s, files=%s): %d objects, %d files",
+                        cleanup_objects, cleanup_files, *removed)
 
         if should_transform:
             transform_release_files(
@@ -592,7 +597,8 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                              if options.get("optimize_map") else 4096),
                 use_source_names=False, include_listfile=include_listfile)
         else:
-            repack = (options.get("cleanup") or should_transform or changed_info or image_path or repaired_loading_screen
+            repack = (cleanup_files or cleanup_objects or should_transform or changed_info
+                      or image_path or repaired_loading_screen
                       or preview is not None or not source_names or options.get("optimize_map")
                       or options.get("add_attributes"))
             if repack:

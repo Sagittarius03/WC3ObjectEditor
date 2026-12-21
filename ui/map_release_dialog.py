@@ -48,8 +48,13 @@ class MapReleaseDialog(MapInfoEditor):
             "Переименовывает только статически объявленные функции, глобальные переменные, "
             "параметры и локальные переменные карты. При //! или динамических ссылках "
             "соответствующие имена остаются без изменений."))
-        self.cleanup = QCheckBox(tr("Очистка мусора — неиспользуемые объекты и файлы"))
-        self.cleanup.setToolTip(tr("Только в релизе. Проверьте динамические пути и ID в меню очистки перед сборкой."))
+        self.cleanup = QCheckBox(tr("Очистка мусора — удалить неиспользуемые файлы"))
+        self.cleanup.setToolTip(tr(
+            "Сохраняет файлы, нужные оставшимся объектам карты. Проверьте пути, которые скрипты собирают по частям."))
+        self.cleanup_objects = QCheckBox(tr("Удалить неиспользуемые объекты карты"))
+        self.cleanup_objects.setToolTip(tr(
+            "Только в релизной копии. Скрипты могут вычислять ID во время игры. "
+            "Перед удалением проверьте список объектов в меню «Очистка мусора» и добавьте нужные в исключения."))
         self.clean_blp = QCheckBox(tr("Очистить лишние нули в JPEG BLP"))
         self.clean_blp.setToolTip(tr(
             "Удаляет только завершающие нули общего JPEG-заголовка BLP1. "
@@ -103,6 +108,7 @@ class MapReleaseDialog(MapInfoEditor):
         optimize_layout.addWidget(self.compress_names)
         optimize_layout.addWidget(self.clean_blp)
         optimize_layout.addWidget(self.cleanup)
+        optimize_layout.addWidget(self.cleanup_objects)
         optimize_layout.addWidget(self.remove_editor_suffixes)
         optimize_layout.addWidget(self.clean_slk)
         optimize_layout.addWidget(self.inline_constants)
@@ -147,7 +153,7 @@ class MapReleaseDialog(MapInfoEditor):
             "mpq_sector_size": self.mpq_sector_size.currentData(),
             **{key: getattr(self, key).isChecked() for key in (
                 "optimize_map", "add_attributes", "optimize_scripts",
-                "optimize_other_scripts", "compress_names", "clean_blp", "cleanup",
+                "optimize_other_scripts", "compress_names", "clean_blp", "cleanup", "cleanup_objects",
                 "remove_editor_suffixes", "clean_slk", "inline_constants",
                 "rawcodes_to_numbers", "protect_editor_data",
                 "protect_scripts_and_names", "pack_mix",

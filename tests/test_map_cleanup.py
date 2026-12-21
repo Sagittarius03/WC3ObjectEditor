@@ -1,10 +1,14 @@
+import os
 import sqlite3
 import struct
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
-from core.map_cleanup import analyze, apply
+
+from core.map_cleanup import analyze, apply, clean_release
 from core.release_optimizer import read_import_table, write_import_table
 
 
@@ -69,6 +73,79 @@ class CleanupTests(unittest.TestCase):
         self.assertNotIn(self.root / "unused.blp", plan.files)
         self.db.execute("INSERT INTO cleanup_whitelist VALUES ('bad.mdx')")
         self.assertNotIn(self.root / "unused.blp", analyze(self.db, self.root).files)
+
+    def test_release_defaults_to_files_and_keeps_object_dependencies(self):
+        source = self.root.parent / "source.db"
+        with closing(sqlite3.connect(source)) as original:
+            self.db.backup(original)
+        before = (self.root / "war3map.w3u").read_bytes()
+        self.assertEqual(clean_release(self.root, source), (0, 2))
+        self.assertEqual((self.root / "war3map.w3u").read_bytes(), before)
+        with closing(sqlite3.connect(self.root / "war3map.db")) as staged:
+            self.assertEqual(staged.execute("SELECT count(*) FROM map_object").fetchone()[0], 5)
+        for name in ("bad.mdx", "unused.blp", "Shared.blp"):
+            self.assertTrue((self.root / name).exists())
+        self.assertFalse((self.root / "orphan.blp").exists())
+
+    def test_object_cleanup_alone_leaves_imports_intact(self):
+        self.db.execute("CREATE TABLE map_config(key PRIMARY KEY, value)")
+        source = self.root.parent / "source.db"
+        with closing(sqlite3.connect(source)) as original:
+            self.db.backup(original)
+        manifest = (self.root / "war3map.imp").read_bytes()
+        with patch("core.map_cleanup.build_files") as export:
+            self.assertEqual(clean_release(self.root, source, remove_files=False, remove_objects=True), (2, 0))
+        export.assert_called_once_with(self.root / "war3map.db", self.root, only={"w3u"})
+        self.assertEqual((self.root / "war3map.imp").read_bytes(), manifest)
+        self.assertTrue((self.root / "orphan.blp").exists())
+        with closing(sqlite3.connect(source)) as original:
+            self.assertEqual(original.execute("SELECT count(*) FROM map_object").fetchone()[0], 5)
+
+    def test_indexed_spawn_keeps_siblings_and_their_dependencies(self):
+        self.db.executescript("""
+        INSERT INTO map_object VALUES (6,'unit','zGM0','hfoo',1),(7,'unit','zGM1','hfoo',1),
+            (8,'unit','zGM9','hfoo',1),(9,'unit','zGN1','hfoo',1);
+        INSERT INTO map_object_field VALUES(8,'h002',NULL);
+        """)
+        for script, expression in (("j", "'zGM0' + j"), ("j", "j+'zGM0'"),
+                                   ("j", "0x7A474D30+j"), ("j", f"{int.from_bytes(b'zGM0', 'big')}+j"),
+                                   ("lua", 'FourCC("zGM0") + j')):
+            with self.subTest(expression=expression):
+                path = self.root / ("war3map." + script)
+                path.write_text(f"call CreateUnit(p, {expression}, x, y, 0)\ncall Use('h004')")
+                plan = analyze(self.db, self.root)
+                self.assertEqual(plan.objects, [("unit", "zGN1")])
+                self.assertNotIn(self.root / "unused.blp", plan.files)
+                path.unlink()
+        (self.root / "war3map.j").write_bytes(b"call CreateUnit(p, 'zGM0', x, y, 0)")
+        self.assertIn(("unit", "zGM9"), analyze(self.db, self.root).objects)
+
+    def test_portrait_and_its_textures_follow_the_model(self):
+        portrait = self.root / "Effects/Blue Fire_Portrait.mdx"
+        portrait.write_bytes(b"face.blp\0")
+        texture = self.root / "face.blp"
+        texture.touch()
+        plan = analyze(self.db, self.root)
+        self.assertNotIn(portrait, plan.files)
+        self.assertNotIn(texture, plan.files)
+
+    def test_release_dialog_cleanup_flags_are_independent(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        from ui.map_release_dialog import MapReleaseDialog
+
+        self.app = QApplication.instance() or QApplication([])
+        db = SimpleNamespace(get_map_info=dict, get_config=lambda key, default: default)
+        dialog = MapReleaseDialog(db, session=SimpleNamespace(extracted_dir=self.root))
+        self.addCleanup(dialog.close)
+        self.assertFalse(dialog.cleanup.isChecked())
+        self.assertFalse(dialog.cleanup_objects.isChecked())
+        for files, objects in ((True, False), (False, True), (True, True), (False, False)):
+            dialog.cleanup.setChecked(files)
+            dialog.cleanup_objects.setChecked(objects)
+            dialog._apply({}, {}, None)
+            self.assertEqual(dialog.options()["cleanup"], files)
+            self.assertEqual(dialog.options()["cleanup_objects"], objects)
 
     def test_rollback(self):
         plan = analyze(self.db, self.root)

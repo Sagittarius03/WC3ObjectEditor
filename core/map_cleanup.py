@@ -19,6 +19,11 @@ DEFINITIONS = {"war3map." + ext for ext in OBJECT_KINDS}
 INDEX = {"war3map.imp", "(listfile)", "(attributes)", "(signature)", "war3map_cleanup.log"}
 RAW = re.compile(rb"(?=([A-Za-z0-9_]{4}))")
 NUMBER = re.compile(rb"(?<!\w)(?:0[xX][\da-fA-F]{8}|\$[\da-fA-F]{8}|\d{9,10})(?!\w)")
+SCRIPT_ID = re.compile(
+    rb"(?P<left>\+[ \t]*)?"
+    rb"(?:'(?P<raw>\w{4})'|FourCC\s*\(\s*['\"](?P<lua>\w{4})['\"]\s*\)|(?P<num>"
+    + NUMBER.pattern + rb"))(?P<right>[ \t]*[+-])?"
+)
 STRINGS = re.compile(r'[\x00-\x1f"\'<>,;=|]+')
 
 
@@ -33,7 +38,21 @@ class Plan:
     reasons: dict[str, str]
 
 
-def analyze(db, root, keep_files=(), keep_objects=()):
+def _numeric_id(token):
+    n = int(token.replace(b"$", b"0x"), 10 if token.isdigit() else 0)
+    return n.to_bytes(4, "big") if n < 2**32 else None
+
+
+def _indexed_prefixes(data):
+    """Keep sibling IDs for indexed spawns such as CreateUnit(p, 'zGM0' + j, ...)."""
+    for match in SCRIPT_ID.finditer(data):
+        if match["left"] or match["right"]:
+            code = match["raw"] or match["lua"] or _numeric_id(match["num"])
+            if code:
+                yield code[:3]
+
+
+def analyze(db, root, keep_files=(), keep_objects=(), *, remove_files=True, remove_objects=True):
     root = Path(root)
     files = {}
     roots = set()
@@ -87,7 +106,8 @@ def analyze(db, root, keep_files=(), keep_objects=()):
     base = set()
     for pk, kind, oid, origin, is_custom in rows:
         protected = f"object:{kind}:{oid}" in exclusions
-        (custom if is_custom and not protected else base).add((kind, oid))
+        # Retained objects must seed the search, including their transitive assets.
+        (custom if remove_objects and is_custom and not protected else base).add((kind, oid))
         if origin:
             fields[oid].append(origin)
     for oid, value, number in db.execute("""SELECT o.object_id,f.value_text,f.value_int
@@ -107,6 +127,9 @@ def analyze(db, root, keep_files=(), keep_objects=()):
                 fields[row[idx]].extend(v for v in row if isinstance(v, str) and v)
     ids = {oid.encode(): oid for oid in fields if oid}
     ids.update({oid.encode(): oid for _, oid in custom})
+    indexed = defaultdict(list)
+    for _, oid in custom:
+        indexed[oid.encode()[:3]].append(oid)
     from .map_to_db import parse_wts
 
     strings = parse_wts(files["war3map.wts"].read_bytes()) if "war3map.wts" in files else {}
@@ -132,6 +155,10 @@ def analyze(db, root, keep_files=(), keep_objects=()):
         reasons[name] = source
         pending.append(name)
         leaf = name.rsplit("\\", 1)[-1]
+        # Warcraft loads a model's companion portrait by convention.
+        if name.endswith(MODELS) and not leaf[:-4].endswith("_portrait"):
+            for ext in MODELS:
+                mark(name[:-4] + "_portrait" + ext, name)
         if leaf.startswith(("btn", "pas", "atc")):
             for disabled in aliases.get("dis" + leaf, ()):
                 mark(disabled, name)
@@ -157,9 +184,11 @@ def analyze(db, root, keep_files=(), keep_objects=()):
                         visit(ids.get(part))
         if not binary or source.endswith((".wct", ".wtg")):
             for m in NUMBER.finditer(data):
-                n = int(m[0].replace(b"$", b"0x"), 0 if not m[0].isdigit() else 10)
-                if n < 2**32:
-                    visit(ids.get(n.to_bytes(4, "big")))
+                visit(ids.get(_numeric_id(m[0])))
+        if indexed and source.endswith((".j", ".lua", ".ai", ".wct", ".wtg", ".pld")):
+            for prefix in _indexed_prefixes(data):
+                for oid in indexed.pop(prefix, ()):
+                    visit(oid)
         try:
             text = data.decode("utf8")
         except UnicodeError:
@@ -205,6 +234,8 @@ def analyze(db, root, keep_files=(), keep_objects=()):
                 mark(key(path), "war3map.w3e")
             elif key(path) not in whitelist:
                 roots.discard(key(path))
+    if not remove_files:
+        roots.update(files)
     for name in sorted(roots):
         mark(name, "системный файл или исключение")
     for p in keep_files:
@@ -303,14 +334,17 @@ def apply(db, root, plan, trash):
     return changes
 
 
-def clean_release(root, source_db):
+def clean_release(root, source_db, *, remove_files=True, remove_objects=False):
+    """Clean a staged copy. Legacy callers asking for cleanup only remove files."""
+    if not (remove_files or remove_objects):
+        return 0, 0
     path = root / "war3map.db"
     if not path.exists():
         with closing(sqlite3.connect(source_db)) as src, closing(sqlite3.connect(path)) as dst:
             src.backup(dst)
     with TemporaryDirectory(dir=root.parent) as temp, closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA foreign_keys=ON")
-        plan = analyze(db, root)
+        plan = analyze(db, root, remove_files=remove_files, remove_objects=remove_objects)
         apply(db, root, plan, Path(temp))
         affected = {kind for kind, _ in plan.objects}
         if affected:
