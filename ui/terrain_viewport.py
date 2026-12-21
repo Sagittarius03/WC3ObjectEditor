@@ -872,7 +872,7 @@ class TerrainViewport(QWidget):
     def placement_height(self, entry):
         z = entry.z
         if not math.isfinite(z) or (entry.unit_file and z == 0):
-            z = self.editor.terrain.height_at(*entry.xy)
+            z = self.editor.object_surface(entry, *entry.xy)
         return z / TILE_SIZE
 
     @staticmethod
@@ -1047,9 +1047,13 @@ class TerrainViewport(QWidget):
         helper = editor.decoration_helper(entry)
         key = (self.queue_model((path.casefold(),replacement,animation),selected=True)
                if path and not helper else -1)
+        point = editor.placement_point(point)
+        x, y = point.x(), editor.terrain.height-1-point.y()
         valid = editor.placement_allowed(point)
+        if not valid:
+            editor.status.setText(editor._placement_error + " · Alt для обхода")
         color = [.35,1,.35] if valid else [1,.18,.16]
-        z = editor.terrain.height_at(*editor.world_point(point))/TILE_SIZE
+        z = editor.surface_for(kind, raw, *editor.world_point(point))/TILE_SIZE
         self.bridge.placementPreview.emit(json.dumps([
             x,y,z,key,"preview",name,editor.owner.currentData(),editor.angle.value(),
             self.scene_scales(entry,scale),False,kind,color,False,None,None,animation,color,team,None,
@@ -1112,6 +1116,8 @@ class TerrainViewport(QWidget):
                 selected, self.editor.selection_kind(entry), None, entry.rawcode == "sloc",
                 None, None, animation, tint, team, self.ground_decal(entry), helper, tilt,
                 self._uses_world_xy_scale(path),
+                self.editor.portal_target(entry) if selected else None,
+                self.editor.collision_radius(entry)/TILE_SIZE if selected else 0,
             ])
         editor = self.editor
         if editor.marks_visible:

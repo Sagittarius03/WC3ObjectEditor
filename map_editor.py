@@ -73,6 +73,7 @@ from ui.field_editors import (
 from utils.mdx_tools import process_mdx_extraction
 from utils.spellcheck import attach_spellchecker
 
+from core import portals
 from core.object_db import (
     ObjectDB, ObjectRow, FieldMeta, FieldValue, EDITABLE_KINDS, KIND_LABELS,
     NAME_FIELDS, ICON_FIELDS, GROUP_FIELDS, LEVELED_KINDS,   # ← добавить
@@ -1277,12 +1278,15 @@ class ObjectTreeModel(QAbstractItemModel):
     def set_icon_cache(self, cache):
         self._icons = cache
 
-    def rebuild(self, by_kind):
+    def rebuild(self, by_kind, folders=None):
         self.beginResetModel()
         root = _Node()
         for kind in EDITABLE_KINDS:
             objs = by_kind.get(kind, [])
-            if not objs:
+            paths = set((folders or {}).get(kind, ()))
+            user_paths = {"/".join(path.split("/")[:i]) for path in paths
+                          for i in range(1, len(path.split("/")) + 1)}
+            if not objs and not paths:
                 continue
             kn = _Node(root)
             kn.data = {"type": "kind", "kind": kind,
@@ -1296,7 +1300,7 @@ class ObjectTreeModel(QAbstractItemModel):
                 (tr("Изменённые"), mod, "modified"),
                 (tr("Кастомные"), cus, "custom"),
             ]:
-                if not subset:
+                if not subset and not (skey == "custom" and paths):
                     continue
                 sn = _Node(kn)
                 sn.data = {"type": "section", "kind": kind,
@@ -1304,18 +1308,20 @@ class ObjectTreeModel(QAbstractItemModel):
                            "count": len(subset)}
                 kn.children.append(sn)
                 objects_by_path: dict[str, list[ObjectRow]] = {}
+                if skey == "custom":
+                    objects_by_path.update((path, []) for path in paths)
                 for o in subset:
                     key = o.group_key or "Другое"
                     objects_by_path.setdefault(key, []).append(o)
                 for lst in objects_by_path.values():
                     lst.sort(key=lambda obj: obj.display_name.casefold())
-                self._build_nested_groups(sn, kind, skey, "", objects_by_path)
+                self._build_nested_groups(sn, kind, skey, "", objects_by_path, user_paths)
         self._assign(root)
         self._root = root
         self.endResetModel()
 
     def _build_nested_groups(self, parent_node, kind, section,
-                             path_prefix, objects_by_path):
+                             path_prefix, objects_by_path, folders):
         all_paths: set[str] = set(objects_by_path.keys())
         for p in list(all_paths):
             parts = p.split("/")
@@ -1337,14 +1343,15 @@ class ObjectTreeModel(QAbstractItemModel):
                           if path_prefix else child_name)
             gn = _Node(parent_node)
             gn.data = {"type": "group", "kind": kind, "section": section,
-                       "group": child_path, "label": child_name}
+                       "group": child_path, "label": child_name,
+                       "user_folder": section != "standard" and child_path in folders}
             parent_node.children.append(gn)
             for o in objects_by_path.get(child_path, []):
                 on = _Node(gn)
                 on.data = {"type": "object", "obj": o}
                 gn.children.append(on)
             self._build_nested_groups(gn, kind, section, child_path,
-                                      objects_by_path)
+                                      objects_by_path, folders)
 
     def _assign(self, node):
         for i, ch in enumerate(node.children):
@@ -1426,6 +1433,8 @@ class ObjectTreeModel(QAbstractItemModel):
         if t == "object":
             return (Qt.ItemIsEnabled | Qt.ItemIsSelectable
                     | Qt.ItemIsDragEnabled | Qt.ItemIsDropEnabled)
+        if node.data.get("user_folder"):
+            return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDropEnabled | Qt.ItemIsDragEnabled
         if t in ("group", "section", "kind"):
             return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDropEnabled
         return Qt.ItemIsEnabled
@@ -1452,6 +1461,9 @@ class ObjectTreeModel(QAbstractItemModel):
             if idx.column() != 0:
                 continue
             node = self._node(idx)
+            if node and node.data.get("user_folder"):
+                items.append({"kind": node.data["kind"], "folder": node.data["group"]})
+                continue
             if node is None or node.data.get("type") != "object":
                 continue
             obj = node.data.get("obj")
@@ -1477,6 +1489,12 @@ class ObjectTreeModel(QAbstractItemModel):
             return False
         if not items:
             return False
+        if any("folder" in item for item in items):
+            target = self._node(parent).data if parent.isValid() else {}
+            if len(items) != 1 or target.get("kind", items[0]["kind"]) != items[0]["kind"]:
+                return False
+            if target.get("type") == "group" and not target.get("user_folder"):
+                return False
         target_folder = self._folder_for_drop(parent)
         self.objects_dropped.emit(items, target_folder)
         return True
@@ -1928,10 +1946,8 @@ class FieldEditorDelegate(QStyledItemDelegate):
     def setModelData(self, editor, model, index):
         if isinstance(editor, QCheckBox):
             value = 1 if editor.isChecked() else 0
-        elif isinstance(editor, QSpinBox):
-            value = editor.value()
-        elif isinstance(editor, QDoubleSpinBox):
-            value = editor.value()
+        elif isinstance(editor, (QSpinBox, QDoubleSpinBox)):
+            value = editor.value() if editor.cleanText().strip() else ""
         elif isinstance(editor, QLineEdit):
             value = editor.text()
         else:
@@ -2980,6 +2996,9 @@ class MainWindow(QMainWindow):
         self.tree_model.objects_dropped.connect(self._on_objects_dropped_deferred)
         self.tree = QTreeView()
         self.tree.setObjectName("objectTree")
+        rename = QShortcut(QKeySequence("F2"), self.tree)
+        rename.setContext(Qt.WidgetShortcut)
+        rename.activated.connect(self._rename_tree_item)
         self.tree.setModel(self.tree_model)
         self.tree.setUniformRowHeights(True)
         self._set_tree_mode(tree_mode, persist=False)
@@ -4697,6 +4716,9 @@ class MainWindow(QMainWindow):
     def _on_objects_dropped(self, items, target_folder):
         if self.db is None or not items:
             return
+        if len(items) == 1 and "folder" in items[0]:
+            self._folder_action(items[0]["kind"], items[0]["folder"], "drop", target_folder)
+            return
         moved = 0
         failed = 0
         for item in items:
@@ -4842,6 +4864,55 @@ class MainWindow(QMainWindow):
 
     # ═══ контекстное меню ═══════════════════════════════
 
+    def _rename_tree_item(self):
+        idx = self.tree.currentIndex()
+        if not idx.isValid() or not self.db:
+            return
+        data = idx.internalPointer().data
+        if data.get("user_folder"):
+            self._folder_action(data["kind"], data["group"], "rename")
+        elif data.get("obj"):
+            self._ctx_rename(data["obj"])
+
+    def _folder_action(self, kind, path, action, target=None):
+        parent, _, name = path.rpartition("/")
+        try:
+            if action == "delete":
+                if QMessageBox.question(self, tr("Удалить папку"),
+                        f"Удалить «{path}» и подпапки? Все объекты вернутся в стандартные группы.") != QMessageBox.Yes:
+                    return
+                self.db.delete_folder(kind, path)
+            else:
+                if action == "move":
+                    options = ["(корень)"] + [p for p in self.db.list_folder_tree(kind)
+                                               if p and p != path and not p.startswith(path + "/")]
+                    target, ok = QInputDialog.getItem(self, tr("Переместить папку"), tr("В папку"), options, 0, False)
+                    if not ok:
+                        return
+                    if target == options[0]:
+                        target = ""
+                elif action in ("new", "rename"):
+                    target = path if action == "new" else parent
+                    name, ok = QInputDialog.getText(self, tr("Папка"), tr("Название"),
+                                                     text="" if action == "new" else name)
+                    if not ok:
+                        return
+                    name = name.strip()
+                    if not name or any(c in name for c in "/\\") or name in (".", ".."):
+                        raise ValueError("Укажите одно имя без разделителей")
+                dest = "/".join(filter(None, (target, name)))
+                if action == "new":
+                    if dest in self.db.list_folder_tree(kind) or not self.db.create_folder(kind, dest):
+                        raise ValueError("Не удалось создать папку. Проверьте имя и наличие дубликатов.")
+                else:
+                    self.db.rename_folder(kind, path, dest)
+        except (ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, tr("Папки"), str(exc))
+            return
+        self._dirty = True
+        self._update_title()
+        self._reload_tree()
+
     def _tree_menu(self, pos):
         idx = self.tree.indexAt(pos)
         if not idx.isValid() or self.db is None:
@@ -4875,12 +4946,17 @@ class MainWindow(QMainWindow):
             a_paste.setEnabled(bool(self._clipboard))
             menu.addSeparator()
 
-            a_rename = a_folder = None
+            a_rename = a_folder = a_portal = None
             if n == 1:
                 obj: ObjectRow = node.data["obj"]
                 a_rename = menu.addAction(tr("Переименовать..."))
                 a_rename.setEnabled(obj.is_custom)
                 a_folder = menu.addAction("folder_path...")
+                if obj.kind == "unit":
+                    skills = portals.abilities(self.db, obj.object_id)
+                    a_portal = menu.addAction(tr("Является порталом"))
+                    a_portal.setCheckable(True)
+                    a_portal.setChecked("Awrp" in skills)
 
             a_move = menu.addAction(
                 f"Переместить {n} в папку..." if n > 1
@@ -4921,6 +4997,17 @@ class MainWindow(QMainWindow):
                 self._duplicate_selection()
             elif a == a_paste:
                 self._paste()
+            elif a_portal is not None and a == a_portal:
+                if a_portal.isChecked():
+                    skills.append("Awrp")
+                else:
+                    skills = [skill for skill in skills if skill != "Awrp"]
+                field = self.db.effective_field("unit", obj.object_id, "uabi")
+                if field is None:
+                    field = FieldValue("uabi", "", "standard", 3)
+                self.apply_field_edit("unit", obj.object_id, field, ",".join(skills),
+                                      self.db.get_metadata("unit", "uabi"))
+                self._reload_field_table()
             elif a == a_rename and a_rename is not None:
                 self._ctx_rename(node.data["obj"])
             elif a == a_folder and a_folder is not None:
@@ -4938,11 +5025,19 @@ class MainWindow(QMainWindow):
         elif container:
             kind = node.data["kind"]
             target_folder = self._folder_for_drop_node(node)
+            path = target_folder if node.data.get("user_folder") else ""
+            operations = {menu.addAction(tr("Новая папка…")): "new"}
+            if path:
+                operations[menu.addAction(tr("Переименовать папку…"))] = "rename"
+                operations[menu.addAction(tr("Переместить папку…"))] = "move"
+                operations[menu.addAction(tr("Удалить папку…"))] = "delete"
             a_bulk = menu.addAction(tr("Массовое изменение поля"))
             a_paste = menu.addAction(tr("Вставить сюда"))
             a_paste.setEnabled(bool(self._clipboard))
             a = menu.exec(self.tree.viewport().mapToGlobal(pos))
-            if a == a_new:
+            if a in operations:
+                self._folder_action(kind, path, operations[a])
+            elif a == a_new:
                 self._create_object_in_folder(kind, target_folder)
             elif a == a_preview:
                 self._show_model_gallery()
@@ -5341,7 +5436,7 @@ class MainWindow(QMainWindow):
 
         self._tree_snapshots = snapshots
         saved_expanded, sel = context
-        self.tree_model.rebuild(by_kind or {})
+        self.tree_model.rebuild(by_kind or {}, {k: self.db.list_folders(k) for k in EDITABLE_KINDS})
         if saved_expanded is not None:
             self._restore_tree_state(saved_expanded)
         else:
@@ -5384,6 +5479,8 @@ class MainWindow(QMainWindow):
                     kind, oid, fv.field_id, fv.level, fv.pointer, fv.value)
                 return False
 
+        if fv.value_type in (0, 1, 2) and (new_value is None or not str(new_value).strip()):
+            new_value = 0
         old_value = fv.value
         old_source = fv.source
         try:
@@ -5996,6 +6093,8 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         a_configure = menu.addAction(tr("Настроить метаданные поля..."))
         a_hide = menu.addAction(tr("Скрыть поле у меня"))
+        a_empty = menu.addAction(tr("Очистить значение"))
+        a_empty.setEnabled(meta.can_be_empty)
         a_clear = menu.addAction(tr("Сбросить поле"))
         a_clear.setEnabled(fv.source == "modified")
         
@@ -6007,6 +6106,8 @@ class MainWindow(QMainWindow):
             self._copy_field_value()
         elif a == a_paste:
             self._paste_field_value()
+        elif a == a_empty:
+            self.apply_field_edit(kind, oid, fv, "", meta)
         elif a == a_edit:
             self._on_field_double_click(idx)
         elif a_edit_plain is not None and a == a_edit_plain:
@@ -6053,8 +6154,14 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(f"Тип объекта: {tr(KIND_LABELS.get(kind, kind))} · поле: {field_id}"))
         layout.addWidget(QLabel("Подпись (пусто = подпись шаблона):"))
+        allow_empty = QCheckBox(tr("Может ли поле быть пустым"))
+        allow_empty.setChecked(meta.can_be_empty)
+        allow_empty.setEnabled(field_id not in NAME_FIELDS.get(kind, ()))
+        if meta.slk_empty is not None:
+            allow_empty.setToolTip(f"SLK · canBeEmpty = {int(meta.slk_empty)}")
         label_edit = QLineEdit(override.get("display_name") or "")
         layout.addWidget(label_edit)
+        layout.addWidget(allow_empty)
         layout.addWidget(QLabel("Редактор (по умолчанию = настройка шаблона):"))
         editor_combo = QComboBox()
         editor_combo.addItem(tr("По умолчанию"), "")
@@ -6118,7 +6225,9 @@ class MainWindow(QMainWindow):
         choices_json = json.dumps(choices, ensure_ascii=False) if choices else None
         self.db.set_field_override(
             kind, field_id, label_edit.text(), editor_combo.currentData() or None,
-            choices_json)
+            choices_json, allow_empty=allow_empty.isChecked())
+        self._dirty = True
+        self._update_title()
         self._reload_field_table()
 
     def _export_field_overrides(self):

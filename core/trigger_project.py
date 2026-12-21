@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from dataclasses import dataclass, replace
 from pathlib import Path
 from utils.i18n import tr
+from utils.file_access import replace_file
 from core.trigger_names import identifier, rewrite
 from core.compiler_runtime import compiler_temp, command_for, executable
 
@@ -182,6 +183,7 @@ class TriggerProject:
         self.references_changed = False
         self.error = ""
         self.pending_folders = {}
+        self.renamed_folders = {}
         self.deleted_folders = set()
         self.deleted_triggers = set()
         self.original_trigger_count = 0
@@ -327,6 +329,7 @@ class TriggerProject:
             "backups": self.backups if self.backup_dirty else None,
             "retired": sorted(self.retired),
             "folders": list(self.pending_folders.values()),
+            "renamed_folders": self.renamed_folders.copy(),
             "files": [[trigger.name, trigger.category, trigger.description,
                        trigger.comment, trigger.enabled, trigger.run_on_init]
                       for trigger in self.triggers[self.original_trigger_count:]],
@@ -338,6 +341,8 @@ class TriggerProject:
     def restore_draft(self, draft):
         if draft["base"] != self.draft_base():
             raise ValueError(tr("Карта изменилась после сохранения черновика."))
+        for key, name in draft.get("renamed_folders", {}).items():
+            self.rename_folder(int(key), name)
         for name in draft["folders"]:
             if not isinstance(name, str) or not name.strip() or "\0" in name:
                 raise ValueError(tr("Имя папки в черновике повреждено."))
@@ -400,8 +405,18 @@ class TriggerProject:
     def structure_changed(self):
         return bool(self.references_changed or self.order != list(range(len(self.triggers)))
                     or self.changed or self.variables != self.old_variables
-                    or self.pending_folders or self.deleted_folders or self.deleted_triggers
+                    or self.pending_folders or self.renamed_folders or self.deleted_folders or self.deleted_triggers
                     or len(self.triggers) != self.original_trigger_count)
+
+    def rename_folder(self, key, name):
+        name = name.strip()
+        if key not in self.folders or not name or any(c in name for c in "\0/\\"):
+            raise ValueError(tr("Недопустимое имя папки"))
+        if any(k != key and k not in self.deleted_folders and v.casefold() == name.casefold()
+               for k, v in self.folders.items()):
+            raise ValueError(tr("Папка с таким именем уже существует."))
+        changes = self.pending_folders if key in self.pending_folders else self.renamed_folders
+        changes[key] = self.folders[key] = name
 
     def add_folder(self, name):
         name = name.strip()
@@ -498,11 +513,12 @@ class TriggerProject:
             self.source[index] = code
         return index
 
-    def import_triggers(self, donor, indexes, folder_keys):
+    def import_triggers(self, donor, indexes, folder_keys, *, require_code=False):
         """Copy classic trigger metadata and WCT source into new records."""
         indexes = sorted(set(indexes))
         selected = [(index, donor.triggers[index]) for index in indexes]
-        used = {trigger.symbol.casefold() for trigger in self.triggers if not trigger.comment}
+        used = {trigger.symbol.casefold() for i, trigger in enumerate(self.triggers)
+                if i not in self.deleted_triggers and not trigger.comment}
         gui_symbols = {trigger.symbol for index, trigger in selected
                        if not trigger.comment and index not in donor.source}
         gui_code = {symbol: [] for symbol in gui_symbols}
@@ -529,7 +545,7 @@ class TriggerProject:
             code = donor.source.get(index)
             if not trigger.comment and code is None:
                 code = "\n\n".join(gui_code[trigger.symbol])
-                if not code and trigger.enabled:
+                if not code and (trigger.enabled or require_code):
                     raise ValueError(tr("В игровом скрипте карты отсутствует код GUI-триггера {name}.", name=trigger.name))
                 if code:
                     variable = f"gg_trg_{trigger.symbol}"
@@ -571,6 +587,8 @@ class TriggerProject:
         if not self.structure_changed:
             return self.wtg_bytes
         folders = dict(self.folder_records)
+        for key, name in self.renamed_folders.items():
+            folders[key] = folders[key][:4] + name.encode("utf-8") + b"\0" + folders[key][-4:]
         folders.update((key, struct.pack("<i", key) + name.encode("utf-8") + b"\0" + bytes(4))
                        for key, name in self.pending_folders.items())
         triggers = list(self.trigger_records) + [b""] * (len(self.triggers) - self.original_trigger_count)
@@ -668,7 +686,15 @@ class TriggerProject:
         deleted = {self.triggers[index].symbol for index in self.deleted_triggers
                    if not self.triggers[index].comment}
         custom = {trigger.symbol for trigger in self.triggers if trigger.custom and not trigger.comment}
-        deleted |= self.retired | managed
+        # A source-only save leaves the last playable JASS in the archive.
+        # After reopening, retired/deleted_triggers no longer record those deletions.
+        live = "\n".join(text for i, text in edits.items() if i not in self.deleted_triggers
+                         and (i == self.HEADER or i >= 0 and self.triggers[i].enabled))
+        active = {t.symbol for i, t in enumerate(self.triggers)
+                  if i not in self.deleted_triggers and t.enabled and not t.comment and not t.custom}
+        active.update(re.findall(r"(?m)^\s*function\s+InitTrig_(\w+)\s+takes\b", live))
+        orphaned = {name[9:] for name in names if name.startswith("InitTrig_")} - active
+        deleted |= self.retired | managed | orphaned
         deleted_globals = {f"gg_trg_{symbol}" for symbol in deleted}
         deleted_inits = {f"InitTrig_{symbol}" for symbol in deleted}
         skipped = deleted | custom
@@ -736,7 +762,7 @@ class TriggerProject:
                             self.folders[trigger.category].casefold() == "triggerapi"):
                         init_order.setdefault(function, index)
             for library, function in LIBRARY_INIT.findall(code):
-                initializers.update((f"{library}__{function}", f"{library}___{function}"))
+                initializers.update((function, f"{library}__{function}", f"{library}___{function}"))
             part = code.rstrip("\n") + "\n"
             count = part.count("\n")
             spans.append((line, line + count, index))
@@ -759,7 +785,33 @@ class TriggerProject:
             owner = trigger_function.match(match[1]) if trigger_function else None
             if owner or (match[1].startswith("InitTrig_") and match[1][9:] in symbols):
                 earlier.append(match)
-        for match in [*earlier, *functions[start:stop + 1]]:
+        # Timer callbacks can be standalone functions in the generated tail.
+        # Drop only callbacks owned exclusively by removed triggers.
+        tail = [*earlier, *functions[start:stop + 1]]
+        callbacks = set()
+        retained = [live]
+        for match in tail:
+            owner = trigger_function.match(match[1]) if trigger_function else None
+            if (match[1].startswith("InitTrig_") and match[1][9:] in orphaned
+                    or owner and owner[1] in orphaned):
+                callbacks.update(re.findall(r"\bfunction\s+(\w+)\s*[,)]", match[0]))
+            else:
+                retained.append(match[0].strip().split("\n", 1)[-1])
+        referenced = set(re.findall(r"\b\w+\b", "\n".join(retained)))
+        stale_callbacks = callbacks - referenced
+        # Initializers emitted for deleted libraries point to compiled functions
+        # before InitGlobals that are no longer part of the new source.
+        obsolete_initializers = {name for name in names[:start]
+                                 if "__" in name and name not in source_functions
+                                 and name.split("__", 1)[0] not in referenced}
+        main = functions[names.index("main")][0]
+        init_slot = ("InitCustomTriggers" if re.search(r"\bcall\s+InitCustomTriggers\s*\(", main)
+                     else "main")
+        run_slot = ("RunInitializationTriggers" if re.search(r"\bcall\s+RunInitializationTriggers\s*\(", main)
+                    else "main")
+        for match in tail:
+            if match[1] in stale_callbacks:
+                continue
             name = match[1]
             if name in source_functions and name not in {"main", "config", "InitGlobals"}:
                 continue
@@ -770,21 +822,17 @@ class TriggerProject:
                     or owner and owner[1] in skipped):
                 continue
             code = INIT_HELPER.sub("", match[0]).strip()
-            if name == "main" and initializers:
+            if name == "main":
                 # JassHelper inserts these calls again for library initializers.
-                code = INIT_CALL.sub(lambda m: "" if m[1] in initializers else m[0], code)
+                replaced = initializers | obsolete_initializers
+                code = INIT_CALL.sub(lambda m: "" if m[1] in replaced else m[0], code)
             if terrain_source and name == "main":
                 code = TERRAIN_CALL.sub("", code)
             if name == "InitGlobals" and init_vars is not None:
                 code = self.update_initializers(code, names_changed, init_vars)
             if name in {"InitCustomTriggers", "RunInitializationTriggers", "main"}:
-                init, run = "", ""
-                if name == "InitCustomTriggers" or (name == "main" and not re.search(
-                        r"\bcall\s+InitCustomTriggers\s*\(", code)):
-                    init = new_init
-                if name == "RunInitializationTriggers" or (name == "main" and not re.search(
-                        r"\bcall\s+RunInitializationTriggers\s*\(", code)):
-                    run = new_run
+                init = new_init if name == init_slot else ""
+                run = new_run if name == run_slot else ""
                 # Keep unrelated lines in place. Replace each chain once, at
                 # its original position, even for maps with calls in main.
                 lines = []
@@ -839,7 +887,7 @@ class TriggerProject:
                     (staging / (target.name + ".previous")).write_bytes(before)
             try:
                 for target, _, _ in updates:
-                    (staging / target.name).replace(target)
+                    replace_file(staging / target.name, target)
                     applied.append(target)
                 # Keep the previous working files until the archive has been verified.
                 if commit is not None:
@@ -848,7 +896,7 @@ class TriggerProject:
                 for target in reversed(applied):
                     backup = staging / (target.name + ".previous")
                     if backup.is_file():
-                        backup.replace(target)
+                        replace_file(backup, target)
                     else:
                         target.unlink()
                 raise

@@ -19,7 +19,7 @@ DEFAULT_DB = HERE.parent / "wc3_metadata.db"
 if __package__ in (None, ""):
     sys.path.insert(0, str(HERE.parent))
 
-from utils.metadata_labels import field_allows_empty, field_label, is_model_field, object_name
+from utils.metadata_labels import field_label, is_model_field, object_name
 
 # Extraction output has used both the historical short names and the real
 # MPQ archive names. Keep the order from lowest to highest precedence so a
@@ -450,7 +450,7 @@ def write_metadata_table(db, metadata_rows: dict, wes: dict) -> int:
             "repeat_val": _to_int(_get(row, "repeat")),
             "append_index": _to_int(_get(row, "appendIndex")),
             "effect_index": _to_int(_get(row, "effectIndex")),
-            "can_be_empty": int(field_allows_empty(origin, id_code, _to_int(_get(row, "canBeEmpty")))),
+            "can_be_empty": _to_int(_get(row, "canBeEmpty")),
             "case_sens": _to_int(_get(row, "caseSens")),
             "force_non_neg": _to_int(_get(row, "forceNonNeg")),
             "in_beta": _to_int(_get(row, "InBeta")),

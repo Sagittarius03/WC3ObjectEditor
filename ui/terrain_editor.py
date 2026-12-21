@@ -14,6 +14,9 @@ import re
 import sys
 import struct
 import zlib
+from uuid import uuid4
+from core import portals
+from ui.portal_settings import PortalSettings
 
 import numpy as np
 
@@ -63,10 +66,11 @@ def rotate_xy(x, y, center, degrees):
 
 
 def moved_height(terrain, entry, origin, destination, z):
-    # Z for units is also used for scripted flying height. XY editing must
-    # never generate a SetUnitFlyHeight call just because the ground changed.
-    if entry.unit_file or origin == destination:
+    # Legacy zero unit Z means ground level. Keep this sentinel across slopes.
+    if (entry.unit_file and z == 0) or origin == destination:
         return z
+    if hasattr(terrain, "object_surface"):
+        return z + terrain.object_surface(entry, *destination) - terrain.object_surface(entry, *origin)
     return z + terrain.height_at(*destination) - terrain.height_at(*origin)
 
 
@@ -530,6 +534,11 @@ class QuickObjectEditDialog(QDialog):
                     lines.append(f"{field.display_name or field.field_name}: {value}")
         details.setPlainText("\n".join(lines))
         tabs.addTab(details,"Графика и пути")
+        self.portal = None
+        if len(entries) == 1 and kind == "unit" and (
+                "Awrp" in portals.abilities(editor.db, anchor.rawcode) or str(anchor.id) in editor.portals["rules"]):
+            self.portal = PortalSettings(editor, anchor, self)
+            tabs.addTab(self.portal, "Телепортация")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -564,6 +573,7 @@ class _ObjectPathsJob(QRunnable):
         from io import BytesIO
         from PIL import Image
         grid = np.zeros(self.size, np.uint8)
+        decks = {}
         for (path, rotation), centers in self.groups.items():
             if path not in self.masks:
                 mask = None
@@ -587,13 +597,17 @@ class _ObjectPathsJob(QRunnable):
                 continue
             mask = np.rot90(mask, -rotation)
             h,w = mask.shape
-            for cx,cy in centers:
+            for cx,cy,deck in centers:
                 x,y = cx-w//2,cy-h//2
                 l,b = max(0,x),max(0,y)
                 r,t = min(grid.shape[1],x+w),min(grid.shape[0],y+h)
                 if r>l and t>b:
                     grid[b:t,l:r] |= mask[b-y:t-y,l-x:r-x]
-        self.signals.ready.emit(self.generation, grid, self.masks)
+                    if deck is not None:
+                        for row, col in np.argwhere(mask == PATH_BUILD):
+                            cell = x + int(col), y + int(row)
+                            decks[cell] = max(deck, decks.get(cell, -math.inf))
+        self.signals.ready.emit(self.generation, (grid, decks), self.masks)
 
 
 class _OverviewSignals(QObject):
@@ -645,7 +659,7 @@ class _OverviewJob(QRunnable):
         if path_data is not None:
             path = np.frombuffer(path_data,dtype=np.uint8).reshape(height-1,4,width-1,4)
             bits = np.bitwise_or.reduce(np.bitwise_or.reduce(path,axis=3),axis=1)
-            for flag,color in ((PATH_WALK,[238,60,92]),(PATH_FLY,[65,175,240]),(PATH_BUILD,[248,183,60])):
+            for flag,color in ((PATH_WALK,[238,60,92]),(PATH_FLY,[65,175,240]),(PATH_BUILD,[248,183,60]), (1,[25,238,135])):
                 mask = bits & flag != 0
                 picture[mask] = picture[mask]*.66 + np.array(color)*.34
         pixel = np.ascontiguousarray(np.clip(picture[::-1],0,255).astype(np.uint8))
@@ -809,7 +823,7 @@ class PlacedObjectListModel(QAbstractListModel):
 
 class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
-    CAMERA_HINT = "ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
+    CAMERA_HINT = "Alt — игнорировать проходимость · ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
 
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
         # A native owner makes Windows minimize this window with the main editor.
@@ -818,9 +832,14 @@ class TerrainEditorDialog(QDialog):
         super().__init__(None)
         self._object_editor = parent
         self._path_files = {}
+        self._decks = {}
+        self._walkable = {}
+        self._moving_paths = None
         self._decoration_helpers = {}
         self._path_profiles = {}
         self._placement_rules = {}
+        self._radii = {}
+        self._placement_error = ""
         self._valid_types = {}
         self._object_paths = None
         self._paths_generation = 0
@@ -863,6 +882,9 @@ class TerrainEditorDialog(QDialog):
         self._unit_runtime_baseline = baseline
         self.script = self.read_optional("war3map.j")
         self.wct = self.read_optional("war3map.wct")
+        self.wtg = self.read_optional("war3map.wtg")
+        self.portals = portals.read_config(self.read_optional(portals.FILE))
+        self.portal_pick = None
         self.refresh_managed()
         runtime_origins = getattr(session, "_terrain_unit_runtime_origins", None)
         if runtime_origins is None:
@@ -975,6 +997,9 @@ class TerrainEditorDialog(QDialog):
         self._placed_icons.clear()
         self._valid_types.clear()
         self._path_profiles.clear()
+        self._walkable.clear()
+        self._placement_rules.clear()
+        self._radii.clear()
         self.viewport3d.descriptions.clear()
         self.viewport3d.description_variants.clear()
         self.refresh_placements()
@@ -1349,8 +1374,10 @@ class TerrainEditorDialog(QDialog):
         path_form.addRow("Флаги прохода", layers)
         self.make_tool_group(path_form, "Кисть проходимости", (
             ("＋", "Заблокировать", "block"), ("−", "Разблокировать", "unblock")))
-        self.path_overlay = QCheckBox("Показать блокировки")
+        self.path_overlay = QCheckBox("Пути, коллизии и мосты")
+        self.path_overlay.setToolTip("Красный — ходьба, синий — полёт, жёлтый — строительство, зелёный — настил. Alt — свободное размещение.")
         self.path_overlay.toggled.connect(lambda: self.refresh_ground())
+        self.path_overlay.toggled.connect(lambda: self.refresh_placements(selection_only=True))
         path_form.addRow(self.path_overlay)
         for name, block in (("Блокировать покрытие", True), ("Разблокировать покрытие", False)):
             button = QPushButton(name)
@@ -1780,7 +1807,7 @@ class TerrainEditorDialog(QDialog):
         for entry in entries:
             coords = list(entry.xy)
             coords[axis] = 2*center-coords[axis]
-            z = moved_height(self.terrain, entry, entry.xy, tuple(coords), entry.z)
+            z = moved_height(self, entry, entry.xy, tuple(coords), entry.z)
             angle = (180-entry.angle if axis == 0 else -entry.angle) % 360
             entry.set_transform(*coords, z, angle)
         self._sync_transform_properties()
@@ -1803,15 +1830,15 @@ class TerrainEditorDialog(QDialog):
         self._clipboard_grouped = self.grouped()
         self._object_clipboard = [
             (bytearray(entry.raw), entry.unit_file,
-             self.managed.get(entry.id) if entry.unit_file else None)
+             self._placement_kind(entry) if entry.unit_file else None)
             for entry in entries]
         self.status.setText(f"Скопировано объектов: {len(self._object_clipboard)}")
 
     def paste_selection(self):
         if not self._object_clipboard:
             return
-        self.checkpoint()
         entries = []
+        new_managed = {}
         for files, unit_file in ((self.units, True), (self.decoration, False)):
             copied = [record for record in self._object_clipboard if record[1] == unit_file]
             next_id = max((entry.id for entry in files.entries), default=-1) + 1
@@ -1819,10 +1846,9 @@ class TerrainEditorDialog(QDialog):
                 clone_raw = bytearray(raw)
                 struct.pack_into("<I", clone_raw, len(clone_raw)-4, next_id)
                 clone = Placement(clone_raw, unit_file)
-                files.entries.append(clone)
                 entries.append(clone)
                 if unit_file and kind and clone.rawcode != "sloc":
-                    self.managed[next_id] = kind
+                    new_managed[next_id] = kind
                 next_id += 1
         if not entries:
             return
@@ -1833,10 +1859,16 @@ class TerrainEditorDialog(QDialog):
             step = self.grid_size.value()
             target_x, target_y = round(target_x/step)*step, round(target_y/step)*step
         dx, dy = target_x-center_x, target_y-center_y
+        if not self._move_allowed(entries, dx, dy):
+            return
+        self.checkpoint()
+        self.managed.update(new_managed)
         for entry in entries:
+            files = self.units if entry.unit_file else self.decoration
+            files.entries.append(entry)
             x, y = entry.xy
             nx, ny = x+dx, y+dy
-            z = moved_height(self.terrain, entry, (x,y), (nx,ny), entry.z)
+            z = moved_height(self, entry, (x,y), (nx,ny), entry.z)
             entry.set_transform(nx, ny, z, entry.angle)
         if self._clipboard_grouped:
             self.groups.append(frozenset(group_key(e) for e in entries))
@@ -1879,9 +1911,12 @@ class TerrainEditorDialog(QDialog):
             if not math.isfinite(radius):
                 radius = 256.0
             self.marks[str(len(self.marks))] = dict(
-                mark, name=str(mark["name"]), comment=str(mark.get("comment", "")),
+                mark, uid=mark.get("uid") or uuid4().hex, name=str(mark["name"]), comment=str(mark.get("comment", "")),
                 radius=max(0.0, radius),
                 color=color.name() if color.isValid() else "#ffb644")
+        if self.marks:
+            self._ui_settings.setValue(self._bookmark_setting_key(),
+                                       json.dumps(list(self.marks.values()), ensure_ascii=False))
         self._next_mark = len(self.marks)
         self.selected_mark = None
         self.selected_marks = set()
@@ -2047,7 +2082,7 @@ class TerrainEditorDialog(QDialog):
         layout.addRow(buttons)
         if not dialog.exec():
             return False
-        self.marks[key] = dict(mark, name=name.text().strip() or "Метка",
+        self.marks[key] = dict(mark, uid=mark.get("uid") or uuid4().hex, name=name.text().strip() or "Метка",
                                comment=comment.toPlainText().strip(),
                                radius=radius.value(), color=color.name())
         self._save_marks()
@@ -2346,6 +2381,15 @@ class TerrainEditorDialog(QDialog):
             dy = 0
         if gesture.get("axis")==1:
             dx = 0
+        if rotate and hasattr(self, "terrain"):
+            delta_angle = degrees - gesture.get("last_rotation", 0)
+            if not self._move_allowed(gesture["members"], 0, 0, delta_angle, gesture["center"]):
+                return
+            gesture["last_rotation"] = degrees
+        if not rotate:
+            first, x0, y0, *_ = gesture["entries"][0]
+            if not self._move_allowed(gesture["members"], dx+x0-first.xy[0], dy+y0-first.xy[1]):
+                return
         if not gesture["changed"]:
             if not (degrees if rotate else (dx or dy)):
                 return
@@ -2354,10 +2398,12 @@ class TerrainEditorDialog(QDialog):
         for entry, x, y, z, angle in gesture["entries"]:
             if rotate:
                 nx,ny = rotate_xy(x,y,gesture["center"],degrees)
+                if hasattr(self, "terrain"):
+                    z = moved_height(self, entry, (x,y), (nx,ny), z)
                 entry.set_transform(nx,ny,z,(angle+degrees)%360)
             else:
                 nx, ny = x+dx, y+dy
-                nz = moved_height(self.terrain, entry, (x,y), (nx,ny), z)
+                nz = moved_height(self, entry, (x,y), (nx,ny), z)
                 entry.set_transform(nx, ny, nz, angle)
         self.refresh_placements(geometry=True, update_minimap=False, moving=gesture["members"])
 
@@ -2454,6 +2500,8 @@ class TerrainEditorDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def set_tool(self, key, button=None):
+        if key != "mark":
+            self.portal_pick = None
         self.mode.setCurrentIndex(self.mode.findData(key))
         self._update_owner_editability()
         if button is not None:
@@ -2469,7 +2517,7 @@ class TerrainEditorDialog(QDialog):
             supported = any(entry.unit_file for entry in entries) if entries else True
         self.owner.setEnabled(supported)
         if hasattr(self,"object_z"):
-            self.object_z.setEnabled(not supported)
+            self.object_z.setEnabled(True)
         if hasattr(self,"axis_buttons"):
             scale_allowed = bool(self.available_axes("scale",self.selection))
             self.axis_buttons["scale"].setEnabled(not self.selection or scale_allowed)
@@ -2629,10 +2677,12 @@ class TerrainEditorDialog(QDialog):
 
     def snapshot(self):
         files = self.terrain.encode(), self.pathing.encode(), self.decoration.encode(), self.units.encode()
-        return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups)
+        return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups), json.dumps(self.portals)
 
     def restore(self, state):
-        files, self.managed, self.pending_assets, self.groups = state
+        files, self.managed, self.pending_assets, self.groups, config = state
+        self.portals = json.loads(config)
+        self.portal_pick = None
         terrain, path, decoration, units = (zlib.decompress(raw) for raw in files)
         self.terrain = Terrain(terrain)
         self.pathing = Pathing(path, self.terrain)
@@ -2855,7 +2905,8 @@ class TerrainEditorDialog(QDialog):
         if not selection_only:
             self._object_paths = None
             self._paths_generation += 1
-            if self.path_overlay.isChecked():
+            if not moving:
+                self._moving_paths = None
                 self.ensure_object_paths()
         self.viewport3d.invalidate(objects=True, geometry=geometry, selection_only=selection_only, moving=moving)
         if not geometry and not selection_only:
@@ -2896,6 +2947,15 @@ class TerrainEditorDialog(QDialog):
             marker = scene.addEllipse(x-.8,y-.8,1.6,1.6,
                 QPen(QColor("#fff0a6" if active else "#65d5ff"),.25 if active else .18))
             marker.setZValue(2)
+            if self.path_overlay.isChecked() and (radius := self.collision_radius(entry)/TILE_SIZE):
+                scene.addEllipse(x-radius, y-radius, 2*radius, 2*radius, QPen(QColor("#55e4ff"), .06)).setZValue(3)
+            if target := self.portal_target(entry):
+                tx, ty = target[0], self.terrain.height-1-target[1]
+                pen = QPen(QColor("#54ecff"), .12)
+                scene.addLine(x, y, tx, ty, pen).setZValue(3)
+                angle = math.atan2(ty-y, tx-x)
+                for a in (angle-.5, angle+.5):
+                    scene.addLine(tx, ty, tx-math.cos(a), ty-math.sin(a), pen).setZValue(3)
         for key, mark in self.marks.items():
             if not self.marks_visible:
                 break
@@ -3059,7 +3119,41 @@ class TerrainEditorDialog(QDialog):
             return
         dialog = QuickObjectEditDialog(self, entries)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self._apply_quick_edit(entries, dialog.values(), dialog.initial_values)
+            if self._apply_quick_edit(entries, dialog.values(), dialog.initial_values) is False:
+                return
+            panel = dialog.portal
+            if panel:
+                key = str(panel.entry.id)
+                rule = panel.rule()
+                if panel.pick:
+                    self.portal_pick = key, rule, panel.auto.isChecked()
+                    self.set_tool("mark")
+                    self.status.setText("Укажите точку выхода портала на карте")
+                else:
+                    self._set_portal(key, rule, panel.auto.isChecked())
+
+    def _set_portal(self, key, rule, auto):
+        if self.portals["rules"].get(key) == rule and self.portals["auto"] == auto:
+            return
+        self.checkpoint()
+        self.portals["auto"] = auto
+        if rule:
+            self.portals["rules"][key] = rule
+        else:
+            self.portals["rules"].pop(key, None)
+        self.refresh_placements(selection_only=True)
+
+    def portal_target(self, entry):
+        if not entry.unit_file:
+            return None
+        rule = self.portals["rules"].get(str(entry.id))
+        if rule:
+            try:
+                x, y = portals.destination(rule, {e.id:e for e in self.units.entries}, self.regions, self.marks)
+                px, py = self.scene_point(x, y)
+                return px, self.terrain.height-1-py, self.height_at(x, y)/TILE_SIZE
+            except (KeyError, ValueError):
+                return None
 
     def _apply_quick_edit(self, entries, values, baseline):
         anchor = self.selected if self.selected in entries else entries[0]
@@ -3078,16 +3172,16 @@ class TerrainEditorDialog(QDialog):
         turn = values["angle"]-anchor.angle if changed["angle"] else 0
         center = selection_center(entries)
         locked = self.grouped()
+        if (dx or dy or turn) and not self._move_allowed(entries, dx, dy, turn, center):
+            return False
         self.checkpoint()
         for entry in entries:
             ex, ey = entry.xy
             nx, ny = ex+dx, ey+dy
-            nz = entry.z + (0 if entry.unit_file else dz)
-            if changed["x"] or changed["y"]:
-                nz = moved_height(self.terrain, entry, (ex,ey), (nx,ny), nz)
             if turn:
                 nx,ny = rotate_xy(ex,ey,center,turn)
                 nx,ny = nx+dx,ny+dy
+            nz = moved_height(self, entry, (ex,ey), (nx,ny), entry.z + dz)
             entry.set_transform(nx,ny,nz,(entry.angle+turn)%360 if turn else entry.angle)
             if not locked:
                 self._apply_placement_scales(entry, values, changed)
@@ -3129,6 +3223,10 @@ class TerrainEditorDialog(QDialog):
         x,y = self.world_point(point)
         t = self.terrain
         position = f"X {x:.0f} · Y {y:.0f} · высота {t.height_at(x,y):.0f}"
+        if self.path_overlay.isChecked():
+            cell = math.floor((x-t.x)/32), math.floor((y-t.y)/32)
+            if cell in self._decks:
+                position += f" · настил Z {self._decks[cell]:.1f}"
         if self.visibility["ramps"].isChecked():
             col = math.floor((x - t.x) / TILE_SIZE)
             row = math.floor((y - t.y) / TILE_SIZE)
@@ -3196,6 +3294,13 @@ class TerrainEditorDialog(QDialog):
             self.select_at(point)
             return
         if mode == "mark":
+            if self.portal_pick:
+                key, rule, auto = self.portal_pick
+                rule["x"], rule["y"] = self.world_point(point)
+                self.portal_pick = None
+                self._set_portal(key, rule, auto)
+                self.set_tool("select")
+                return
             self.place_mark(point)
             return
         if mode == "place":
@@ -3212,10 +3317,12 @@ class TerrainEditorDialog(QDialog):
                     step = self.grid_size.value()
                     target_x, target_y = round(target_x/step)*step, round(target_y/step)*step
                     dx, dy = target_x-anchor_x, target_y-anchor_y
+                if not self._move_allowed(entries, dx, dy):
+                    return
                 for entry in entries:
                     x, y = entry.xy
                     nx, ny = x+dx, y+dy
-                    z = moved_height(t, entry, (x,y), (nx,ny), entry.z)
+                    z = moved_height(self, entry, (x,y), (nx,ny), entry.z)
                     entry.set_transform(nx, ny, z, entry.angle)
                 self.object_x.setValue(target_x); self.object_y.setValue(target_y)
                 self.object_z.setValue(anchor.z)
@@ -3237,13 +3344,26 @@ class TerrainEditorDialog(QDialog):
             heights = tile_heights(points[sample_y:top+1, sample_x:right+1])
         flags = self.flags()
         raw = self.palette.currentData()
-        block, clear = self.tile_rules().get(raw, (0, 0)) if mode == "tile" else (0, 0)
+        rules = self.tile_rules() if mode in ("tile", "dry") else {}
+        block, clear = rules.get(raw, (0, 0))
         block |= self.catalog.get(raw, ("", "", 0))[2] & ~clear
+        anchored = []
+        if mode in ("raise", "lower", "flatten", "smooth", "water", "dry"):
+            for e in (*self.units.entries, *self.decoration.entries):
+                if e.unit_file and e.z == 0:
+                    continue
+                px, py = e.xy
+                if left-1 <= (px-t.x)/TILE_SIZE <= right and bottom-1 <= (py-t.y)/TILE_SIZE <= top:
+                    anchored.append((e, e.z - self.object_surface(e, px, py)))
         for cy in range(bottom, top):
             for cx in range(left, right):
                 if not square and (cx-x)**2+(cy-y)**2>r*r:
                     continue
                 if mode == "tile":
+                    old = t.tiles[t.tile(cx, cy)] if t.tile(cx, cy) < len(t.tiles) else None
+                    old_block = self.catalog.get(old, ("", "", 0))[2] | rules.get(old, (0, 0))[0]
+                    if not t.points[t.offset(cx, cy)+4] & 64:
+                        self.pathing.set_tile(cx, cy, old_block & ~block, False)
                     t.set_tile(cx,cy,self.palette.currentIndex())
                     if block:
                         self.pathing.set_tile(cx, cy, block, True)
@@ -3260,15 +3380,27 @@ class TerrainEditorDialog(QDialog):
                         goal = (current + float(neighbors.mean()) * TILE_SIZE) / 2
                     t.set_height(cx,cy,round((goal-current)*4))
                 elif mode in ("water","dry"):
+                    wet = t.points[t.offset(cx, cy)+4] & 64
                     t.set_water(cx, cy, mode == "water", surface_offset=self.water_offset)
                     if mode == "water":
                         self.pathing.set_tile(cx,cy,PATH_WALK|PATH_BUILD,True)
+                        self.pathing.set_tile(cx,cy,64,False)
+                    elif wet:
+                        tile = t.tiles[t.tile(cx,cy)] if t.tile(cx,cy) < len(t.tiles) else None
+                        deny, allow = rules.get(tile, (0, 0))
+                        deny |= self.catalog.get(tile, ("", "", 0))[2] & ~allow
+                        self.pathing.set_tile(cx,cy,PATH_WALK|PATH_BUILD,False)
+                        self.pathing.set_tile(cx,cy,64|deny,True)
                 elif mode in ("blight", "clear_blight"):
                     t.set_flag(cx, cy, 32, mode == "blight")
                 elif mode in ("boundary", "clear_boundary"):
                     t.set_flag(cx, cy, 128, mode == "boundary")
                 elif flags:
                     self.pathing.set_tile(cx,cy,flags,mode=="block")
+        for e, offset in anchored:
+            e.set_transform(*e.xy, self.object_surface(e, *e.xy) + offset, e.angle)
+        if anchored:
+            self.refresh_placements(geometry=True)
         if refresh:
             self.refresh_ground()
 
@@ -3304,6 +3436,94 @@ class TerrainEditorDialog(QDialog):
             self._path_profiles[key] = (path if path not in ("_", "-", "none") else "", move)
         return self._path_profiles[key]
 
+    def _deck_height(self, entry):
+        if entry.unit_file:
+            return None
+        kind, raw = self._placement_kind(entry), entry.rawcode
+        if (kind, raw) not in self._walkable:
+            field = "bwal" if kind == "destructable" else "dwlk"
+            self._walkable[kind, raw] = str(self.db.effective_value(kind, raw, field)).lower() in ("1", "true", "1.0")
+        return entry.z if self._walkable[kind, raw] else None
+
+    def collision_radius(self, entry):
+        if not entry.unit_file or self._placement_kind(entry) != "unit":
+            return 0
+        raw = entry.rawcode
+        if raw not in self._radii:
+            try:
+                radius = float(self.db.effective_value("unit", raw, "ucol"))
+            except (TypeError, ValueError):
+                radius = 0
+            self._radii[raw] = min(1024, max(0, radius))
+        return self._radii[raw]
+
+    def object_surface(self, entry, x, y):
+        if not entry.unit_file:
+            return self.terrain.height_at(x, y)
+        return self.surface_for(self._placement_kind(entry), entry.rawcode, x, y)
+
+    def surface_for(self, kind, raw, x, y):
+        t = self.terrain
+        if kind not in ("unit", "item"):
+            return t.height_at(x, y)
+        move = self.path_profile(kind, raw)[1]
+        if move in ("float", "amph", "hover", "fly"):
+            ix = max(0, min(t.width-1, math.floor((x-t.x)/TILE_SIZE)))
+            iy = max(0, min(t.height-1, math.floor((y-t.y)/TILE_SIZE)))
+            p = t.offset(ix, iy)
+            if t.points[p+4] & 64:
+                level = struct.unpack_from("<H", t.points, p+2)[0] & 0x3fff
+                water = (level-8192)/4 + self.water_offset*TILE_SIZE
+                ground = t.height_at(x, y) if move == "float" else self.height_at(x, y)
+                return max(water, ground)
+        return self.height_at(x, y)
+
+    def height_at(self, x, y):
+        t = self.terrain
+        cell = math.floor((x-t.x)/32), math.floor((y-t.y)/32)
+        return max(t.height_at(x, y), self._decks.get(cell, -math.inf))
+
+    def _move_allowed(self, entries, dx, dy, turn=0, center=None):
+        if QApplication.keyboardModifiers() & Qt.AltModifier:
+            return True
+        units = [e for e in entries if e.unit_file and e.rawcode != "sloc"]
+        if not units:
+            return True
+        # Keep a fixed collision map throughout a drag, excluding the selection.
+        key = tuple(map(id, entries))
+        if self._moving_paths is None or self._moving_paths[0] != key:
+            if self._object_paths is None:
+                self.ensure_object_paths()
+                self.status.setText("Загружается карта путей…")
+                return False
+            grid = self._object_paths
+            if any(self.path_profile(self._placement_kind(e), e.rawcode)[0] for e in entries):
+                grid = np.zeros_like(grid)
+                excluded = set(key)
+                for e in (*self.decoration.entries, *self.units.entries):
+                    if id(e) in excluded:
+                        continue
+                    path, _ = self.path_profile(self._placement_kind(e), e.rawcode)
+                    mask = self._path_files.get(path)
+                    if mask is None:
+                        continue
+                    mask = np.rot90(mask, -round((e.angle-90)/90))
+                    h, w = mask.shape
+                    x = math.floor((e.xy[0]-self.terrain.x)/32)-w//2
+                    y = math.floor((e.xy[1]-self.terrain.y)/32)-h//2
+                    l, b = max(0,x), max(0,y)
+                    r, t = min(grid.shape[1],x+w), min(grid.shape[0],y+h)
+                    if r>l and t>b:
+                        grid[b:t,l:r] |= mask[b-y:t-y,l-x:r-x]
+            self._moving_paths = key, grid
+        for e in units:
+            x, y = rotate_xy(*e.xy, center, turn) if turn else e.xy
+            point = QPointF(*self.scene_point(x+dx, y+dy))
+            if not self._allowed_at(point, self._placement_kind(e), e.rawcode, e.angle+turn, self._moving_paths[1]):
+                self.status.setText(f"{e.rawcode} · {self._placement_error} · Alt для обхода")
+                return False
+        return True
+
     def ensure_object_paths(self):
         if self._paths_busy or self._object_paths is not None:
             return
@@ -3316,8 +3536,7 @@ class TerrainEditorDialog(QDialog):
         def collect():
             if generation != self._paths_generation:
                 self._paths_busy = False
-                if self.path_overlay.isChecked() or self.mode.currentData()=="place":
-                    self.ensure_object_paths()
+                self.ensure_object_paths()
                 return
             # ObjectDB belongs to the UI thread. Resolve definitions in short
             # batches, then decode masks and stamp the complete grid off-thread.
@@ -3329,7 +3548,8 @@ class TerrainEditorDialog(QDialog):
                     x,y = entry.xy
                     if math.isfinite(x) and math.isfinite(y):
                         centers = groups.setdefault((path,round((entry.angle-90)/90)%4),[])
-                        centers.append((math.floor((x-t.x)/32),math.floor((y-t.y)/32)))
+                        centers.append((math.floor((x-t.x)/32), math.floor((y-t.y)/32),
+                                        self._deck_height(entry)))
                 if monotonic() >= deadline:
                     QTimer.singleShot(0,self,collect)
                     return
@@ -3347,7 +3567,13 @@ class TerrainEditorDialog(QDialog):
         self._paths_busy = False
         self._path_files.update(masks)
         if generation == self._paths_generation:
-            self._object_paths = grid
+            previous = self._decks
+            self._object_paths, self._decks = grid
+            if previous != self._decks:
+                self.viewport3d.invalidate(objects=True, geometry=True)
+        else:
+            self.ensure_object_paths()
+            return
         if self.path_overlay.isChecked():
             self.refresh_ground()
         if self.mode.currentData()=="place" and self.viewport3d.ready and self.last_location:
@@ -3358,7 +3584,11 @@ class TerrainEditorDialog(QDialog):
         self.ensure_object_paths()
         if self._object_paths is None:
             return bytes(self.pathing.cells)
-        return (np.frombuffer(self.pathing.cells,np.uint8) | self._object_paths.ravel()).tobytes()
+        result = np.frombuffer(self.pathing.cells,np.uint8).reshape(self._object_paths.shape).copy()
+        for x, y in self._decks:
+            if 0 <= x < self.pathing.width and 0 <= y < self.pathing.height:
+                result[y, x] = (int(result[y, x]) & ~PATH_WALK) | 1
+        return (result | self._object_paths).tobytes()
 
     def placement_definition_kind(self,raw):
         kind = self.kind.currentData()
@@ -3369,7 +3599,25 @@ class TerrainEditorDialog(QDialog):
                 return "destructable"
         return kind
 
+    def placement_point(self, point):
+        if not self.snap_grid.isChecked() or QApplication.keyboardModifiers() & Qt.AltModifier:
+            return point
+        raw = self.rawcode.text().strip()
+        path, _ = self.path_profile(self.placement_definition_kind(raw), raw)
+        mask = self._path_files.get(path)
+        x, y = self.world_point(point)
+        step = self.grid_size.value()
+        if mask is not None:
+            h, w = np.rot90(mask, -round((self.angle.value()-90)/90)).shape
+            # Odd footprints center on a cell, even footprints on an edge.
+            step = max(32, round(step/32)*32)
+            ox, oy = (w % 2)*16, (h % 2)*16
+        else:
+            ox = oy = 0
+        return QPointF(*self.scene_point(ox + round((x-ox)/step)*step, oy + round((y-oy)/step)*step))
+
     def placement_allowed(self, point):
+        self._placement_error = "Выберите объект"
         raw = self.rawcode.text().strip()
         kind = self.placement_definition_kind(raw)
         key = kind,raw
@@ -3378,30 +3626,42 @@ class TerrainEditorDialog(QDialog):
                                           and len(raw)==4 and self.db.get_object(kind,raw))
         if not self._valid_types[key]:
             return False
-        path,move = self.path_profile(kind,raw)
+        if QApplication.keyboardModifiers() & Qt.AltModifier:
+            return True
+        path, _ = self.path_profile(kind,raw)
         if path and path not in self._path_files:
             self._object_paths = None
         self.ensure_object_paths()
         if self._object_paths is None:
+            self._placement_error = "Загружаются маски проходимости"
             return False
+        return self._allowed_at(point, kind, raw, self.angle.value(), self._object_paths)
+
+    def _allowed_at(self, point, kind, raw, angle, grid):
+        path, move = self.path_profile(kind, raw)
         mask = self._path_files.get(path)
         if path and mask is None:
+            self._placement_error = f"Нет маски {path}"
             return False
         if mask is not None:
-            mask = np.rot90(mask,-(round((self.angle.value()-90)/90)%4))
+            mask = np.rot90(mask,-(round((angle-90)/90)%4))
         h,w = mask.shape if mask is not None else (1,1)
         x = math.floor(point.x()*4)-w//2
         y = math.floor((self.terrain.height-1-point.y())*4)-h//2
         l,r,b,t = self.playable_margins
         if x<4*l or y<4*b or x+w>self.pathing.width-4*r or y+h>self.pathing.height-4*t:
+            self._placement_error = "За игровой границей"
             return False
-        terrain = np.frombuffer(self.pathing.cells,np.uint8).reshape(self._object_paths.shape)
-        flags = terrain[y:y+h,x:x+w] | self._object_paths[y:y+h,x:x+w]
+        terrain = np.frombuffer(self.pathing.cells,np.uint8).reshape(grid.shape)
+        flags = terrain[y:y+h,x:x+w] | grid[y:y+h,x:x+w]
+        if (x, y) in self._decks and mask is None:
+            flags[0, 0] = (int(flags[0, 0]) & ~PATH_WALK) | int(grid[y, x])
         occupied = mask!=0 if mask is not None and mask.any() else np.ones((h,w),bool)
         yy,xx = np.nonzero(occupied)
         terrain_flags = np.frombuffer(self.terrain.points,np.uint8).reshape(
             self.terrain.height,self.terrain.width,7)[(y+yy)//4,(x+xx)//4,4]
         if np.any(terrain_flags & 128):
+            self._placement_error = "Закрытая граница ландшафта"
             return False
         if kind=="unit" and raw not in self._placement_rules:
             bits = {"unwalkable":2,"unflyable":4,"unbuildable":8,"blighted":32,
@@ -3411,13 +3671,21 @@ class TerrainEditorDialog(QDialog):
                 return sum(bits.get(name,0) for name in set(n.strip() for n in names))
             self._placement_rules[raw] = rule("upap"), rule("upar")
         prevent, require = self._placement_rules.get(raw,(0,0)) if kind=="unit" else (0,0)
-        if mask is not None and np.any(self._object_paths[y:y+h,x:x+w] & mask):
+        if mask is not None and np.any(grid[y:y+h,x:x+w] & mask):
+            self._placement_error = "Пересечение с другим объектом"
             return False
         if not prevent:
             prevent = (PATH_BUILD if mask is not None else
                        {"fly":PATH_FLY,"float":64,"amph":128}.get(move,PATH_WALK))
         checked = flags[occupied]
-        return not np.any(checked & prevent) and np.all((checked & require)==require)
+        if np.any(checked & prevent):
+            self._placement_error = "Запрещено картой путей · " + (move or "строительство")
+            return False
+        if not np.all((checked & require)==require):
+            self._placement_error = "Не выполнены условия размещения объекта"
+            return False
+        self._placement_error = ""
+        return True
 
     def place_at(self,point):
         raw = self.rawcode.text().strip()
@@ -3425,14 +3693,15 @@ class TerrainEditorDialog(QDialog):
         if kind not in ("unit","item","doodad","destructable") or self.db.get_object(kind,raw) is None:
             QMessageBox.warning(self,"Размещение","Выберите существующий объект нужного типа.")
             return
+        point = self.placement_point(point)
         if not self.placement_allowed(point):
-            self.status.setText("Размещение недоступно в этой точке")
+            self.status.setText(self._placement_error + " · Alt для обхода")
             return
         x,y = self.world_point(point)
         files = self.units if kind in ("unit","item") else self.decoration
         try:
             self.checkpoint()
-            entry = files.add(raw,x,y,self.terrain.height_at(x,y),self.angle.value(),
+            entry = files.add(raw,x,y,self.surface_for(kind,raw,x,y),self.angle.value(),
                               self.scale_values[0].value() / 100,self.owner.currentData())
         except ValueError as exc:
             QMessageBox.warning(self,"Размещение",str(exc))
@@ -3496,7 +3765,8 @@ class TerrainEditorDialog(QDialog):
         if any(token in descriptor for token in ("losblocker", "lineofsightblocker",
                                                    "pathblocker", "pathingblocker", "sightblocker", "camerablocker")):
             helper = "blocker"
-        elif str(walkable).casefold() in ("1", "true", "1.0") or "platform" in descriptor:
+        elif "invisibleplatform" in descriptor or (
+                not model and str(walkable).casefold() in ("1", "true", "1.0")):
             helper = "platform"
         else:
             helper = None
@@ -3642,16 +3912,16 @@ class TerrainEditorDialog(QDialog):
         turn = current["angle"]-anchor.angle if changed["angle"] else 0
         center = selection_center(entries)
         locked = self.grouped()
+        if (dx or dy or turn) and not self._move_allowed(entries, dx, dy, turn, center):
+            return False
         self.checkpoint()
         for entry in entries:
             ex, ey = entry.xy
             nx, ny = ex+dx, ey+dy
-            nz = entry.z + (0 if entry.unit_file else dz)
-            if move_xy:
-                nz = moved_height(self.terrain, entry, (ex,ey), (nx,ny), nz)
             if turn:
                 nx,ny = rotate_xy(ex,ey,center,turn)
                 nx,ny = nx+dx,ny+dy
+            nz = moved_height(self, entry, (ex,ey), (nx,ny), entry.z + dz)
             entry.set_transform(nx,ny,nz,(entry.angle+turn)%360 if turn else entry.angle)
             if not locked:
                 self._apply_placement_scales(entry, current, changed)
@@ -3662,7 +3932,7 @@ class TerrainEditorDialog(QDialog):
         anchor_x, anchor_y = anchor.xy
         if changed["x"]: self.object_x.setValue(anchor_x)
         if changed["y"]: self.object_y.setValue(anchor_y)
-        if changed["z"]: self.object_z.setValue(anchor.z)
+        self.object_z.setValue(anchor.z)
         self.selection_label.setText(f"Применено к объектам: {len(entries)}")
         self._capture_property_baseline()
         self.refresh_placements()
@@ -3685,6 +3955,8 @@ class TerrainEditorDialog(QDialog):
         for e in entries:
             if e.unit_file:
                 self.units.entries.remove(e)
+                self.portals["rules"] = {k: v for k,v in self.portals["rules"].items()
+                                         if k != str(e.id) and not (v["kind"] == "unit" and v["target"] == e.id)}
                 self.managed.pop(e.id,None)
             else:
                 self.decoration.entries.remove(e)
@@ -3711,7 +3983,8 @@ class TerrainEditorDialog(QDialog):
         # Property controls are intentionally editable before pressing their
         # local Apply button. Commit that pending edit when applying the map or
         # starting a test, so scale/owner changes cannot be silently skipped.
-        self.apply_selection()
+        if self.apply_selection() is False:
+            return False
         payloads = dict(zip(FILES,(self.terrain.encode(),self.pathing.encode(),
                                    self.decoration.encode(),self.units.encode())))
         baseline_by_id = {entry.id: entry for entry in self._unit_runtime_baseline.entries
@@ -3767,7 +4040,7 @@ class TerrainEditorDialog(QDialog):
             try:
                 script,wct = update_placement_scripts(
                     self.script or b"", self.wct, self.units.entries, self.managed,
-                    runtime_updates=runtime_updates,
+                    runtime_updates=runtime_updates, surface=self.object_surface,
                     previous_positions={entry.id: entry.xy for entry in Placements(self.original[FILES[3]], True).entries
                                         if entry.rawcode != "sloc"})
             except ValueError as exc:
@@ -3795,12 +4068,29 @@ class TerrainEditorDialog(QDialog):
                 payloads["war3map.j"] = updated
         if self.groups or self.read_optional(GROUP_FILE):
             payloads[GROUP_FILE] = json.dumps([sorted(g) for g in self.groups]).encode()
+        if self.portals["rules"] or not self.portals["auto"] or self.read_optional(portals.FILE):
+            from utils.settings import AppSettings
+            try:
+                if self.read_optional("war3map.wtg") != self.wtg:
+                    raise ValueError("Триггеры изменились. Переоткройте ландшафт.")
+                if self.portals["auto"]:
+                    sources = {str(e.id): e.rawcode for e in self.units.entries}
+                    for key in self.portals["rules"]:
+                        if key not in sources or "Awrp" not in portals.abilities(self.db, sources[key]):
+                            raise ValueError(f"Портал #{key} отсутствует или не имеет способности Awrp")
+                td = AppSettings().trigger_data(self.session.work_dir) if self.portals["auto"] else b""
+                payloads.update(portals.update(self.portals, self.units.entries, self.regions, self.marks,
+                                payloads.get("war3map.j", self.script), self.wtg,
+                                payloads.get("war3map.wct", self.wct), td))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                QMessageBox.warning(self, "PortalSystem", str(exc))
+                return False
         payloads.update(self.pending_assets)
         changes = {name:data for name,data in payloads.items() if self.read_optional(name)!=data}
         try:
             if any(self.read_optional(name)!=before for name,before in self.original.items()):
                 raise ValueError("Файлы ландшафта изменились с момента открытия редактора.")
-            if "war3map.j" in changes and (self.read_optional("war3map.j")!=self.script
+            if ("war3map.j" in changes or "war3map.wct" in changes) and (self.read_optional("war3map.j")!=self.script
                     or self.read_optional("war3map.wct")!=self.wct):
                 raise ValueError("Скрипт карты изменился с момента открытия редактора.")
             self.session.write_terrain_files(changes)
@@ -3813,6 +4103,9 @@ class TerrainEditorDialog(QDialog):
         self.original = {name: payloads[name] for name in FILES}
         self.script = payloads.get("war3map.j", self.script)
         self.wct = payloads.get("war3map.wct", self.wct)
+        self.wtg = payloads.get("war3map.wtg", self.wtg)
+        if portals.FILE in payloads:
+            self.portals = json.loads(payloads[portals.FILE])
         self.refresh_managed()
         self.pending_assets.clear()
         self.past.clear()

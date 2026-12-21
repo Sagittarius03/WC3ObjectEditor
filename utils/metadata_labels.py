@@ -67,10 +67,6 @@ def object_category(origin, value):
     return OBJECT_CATEGORIES.get(origin, {}).get(str(value or "").strip().upper())
 
 
-def field_allows_empty(origin, field_id, source_value):
-    return (origin == "unit" and field_id == "uani") or bool(source_value)
-
-
 def field_label(origin, field_id, name, field, data=None):
     if origin in OBJECT_CATEGORIES:
         spatial = {

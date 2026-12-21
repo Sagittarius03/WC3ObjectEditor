@@ -54,12 +54,50 @@ def mask(line):
     return LITERAL.sub(lambda m: " " * len(m[0]), line).rstrip()
 
 
+def _timer_releases(lines):
+    """Recognize explicit disposal by an unambiguous one-shot callback."""
+    callbacks = {}
+    current = None
+    for line in lines:
+        if FUNCTION.match(line):
+            current = re.search(r"\b(?:function|method)\s+(\w+)", line)[1]
+            aliases = set()
+            released = False
+            depth = 0
+        elif current:
+            if re.match(r"\s*end(?:method|function)\b", line):
+                callbacks[current] = released and current not in callbacks
+                current = None
+            elif re.match(r"\s*(if|loop)\b", line):
+                depth += 1
+            elif re.match(r"\s*(endif|endloop)\b", line):
+                depth -= 1
+            elif re.match(r"\s*return\b", line) and not released:
+                current = None
+            elif assign := re.fullmatch(r"\s*local\s+timer\s+(\w+)\s*=\s*GetExpiredTimer\s*\(\s*\)", line):
+                if not depth:
+                    aliases.add(assign[1])
+            elif assign := ASSIGN.match(line):
+                aliases.discard(assign[1])
+            elif not depth and (destroy := re.fullmatch(
+                    r"\s*call\s+DestroyTimer\s*\(\s*(GetExpiredTimer\s*\(\s*\)|\w+)\s*\)", line)):
+                released = released or "(" in destroy[1] or destroy[1] in aliases
+    return {name for name, freed in callbacks.items() if freed}
+
+
+def _released_timer(text, callbacks):
+    call = re.fullmatch(r"\s*call\s+TimerStart\s*\(\s*(CreateTimer\s*\(\s*\)|\w+)\s*,"
+                        r"[^,]+,\s*false\s*,\s*function\s+(\w+)\s*\)", text)
+    return call[1] if call and call[2] in callbacks else None
+
+
 def analyse(source, mode="safe"):
     result = Analysis(code=source)
     if mode == "off":
         return result
     lines = source.split("\n")
     masked = [mask(s) for s in lines]
+    callbacks = _timer_releases(masked) if "TimerStart" in source else set()
     before, after = {}, {}
     used_names = set(re.findall(r"\bwc3Temp\d+\b", source))
     start = None
@@ -77,7 +115,7 @@ def analyse(source, mode="safe"):
             start, skip = i, False
         elif start is not None and re.match(r"^\s*end(?:function|method)\b", text):
             if not skip and not any("/*" in s or "*/" in s for s in lines[start:i]):
-                _body(start, i, lines, masked, before, after, result, mode, used_names)
+                _body(start, i, lines, masked, before, after, result, mode, used_names, callbacks)
             start = None
     output = []
     for i, line in enumerate(lines):
@@ -88,7 +126,7 @@ def analyse(source, mode="safe"):
     return result
 
 
-def _body(start, stop, lines, code, before, after, report, mode, used_names):
+def _body(start, stop, lines, code, before, after, report, mode, used_names, callbacks):
     allocated = []
     locals_ = {}
     serial = 0
@@ -126,6 +164,8 @@ def _body(start, stop, lines, code, before, after, report, mode, used_names):
             continue
         for match in INLINE.finditer(text):
             kind = OWNED[match[1]]
+            if kind == "timer" and _released_timer(text, callbacks) == match[0]:
+                continue
             if outer[1] == RESOURCES[kind][0]:
                 continue
             rest = text[outer.start(2):match.start()] + text[match.end():outer.end(2)]
@@ -158,6 +198,9 @@ def _body(start, stop, lines, code, before, after, report, mode, used_names):
             text = code[j]
             if not token.search(text):
                 continue
+            if kind == "timer" and _released_timer(text, callbacks) == name:
+                freed = True
+                break
             if re.match(rf"\s*call\s+{destroy}\s*\(\s*{name}\s*\)\s*$", text):
                 freed = True
                 break

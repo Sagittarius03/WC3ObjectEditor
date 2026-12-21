@@ -4,11 +4,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+import re
 import sys
 import tempfile
 from zipfile import ZipFile, is_zipfile
 
-from core.mpq import open_mpyq_archive
+from core.api_inventory import declarations
+from core.mpq import MPQ, open_mpyq_archive
 from core.trigger_project import TriggerProject, decode
 from utils.i18n import tr
 
@@ -26,8 +28,12 @@ def selection_key(work_dir):
 def packages(directory):
     if not directory.is_dir():
         return []
-    return sorted((p for p in directory.rglob("*") if p.suffix.lower() in {".w3x", ".j"}
+    return sorted((p for p in directory.rglob("*") if p.suffix.lower() in {".w3x", ".w3m", ".j"}
                    and not p.is_symlink() and p.is_file()), key=lambda p: (p.name.casefold(), p.name))
+
+
+def package_folder(filename):
+    return "API · " + " · ".join(Path(filename).with_suffix("").parts)
 
 
 def package_key(path, directory):
@@ -35,7 +41,7 @@ def package_key(path, directory):
     return Path(path).relative_to(directory).as_posix()
 
 
-def _donor_project(path, trigger_data):
+def donor_project(path, trigger_data):
     """Open a donor map with the same WTG/WCT/JASS model as manual map import."""
     with tempfile.TemporaryDirectory(prefix="wc3-api-donor-") as temp:
         root = Path(temp)
@@ -50,27 +56,44 @@ def _donor_project(path, trigger_data):
                     if name and not (root / output).exists():
                         (root / output).write_bytes(archive.read(name))
         else:
-            with open_mpyq_archive(path) as archive:
-                for internal, output in (("war3map.wtg", "war3map.wtg"),
-                                         ("war3map.wct", "war3map.wct"),
-                                         ("war3map.j", "war3map.j"),
-                                         (r"scripts\war3map.j", "war3map.j")):
-                    target = root / output
-                    if target.exists():
-                        continue
-                    try:
-                        data = archive.read_file(internal)
-                    except Exception:
-                        data = None
-                    if data:
-                        target.write_bytes(data)
+            try:
+                _extract_sources(path, root)
+            except (ValueError, OSError, RuntimeError, NotImplementedError):
+                # Preserve MPQEditor support for archives mpyq cannot decode.
+                archive = MPQ(path)
+                for name in ("war3map.wtg", "war3map.wct", "war3map.j"):
+                    archive.extract(name, root, verbose=False)
+                if not (root / "war3map.j").exists():
+                    script = archive.extract(r"scripts\war3map.j", root, verbose=False)
+                    if script:
+                        (root / "war3map.j").write_bytes(Path(script).read_bytes())
         if not (root / "war3map.j").is_file():
             (root / "war3map.j").write_bytes(b"")
         donor = TriggerProject(root, root / "war3map.j", trigger_data)
+        if not donor.structured:
+            raise ValueError(tr("В карте отсутствуют исходники WTG и WCT."))
         if donor.error:
             raise ValueError(donor.error)
-        # Return a detached model; TemporaryDirectory contents are not needed after parsing.
         return donor
+
+
+def _extract_sources(path, root):
+    with open_mpyq_archive(path) as archive:
+        for internal, output in (("war3map.wtg", "war3map.wtg"),
+                                 ("war3map.wct", "war3map.wct"),
+                                 ("war3map.j", "war3map.j"),
+                                 (r"scripts\war3map.j", "war3map.j")):
+            target = root / output
+            if target.exists():
+                continue
+            try:
+                data = archive.read_file(internal)
+            except (ValueError, KeyError, OSError, RuntimeError, NotImplementedError):
+                data = None
+            if data:
+                target.write_bytes(data)
+    if not all((root / name).is_file() for name in ("war3map.wtg", "war3map.wct")):
+        raise ValueError("Нет исходников триггеров")
 
 
 @dataclass
@@ -91,56 +114,68 @@ def import_packages(project, directory, enabled, trigger_data, edits):
     if not project.structured or project.error:
         raise ValueError(tr("Для импорта нужны исходники WTG и WCT."))
     paths = {package_key(p, directory): p for p in packages(directory)}
-    # Keep selections stored by older releases working for top-level packages.
-    paths.update({p.name: p for p in packages(directory) if p.parent == Path(directory)})
+    used = {trigger.symbol.casefold() for i, trigger in enumerate(project.triggers)
+            if i not in project.deleted_triggers and not trigger.comment}
+    known = set()
+
+    def signatures(code):
+        # Private helpers in separate vJASS libraries may share names.
+        result = {("library", key) for key in declarations(code)}
+        result.update(("function", name) for name in re.findall(
+            r"(?m)^[ \t]*(?:constant[ \t]+)?function[ \t]+(\w+)[ \t]+takes\b", code))
+        result.add(("source", code.replace("\r", "").strip()))
+        return result
+
+    for i, code in {**project.source, **edits}.items():
+        if i not in project.deleted_triggers and code.strip():
+            known.update(signatures(code))
+
     for filename in sorted(set(enabled), key=lambda n: (n.casefold(), n)):
         path = paths.get(filename)
         if not path:
             report.notes.append(tr("Не найден пакет {name}", name=filename))
             continue
         try:
-            package_parts = Path(package_key(path, directory)).with_suffix("").parts
-            title = "API · " + " · ".join(package_parts)
+            title = package_folder(filename)
+            donor = None
             if path.suffix.lower() == ".j":
-                code = decode(path.read_bytes())
-                if not code.strip():
-                    raise ValueError(tr("Файл JASS пуст."))
-                folder = next((key for key, name in project.folders.items()
-                               if name.casefold() == title.casefold()
-                               and key not in project.deleted_folders), None)
-                if folder is None:
-                    folder = project.add_folder(title)
-                index = project.add_source(path.stem, folder, "jass")
-                project.source[index] = code
+                sources = [(None, path.stem, decode(path.read_bytes()))]
+            else:
+                donor = donor_project(path, trigger_data)
+                donor.folders = {k: f"{title} · {v}" for k, v in donor.folders.items()}
+                sources = [(i, t.name, donor.source.get(i)) for i, t in enumerate(donor.triggers)
+                           if not t.comment]
+                header = donor.source.get(donor.HEADER, "")
+                if header.strip():
+                    sources.append((None, path.stem + "_Header", header))
+            for i, name, code in sources:
+                label = f"{filename} · {name}"
+                if code is not None and not code.strip():
+                    report.notes.append(f"{label} — пустой исходник")
+                    continue
+                keys = signatures(code) if code else set()
+                if keys & known or (i is not None and donor.triggers[i].symbol.casefold() in used) or (
+                        i is None and any(t.name.casefold() == name.casefold() and not t.comment
+                                          for t in project.triggers)):
+                    report.notes.append(f"{label} — уже есть в проекте")
+                    continue
+                try:
+                    if i is not None:
+                        # Same GUI extraction, category mapping and WCT copy as manual import.
+                        index, = project.import_triggers(donor, [i], [], require_code=True)
+                    else:
+                        folder = next((k for k, v in project.folders.items()
+                                       if k not in project.deleted_folders and v.casefold() == title.casefold()), None)
+                        if folder is None:
+                            folder = project.add_folder(title)
+                        index = project.add_source(name, folder, "jass")
+                        project.source[index] = code
+                except ValueError as exc:
+                    report.notes.append(f"{label} — {exc}")
+                    continue
                 report.added.append(index)
-                continue
-
-            donor = _donor_project(path, trigger_data)
-            # Keep donor categories and hierarchy intact while namespacing them by package.
-            donor.folders = {key: f"{title} · {name}" for key, name in donor.folders.items()}
-            indexes = range(len(donor.triggers))
-            added = project.import_triggers(donor, indexes, donor.folders.keys())
-            report.added.extend(added)
-
-            header = donor.source.get(donor.HEADER, "")
-            if header.strip():
-                folder_name = title
-                folder = next((key for key, name in project.folders.items()
-                               if name.casefold() == folder_name.casefold()
-                               and key not in project.deleted_folders), None)
-                if folder is None:
-                    folder = project.add_folder(folder_name)
-                header_name = path.stem + "_Header"
-                base_name, suffix = header_name, 2
-                while any(trigger.name.casefold() == header_name.casefold()
-                          for trigger in project.triggers if not trigger.comment):
-                    header_name = f"{base_name}_{suffix}"
-                    suffix += 1
-                index = project.add_source(header_name, folder, "vjass")
-                project.source[index] = header
-                report.added.append(index)
-            if not added and not header.strip():
-                report.notes.append(tr("Нет триггеров или кода — {name}", name=filename))
+                known.update(keys)
+                used.add(project.triggers[index].symbol.casefold())
         except (OSError, ValueError, RuntimeError, KeyError, RecursionError) as exc:
             report.notes.append(f"{filename} — {exc}")
     return report

@@ -486,7 +486,7 @@ def synchronize_unit_creation(text, updates, previous_positions):
     return "".join(pieces), patched
 
 
-def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), *, previous_positions=None):
+def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), *, previous_positions=None, surface=None):
     """Update editor placements and synchronize changed map-created units."""
     if not managed and not runtime_updates:
         original_text = decode(script)
@@ -557,7 +557,9 @@ def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), 
                     f"call SetUnitY(best, {new_y:.4f})",
                 ))
             if after.z != before.z:
-                runtime_lines.append(f"call SetUnitFlyHeight(best, {after.z:.4f}, 0.)")
+                offset = after.z - surface(after, *after.xy) if surface and after.z else after.z
+                if abs(offset) > .001 or after.xy == before.xy:
+                    runtime_lines.append(f"call SetUnitFlyHeight(best, {offset:.4f}, 0.)")
             if after.angle != before.angle:
                 runtime_lines.append(f"call SetUnitFacing(best, {after.angle % 360:.4f})")
             if after.scale != before.scale:
@@ -580,6 +582,9 @@ def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), 
             lines.append(f"call CreateItem('{entry.rawcode}', {x:.4f}, {y:.4f})")
         else:
             lines.append(f"set placed = CreateUnit(Player({entry.owner}), '{entry.rawcode}', {x:.4f}, {y:.4f}, {entry.angle % 360:.4f})")
+            offset = entry.z - surface(entry, x, y) if surface and entry.z else 0
+            if abs(offset) > .001:
+                lines.append(f"call SetUnitFlyHeight(placed, {offset:.4f}, 0.)")
             if entry.scale != 1:
                 lines.append(f"call SetUnitScale(placed, {entry.scale:.4f}, {entry.scale:.4f}, {entry.scale:.4f})")
     locals_ = ["local unit placed = null"]

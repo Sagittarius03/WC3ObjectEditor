@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from pathlib import Path
 from utils.metadata_labels import (
-    OBJECT_PROFILE_NAMES, field_allows_empty, field_label, is_model_field,
+    OBJECT_PROFILE_NAMES, field_label, is_model_field,
     object_category, object_name,
 )
 
@@ -154,7 +154,8 @@ class FieldMeta:
     import_type: str | None = None
     min_val: float | None = None
     max_val: float | None = None
-    can_be_empty: bool = False
+    can_be_empty: bool = True
+    slk_empty: bool | None = None
     repeat_val: int | None = None
     append_index: int | str | None = None
     slk: str | None = None
@@ -330,6 +331,8 @@ class ObjectDB:
                 roles_json TEXT,
                 updated_at TEXT DEFAULT (datetime('now')),
                 PRIMARY KEY (kind, source_origin, field_id))""")
+            if "allow_empty" not in {row[1] for row in self._db.execute("PRAGMA table_info(editor_field_override)")}:
+                self._db.execute("ALTER TABLE editor_field_override ADD COLUMN allow_empty INTEGER")
             enabled_cols = {row[1] for row in self._db.execute(
                 "PRAGMA table_info(editor_field_enabled)").fetchall()}
             if "roles_json" not in enabled_cols:
@@ -393,17 +396,19 @@ class ObjectDB:
     def set_field_override(self, kind: str, field_id: str,
                            display_name: str | None,
                            editor_kind: str | None,
-                           choices_json: str | None = None) -> None:
+                           choices_json: str | None = None, *, allow_empty=None) -> None:
         if self._db is None:
             return
         display_name = display_name.strip() if display_name and display_name.strip() else None
         editor_kind = editor_kind.strip() if editor_kind and editor_kind.strip() else None
         self._db.execute(
-            "INSERT INTO editor_field_override(kind,field_id,display_name,editor_kind,choices_json) "
-            "VALUES (?,?,?,?,?) ON CONFLICT(kind,field_id) DO UPDATE SET "
+            "INSERT INTO editor_field_override(kind,field_id,display_name,editor_kind,choices_json,allow_empty) "
+            "VALUES (?,?,?,?,?,?) ON CONFLICT(kind,field_id) DO UPDATE SET "
             "display_name=excluded.display_name,editor_kind=excluded.editor_kind, "
-            "choices_json=excluded.choices_json,updated_at=datetime('now')",
-            (kind, field_id, display_name, editor_kind, choices_json))
+            "choices_json=excluded.choices_json,allow_empty=coalesce(excluded.allow_empty,allow_empty),updated_at=datetime('now')",
+            (kind, field_id, display_name, editor_kind, choices_json, allow_empty))
+        if allow_empty is not None and (meta := self.get_metadata(kind, field_id)):
+            meta.can_be_empty = bool(allow_empty) and field_id not in NAME_FIELDS.get(kind, ())
         self._db.commit()
         self._apply_field_override_cache(kind, field_id, display_name)
         self._choices_cache.pop((kind, field_id), None)
@@ -411,7 +416,7 @@ class ObjectDB:
     def list_field_overrides(self, kind: str | None = None) -> list[dict]:
         if self._db is None:
             return []
-        sql = ("SELECT kind,field_id,hidden,display_name,editor_kind,choices_json,updated_at "
+        sql = ("SELECT kind,field_id,hidden,display_name,editor_kind,choices_json,allow_empty,updated_at "
                "FROM editor_field_override")
         params = ()
         if kind:
@@ -419,7 +424,7 @@ class ObjectDB:
             params = (kind,)
         sql += " ORDER BY kind,field_id"
         columns = ("kind", "field_id", "hidden", "display_name", "editor_kind",
-                   "choices_json", "updated_at")
+                   "choices_json", "allow_empty", "updated_at")
         return [dict(zip(columns, row)) for row in self._db.execute(sql, params).fetchall()]
 
     def list_validation_rules(self) -> list[dict]:
@@ -877,7 +882,8 @@ class ObjectDB:
                     sort_key=(sort or "").strip(),
                     type_code=typ or "string",
                     import_type=imp, min_val=minv, max_val=maxv,
-                    can_be_empty=field_allows_empty(origin, id_code, cbe), repeat_val=rep,
+                    can_be_empty=id_code not in NAME_FIELDS.get(kind, ()),
+                    slk_empty=None if cbe is None else bool(cbe), repeat_val=rep,
                     append_index=app, slk=slk,
                     use_specific=(use_spec or None),
                     origin=(origin or ""),
@@ -958,6 +964,11 @@ class ObjectDB:
             override = self.get_field_override(kind, field_id)
             if override.get("display_name"):
                 meta.display_name = override["display_name"]
+
+        for kind, fid, allowed in self._db.execute(
+                "SELECT kind,field_id,allow_empty FROM editor_field_override WHERE allow_empty IS NOT NULL"):
+            if (meta := self._meta_cache.get((kind, fid))):
+                meta.can_be_empty = bool(allowed) and fid not in NAME_FIELDS.get(kind, ())
 
         try:
             for kind, source_origin, field_id, roles_json in self._db.execute(
@@ -2528,6 +2539,11 @@ class ObjectDB:
 
     def set_field(self, kind, object_id, field_id, value, *,
                   level=1, pointer=0, value_type=None) -> None:
+        if value is None or isinstance(value, str) and not value.strip():
+            meta = self.get_metadata(kind, field_id)
+            if field_id in NAME_FIELDS.get(kind, ()) or (meta and not meta.can_be_empty):
+                raise ValueError(f"Поле {field_id} не допускает пустое значение")
+            value = ""
         object_pk = self._object_pk(kind, object_id)
         if object_pk is None:
             if not self._slk_exists_with_id(kind, object_id):
@@ -2630,12 +2646,12 @@ class ObjectDB:
         if not path:
             return
         self._db.execute(
-            "DELETE FROM map_folder WHERE kind=? AND (path=? OR path LIKE ?)",
-            (kind, path, path + "/%"))
+            "DELETE FROM map_folder WHERE kind=? AND (path=? OR instr(path,?)=1)",
+            (kind, path, path + "/"))
         self._db.execute(
             "UPDATE map_object SET folder_path=NULL "
-            "WHERE kind=? AND (folder_path=? OR folder_path LIKE ?)",
-            (kind, path, path + "/%"))
+            "WHERE kind=? AND (folder_path=? OR instr(folder_path,?)=1)",
+            (kind, path, path + "/"))
         self._db.commit()
 
     def list_folders(self, kind: str) -> list[str]:
@@ -2664,6 +2680,7 @@ class ObjectDB:
             for i in range(len(parts)):
                 parent = "/".join(parts[:i])
                 child = "/".join(parts[:i + 1])
+                tree.setdefault(child, [])
                 tree.setdefault(parent, [])
                 if child not in tree[parent]:
                     tree[parent].append(child)
@@ -2676,30 +2693,19 @@ class ObjectDB:
         new_path = _normalize_folder(new_path)
         if not old_path or not new_path:
             return 0
-        prefix_old, prefix_new = old_path + "/", new_path + "/"
-        changed = 0
-        for pk, fp in self._db.execute(
-                "SELECT pk, folder_path FROM map_object "
-                "WHERE kind=? AND folder_path IS NOT NULL "
-                "AND (folder_path=? OR folder_path LIKE ?)",
-                (kind, old_path, prefix_old + "%")).fetchall():
-            new_fp = (new_path if fp == old_path
-                      else prefix_new + fp[len(prefix_old):])
-            self._db.execute("UPDATE map_object SET folder_path=? WHERE pk=?",
-                             (new_fp, pk))
-            changed += 1
-        try:
-            for pk, fp in self._db.execute(
-                    "SELECT pk, path FROM map_folder "
-                    "WHERE kind=? AND (path=? OR path LIKE ?)",
-                    (kind, old_path, prefix_old + "%")).fetchall():
-                new_fp = (new_path if fp == old_path
-                          else prefix_new + fp[len(prefix_old):])
-                self._db.execute("UPDATE map_folder SET path=? WHERE pk=?",
-                                 (new_fp, pk))
-        except sqlite3.Error:
-            pass
-        self._db.commit()
+        if new_path == old_path:
+            return 0
+        if new_path.casefold().startswith(old_path.casefold() + "/"):
+            raise ValueError("Нельзя переместить папку внутрь себя")
+        paths = self.list_folder_tree(kind)
+        if new_path in paths:
+            raise ValueError("Такая папка уже существует")
+        with self._db:
+            for table, column in (("map_folder", "path"), ("map_object", "folder_path")):
+                changed = self._db.execute(
+                    f"UPDATE {table} SET {column}=? || substr({column},length(?)+1) "
+                    f"WHERE kind=? AND ({column}=? OR instr({column},? || '/')=1)",
+                    (new_path, old_path, kind, old_path, old_path)).rowcount
         return changed
 
     def find_dangling_refs(self, kind, object_id) -> list[tuple[str, str]]:

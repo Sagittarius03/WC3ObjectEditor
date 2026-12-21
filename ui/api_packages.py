@@ -16,7 +16,7 @@ class PackageDialog(QDialog):
         self.resize(650, min(550, int(parent.screen().availableGeometry().height() * .85)))
         layout = QVBoxLayout(self)
         hint = QLabel(tr("Отметьте пакеты для импорта сейчас и при открытии редактора этой карты. "
-                         "Импортируются поддерживаемые визуальные триггеры, JASS/vJASS записи WCT "
+                         "GUI-триггеры переносятся как JASS. Поддерживаются записи WCT "
                          "и файлы .j. Отключение пакета "
                          "не удаляет уже добавленные записи."))
         hint.setWordWrap(True)
@@ -60,7 +60,7 @@ class PackageDialog(QDialog):
                 item.setToolTip(tr("Файл не найден. Снимите отметку для отключения."))
                 item.setForeground(self.palette().placeholderText())
         if not self.files.count():
-            self.details.setPlainText(tr("Поместите карты .w3x или файлы JASS .j в папку APIs и нажмите «Обновить»."))
+            self.details.setPlainText(tr("Поместите карты .w3x, .w3m или файлы JASS .j в папку APIs и нажмите «Обновить»."))
 
     def open_directory(self):
         try:

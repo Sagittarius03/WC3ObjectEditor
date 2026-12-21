@@ -305,6 +305,7 @@ function initGround() {
                 if ((mask & 2u) != 0u) color = mix(color, vec3(.96,.17,.31), .37);
                 if ((mask & 4u) != 0u) color = mix(color, vec3(.25,.69,.94), .34);
                 if ((mask & 8u) != 0u) color = mix(color, vec3(1.,.66,.19), .34);
+                if ((mask & 1u) != 0u) color = mix(color, vec3(.12,.96,.54), .62);
             }
             if (gridLines && !waterLayer) {
                 vec2 line = abs(fract(world.xy-.5)-.5) / max(fwidth(world.xy), vec2(.0001));
@@ -1350,6 +1351,30 @@ function drawMarkOverlays() {
     display.lineJoin="round";
     display.lineCap="round";
     for (const entry of places) {
+        if (grid.paths && entry[9] && entry[23]) {
+            display.beginPath();
+            for (let i=0; i<=48; ++i) {
+                const a=i*Math.PI/24, r=entry[23];
+                const p=projectionPoint(entry[0]+r*Math.cos(a),entry[1]+r*Math.sin(a),entry[2]+.04);
+                if (p) display.lineTo((1+p[0])*width/2,(1-p[1])*height/2);
+            }
+            display.strokeStyle="#54ecff"; display.lineWidth=2*sx; display.stroke();
+        }
+        if (entry[9] && entry[22]) {
+            const from=projectionPoint(...entry.slice(0,3)), to=projectionPoint(...entry[22]);
+            if (from && to) {
+                const x=(1+from[0])*width/2, y=(1-from[1])*height/2;
+                const tx=(1+to[0])*width/2, ty=(1-to[1])*height/2;
+                const angle=Math.atan2(ty-y,tx-x);
+                display.beginPath();
+                display.moveTo(x,y); display.lineTo(tx,ty);
+                for (const a of [angle-.5,angle+.5]) {
+                    display.moveTo(tx,ty);
+                    display.lineTo(tx-14*sx*Math.cos(a),ty-14*sy*Math.sin(a));
+                }
+                display.strokeStyle="#54ecff"; display.lineWidth=2*sx; display.stroke();
+            }
+        }
         if (entry[10]!=="mark") continue;
         const x=entry[0], y=entry[1], z=entry[2], selected=entry[9];
         const rgb=entry[11], radius=entry[14];

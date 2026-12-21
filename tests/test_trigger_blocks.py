@@ -299,6 +299,21 @@ class AnalysisTests(unittest.TestCase):
     def run_body(self, body, mode="safe"):
         return analyse("function Check takes nothing returns nothing\n" + body + "\nendfunction\n", mode)
 
+    def test_one_shot_timer_callback_disposes_resource(self):
+        source = """function Done takes nothing returns nothing
+local timer t = GetExpiredTimer()
+call DestroyTimer(t)
+endfunction
+function Start takes nothing returns nothing
+local timer x = CreateTimer()
+call TimerStart(x, 0., false, function Done)
+call TimerStart(CreateTimer(), 0., false, function Done)
+endfunction"""
+        self.assertFalse(analyse(source).warnings)
+        self.assertEqual(analyse(source).code, source)
+        self.assertEqual(len(analyse(source.replace("DestroyTimer", "PauseTimer")).warnings), 2)
+        self.assertEqual(len(analyse(source.replace("false", "true")).warnings), 2)
+
     def test_safe_cleanup_and_report(self):
         code = "local location p = GetUnitLoc(GetTriggerUnit())\ncall SetUnitPositionLoc(GetTriggerUnit(), p)"
         result = self.run_body(code)

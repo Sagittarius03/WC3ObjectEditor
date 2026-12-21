@@ -3,7 +3,7 @@
 from utils.i18n import tr
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
+    QMenu, QDialog, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
     QPushButton, QLabel, QInputDialog, QMessageBox, QDialogButtonBox,
     QAbstractItemView, QListWidget, QListWidgetItem,
 )
@@ -21,6 +21,8 @@ class FolderManagerDialog(QDialog):
         self.tree.setHeaderLabels([tr("Папка")])
         self.tree.setAlternatingRowColors(True)
         self.tree.itemClicked.connect(self._on_select)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._menu)
 
         self.objects_list = QListWidget()
         self.objects_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -74,6 +76,19 @@ class FolderManagerDialog(QDialog):
             parent_item.addChild(item)
             self._build(item, child, tree_data)
             item.setExpanded(True)
+
+    def _menu(self, pos):
+        item = self.tree.itemAt(pos)
+        if item is None:
+            return
+        self.tree.setCurrentItem(item)
+        self._on_select(item, 0)
+        menu = QMenu(self.tree)
+        menu.addAction(tr("Новая папка…"), self._create)
+        if self._selected:
+            menu.addAction(tr("Переименовать или переместить…"), self._rename)
+            menu.addAction(tr("Удалить…"), self._delete)
+        menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def _on_select(self, item, _col):
         self._selected = item.data(0, Qt.UserRole) or ""

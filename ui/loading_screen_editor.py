@@ -37,6 +37,7 @@ EXTRA_TEXT_STYLE = {"x": .12, "y": .12, "width": .36, "font": "Serif", "size": 2
 ICON_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons" / "loading"
 DEFAULT_LAYOUT = {
     "layout_version": 2,
+    "text_sharpness": 65,
     "enabled": False,
     "overlays": [],
     "text_layers": [],
@@ -66,6 +67,10 @@ def normalized_layout(layout: dict | None) -> dict:
     for key in ("enabled", "source", "preview_aspect", "simulate_aspect", "magnetic"):
         if key in layout:
             result[key] = layout[key]
+    try:
+        result["text_sharpness"] = max(0, min(150, int(layout.get("text_sharpness", 65))))
+    except (TypeError, ValueError, OverflowError):
+        pass
     if result["preview_aspect"] not in tuple(PREVIEW_ASPECTS):
         result["preview_aspect"] = "16:9"
     for group in ("map_parameters", "custom_text", "backdrop", "styles"):
@@ -351,6 +356,15 @@ def render_loading_artwork(source: Image.Image, layout: dict,
             rect = _layer_rect(layer).translated(layer["x"] * CANVAS_SIZE[0], layer["y"] * CANVAS_SIZE[1])
             _paint_overlay(painter, rect, _read_overlay(layer))
         painter.setOpacity(1)
+    strength = cfg["text_sharpness"] if include_text and cfg["enabled"] else 0
+    if strength:
+        # Only the text layer is supersampled. Keep photo and overlay pixels intact.
+        painter.end()
+        layer_image = QImage(width*2, height*2, QImage.Format_RGBA8888)
+        layer_image.fill(Qt.transparent)
+        painter = QPainter(layer_image)
+        painter.setRenderHints(QPainter.TextAntialiasing | QPainter.Antialiasing)
+        painter.scale(2*width/CANVAS_SIZE[0], 2*height/CANVAS_SIZE[1])
     if include_text and cfg.get("enabled"):
         texts = cfg["custom_text"] if cfg.get("source") == "custom" else (map_parameters or cfg["map_parameters"])
         blocks = [(texts.get(name), style) for name, style in cfg["styles"].items()]
@@ -364,8 +378,15 @@ def render_loading_artwork(source: Image.Image, layout: dict,
                 painter.restore()
     painter.end()
     image = qimage.convertToFormat(QImage.Format_RGB888)
-    return Image.frombytes("RGB", (width, height), image.bits().tobytes(),
-                           "raw", "RGB", image.bytesPerLine(), 1)
+    frame = Image.frombytes("RGB", (width, height), image.bits().tobytes(),
+                            "raw", "RGB", image.bytesPerLine(), 1)
+    if strength:
+        text_layer = Image.frombytes("RGBA", (width*2, height*2), layer_image.bits().tobytes())
+        text_layer = text_layer.resize(size, Image.Resampling.LANCZOS)
+        alpha = text_layer.getchannel("A").filter(ImageFilter.UnsharpMask(
+            radius=.85, percent=strength, threshold=3))
+        frame.paste(text_layer, mask=alpha)
+    return frame
 
 
 def _snap_axis(anchors, guides, tolerance, bounds):
@@ -682,6 +703,16 @@ class LoadingScreenEditor(QDialog):
         effects_form.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         effects_column.addLayout(effects_form)
         effects_column.addStretch(1)
+        self.sharpness = QSpinBox()
+        self.sharpness.setRange(0, 150)
+        self.sharpness.setSuffix(" %")
+        self.sharpness.setSpecialValueText("Исходный рендер")
+        self.sharpness.setValue(self.config["text_sharpness"])
+        self.sharpness.valueChanged.connect(self._sharpness_changed)
+        effects_form.addRow("Резкость текста при экспорте", self.sharpness)
+        compare_text = QPushButton("Сравнить до и после…")
+        compare_text.clicked.connect(self._compare_text)
+        effects_form.addRow(compare_text)
         backdrop = self.config["backdrop"]
         self.backdrop_enabled = QCheckBox("Вставить фон описания")
         self.backdrop_enabled.setChecked(bool(backdrop.get("enabled")))
@@ -1242,6 +1273,41 @@ class LoadingScreenEditor(QDialog):
             if not self._backdrop_timer.isActive():
                 self._backdrop_timer.start()
 
+    def _sharpness_changed(self, value):
+        self.config["text_sharpness"] = value
+        self._remember("text_sharpness")
+
+    def _compare_text(self):
+        from core.loading_screen import PRESET_OUTPUT_SIZE
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Текст · слева исходный, справа с обработкой · масштаб 100 %")
+        layout = QVBoxLayout(dialog)
+        resolution = QComboBox()
+        for size in PRESET_OUTPUT_SIZE.values():
+            resolution.addItem(f"{size[0]} × {size[1]}", size)
+        resolution.setCurrentIndex(2)
+        layout.addWidget(resolution)
+        row = QHBoxLayout()
+        layout.addLayout(row)
+        views = [QScrollArea(), QScrollArea()]
+        for view in views:
+            view.setWidget(QLabel())
+            row.addWidget(view)
+        for a, b in (views, views[::-1]):
+            a.horizontalScrollBar().valueChanged.connect(b.horizontalScrollBar().setValue)
+            a.verticalScrollBar().valueChanged.connect(b.verticalScrollBar().setValue)
+
+        def refresh():
+            for view, strength in zip(views, (0, self.sharpness.value())):
+                frame = render_loading_artwork(self.image, dict(self.result_config(), text_sharpness=strength),
+                                               self._map_parameters, size=resolution.currentData())
+                view.widget().setPixmap(_pil_to_pixmap(frame))
+                view.widget().resize(*frame.size)
+        resolution.currentIndexChanged.connect(refresh)
+        refresh()
+        dialog.resize(1050, 640)
+        dialog.exec()
+
     def _preview_changed(self, *_):
         self.config["simulate_aspect"] = self.simulate_aspect.isChecked()
         self.config["magnetic"] = self.snap_enabled.isChecked()
@@ -1272,7 +1338,7 @@ class LoadingScreenEditor(QDialog):
         try:
             with ExitStack() as blockers:
                 for widget in (self.scene, self.block, self.source, self.preview_aspect, self.simulate_aspect,
-                               self.snap_enabled, self.backdrop_enabled, self.blur, self.darken,
+                               self.snap_enabled, self.sharpness, self.backdrop_enabled, self.blur, self.darken,
                                self.backdrop_x, self.backdrop_y, self.backdrop_width, self.backdrop_height):
                     blockers.enter_context(QSignalBlocker(widget))
                 self.config = layout
@@ -1280,6 +1346,7 @@ class LoadingScreenEditor(QDialog):
                 self.preview_aspect.setCurrentText(layout["preview_aspect"])
                 self.simulate_aspect.setChecked(layout["simulate_aspect"])
                 self.snap_enabled.setChecked(layout["magnetic"])
+                self.sharpness.setValue(layout["text_sharpness"])
                 backdrop = layout["backdrop"]
                 self.backdrop_enabled.setChecked(backdrop["enabled"])
                 self.blur.setValue(backdrop["blur"])

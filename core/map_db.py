@@ -36,6 +36,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 
+from utils.file_access import replace_file
 from .mpq import MPQ, open_mpyq_archive, repack, _write_imp
 from importers.init_db import init_db, SCHEMA_VERSION
 from .object_db import EDITABLE_KINDS
@@ -679,13 +680,13 @@ class MapSession:
             new_signature = self._archive_signature(staged)
             if self._archive_signature(original) != signature:
                 raise RuntimeError("Карта изменилась во время записи триггеров.")
-            backup.replace(original.with_name(backup.name))
-            self._source_snapshot.replace(previous)
+            replace_file(backup, original.with_name(backup.name))
+            replace_file(self._source_snapshot, previous)
             try:
-                snapshot.replace(self._source_snapshot)
-                staged.replace(original)
+                replace_file(snapshot, self._source_snapshot)
+                replace_file(staged, original)
             except OSError:
-                previous.replace(self._source_snapshot)
+                replace_file(previous, self._source_snapshot)
                 raise
             self._source_signature = new_signature
         return True

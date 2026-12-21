@@ -93,7 +93,7 @@ class TriggerSaveTests(unittest.TestCase):
                 patch.object(d.pool, "start", side_effect=lambda task: task.run()):
             d.save_button.click()
 
-    def test_mpq_missing_branch_is_live_and_read_only(self):
+    def test_mpq_has_no_preview_or_implicit_import(self):
         folder = self.root.parent
         wtg, wct = folder / "war3map.wtg", folder / "war3map.wct"
         wtg.write_bytes(self.donor.serialize_wtg())
@@ -101,26 +101,86 @@ class TriggerSaveTests(unittest.TestCase):
         archive = ApiArchiveMerger(write_mpq([(p.name, p) for p in (wtg, wct)], folder / "TriggerAPI.w3x"))
         with patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive):
             d = self.dialog()
-        self.assertEqual(d.missing_branch.childCount(), 1)
-        child = d.missing_branch.child(0)
-        self.assertEqual(child.text(0), "Imported · Imported")
-        with patch.object(d, "_view_text") as preview:
-            d.tree.itemActivated.emit(child, 0)
-            preview.assert_called_once()
-            self.assertEqual(preview.call_args.args[1], self.donor.source[0])
-            self.assertTrue(preview.call_args.kwargs["jass"])
-        d._refresh_missing()
-        self.assertEqual(d.missing_branch.childCount(), 1)
+        titles = [d.tree.topLevelItem(i).text(0) for i in range(d.tree.topLevelItemCount())]
+        self.assertFalse(any("TriggerAPI" in title for title in titles))
         self.assertFalse(d.has_unpublished_edits())
         self.assertEqual(d.project.triggers, [])
         self.assertNotIn("Imported", d.project.assemble(d._snapshot())[0])
-        d.editors[d.project.HEADER][1].setPlainText("library Imported\nendlibrary")
-        d._refresh_missing()
-        self.assertIsNone(d.missing_branch)
-        d.editors[d.project.HEADER][1].clear()
-        d._refresh_missing()
-        self.assertEqual(d.missing_branch.childCount(), 1)
         self.assertEqual(self.path.read_bytes(), self.before)
+
+    def test_deleted_source_does_not_return_after_source_only_save(self):
+        self.script.write_bytes(SCRIPT.replace(b"function main", b"""function Init_Obsolete takes nothing returns nothing
+call Nonexistent()
+endfunction
+function InitTrig_API takes nothing returns nothing
+call TimerStart(CreateTimer(),0.,false,function Init_Obsolete)
+endfunction
+function InitCustomTriggers takes nothing returns nothing
+call InitTrig_API()
+endfunction
+function main""").replace(b"call InitGlobals()", b"call InitGlobals()\ncall InitCustomTriggers()"))
+        project = TriggerProject(self.root, self.script)
+        code, _ = project.assemble(project.source)
+        self.assertNotIn("Obsolete", code)
+        self.assertNotIn("InitTrig_API", code)
+        self.assertIn("call InitCustomTriggers()", code)
+
+    def test_stale_initializers_are_not_restored(self):
+        p = TriggerProject(self.root, self.script)
+        i = p.add_source("Keep", 1, "jass")
+        p.source[i] = "function InitTrig_Keep takes nothing returns nothing\nendfunction\n"
+        p.script = p.script.replace("function InitGlobals", """function Removed__Init takes nothing returns nothing
+endfunction
+function InitGlobals""").replace("function main", """function InitCustomTriggers takes nothing returns nothing
+call InitTrig_Keep()
+endfunction
+function main""").replace("call InitGlobals()", """call InitGlobals()
+call ExecuteFunc("Removed__Init")
+call InitTrig_Keep()""")
+        code, _ = p.assemble(p.source)
+        self.assertNotIn("Removed__Init", code)
+        self.assertEqual(code.count("call InitTrig_Keep()"), 1)
+        self.assertIn("call InitTrig_Keep()", code.split("function main")[1])
+
+    def test_delete_and_save_twice_keeps_remaining_source(self):
+        d = self.dialog()
+        self.edit(d)
+        d.tree.setCurrentItem(d.items[0])
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            d._delete_selected()
+        expected = d._snapshot()[1]
+        self.click_save(d)
+        self.assertEqual(d._snapshot()[0], expected)
+        self.assertNotIn(1, d.editors)
+        self.click_save(d)
+        self.assertEqual(TriggerProject(self.root, self.script).source[0], expected)
+
+    def test_translated_errors_and_search_invalidation(self):
+        d = self.dialog()
+        d._edits = d._snapshot()
+        task = _CompileTask("", "vjass", {}, {}, {}, self.root)
+        error = CompilerError("logs\\currentmapscript.j\nJASSHelper - Step 2 (structs)\n"
+                              "Line 2: Broken\nLine 2: Broken\nLine 3: Other\n3", "one\ntwo\nthree", True)
+        d._compiler_diagnostics(error, task)
+        self.assertEqual(d.diagnostics.rowCount(), 2)
+        self.assertTrue(d.diagnostics.item(0, 0).text())
+        with patch.object(d, "_view_text") as view:
+            d._next_problem()
+            self.assertEqual(view.call_args.kwargs["line"], 2)
+        d.show()
+        d._show_project_search()
+        d.project_query.setText("InitGlobals")
+        with patch.object(d.pool, "start", side_effect=lambda job: job.run()):
+            d._search_project()
+            self.assertEqual(d.project_results.topLevelItemCount(), 0)
+            d.project_generated.setChecked(True)
+            d._search_project()
+            self.assertEqual(d.project_results.topLevelItemCount(), 1)
+            old = d._project_search_generation
+            d.project_query.clear()
+            d._project_search_finished(old, [(-2, 0, 1, 1, "stale")], "")
+            self.assertEqual(d.project_results.topLevelItemCount(), 0)
+        d.hide()
 
     def test_editor_moves_and_bounds_after_api_fallback(self):
         from zipfile import ZipFile
@@ -128,7 +188,13 @@ class TriggerSaveTests(unittest.TestCase):
         with ZipFile(archive.path, "w") as z:
             z.writestr("First.j", "// First")
             z.writestr("Other.j", "// Other")
-        with patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive):
+        from PySide6.QtCore import QSettings
+        settings = QSettings(str(self.root.parent / "test.ini"), QSettings.Format.IniFormat)
+        with patch("ui.trigger_editor.ApiArchiveMerger", return_value=archive), \
+                patch("ui.trigger_editor.QSettings", return_value=settings):
+            first = self.dialog()
+            self.assertFalse(first.project.triggers)
+            settings.setValue(first._legacy_zip_key, True)
             d = self.dialog()
         d.show()
         self.app.processEvents()
