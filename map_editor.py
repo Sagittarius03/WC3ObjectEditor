@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import sqlite3
+import struct
 import sys
 import threading
 import uuid
@@ -42,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.map_db import MapSession
+from core.game_settings import MISC, SKIN
 from core.trigger_project import TriggerProject, verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
@@ -2797,6 +2799,12 @@ class MainWindow(QMainWindow):
         self.act_map_info.triggered.connect(self._open_map_info)
         self.act_scenario = QAction(tr("Свойства сценария…"), self)
         self.act_scenario.triggered.connect(self._open_scenario)
+        self.act_item_tables = QAction(tr("Таблицы предметов"), self)
+        self.act_constants = QAction(tr("Игровые константы"), self)
+        self.act_interface = QAction(tr("Игровой интерфейс"), self)
+        for action, key in ((self.act_item_tables, "item-tables"), (self.act_constants, MISC),
+                            (self.act_interface, SKIN)):
+            action.triggered.connect(lambda checked=False, name=key: self._open_game_editor(name))
         self.act_terrain = QAction(tr("Ландшафт…"), self)
         self.act_terrain.triggered.connect(self._open_terrain)
         self.act_regions = QAction(tr("Области карты…"), self)
@@ -2926,7 +2934,10 @@ class MainWindow(QMainWindow):
             self.act_save_as,
             self.act_split_map_mix,
             None,
-            self.act_map_info, self.act_scenario, self.act_terrain, self.act_regions,
+            self.act_map_info, self.act_scenario,
+            self.act_item_tables, self.act_constants, self.act_interface,
+            None,
+            self.act_terrain, self.act_regions,
             self.act_folders,
             None,
             self.act_settings,
@@ -4455,6 +4466,37 @@ class MainWindow(QMainWindow):
                 self._update_title()
 
         self._show_tool("scenario", dialog, finished)
+
+    def _open_game_editor(self, key):
+        if self.db is None or self.session is None:
+            QMessageBox.information(self, tr("Карта"), tr("Сначала откройте карту."))
+            return
+        if self._raise_tool(key):
+            return
+
+        def can_apply():
+            trigger = self._tool_windows.get("triggers")
+            return (self._save_task is None and self._open_task is None and not self._file_import_busy()
+                    and not (key == "item-tables" and trigger is not None and trigger.is_compiling))
+
+        try:
+            if key == "item-tables":
+                from ui.item_tables import ItemTablesEditor
+                dialog = ItemTablesEditor(self.db, self.session, self, can_apply=can_apply)
+            else:
+                from ui.game_settings import GameSettingsEditor
+                assets = shared_assets(None, self.app_settings.discovered_game_mpqs())
+                dialog = GameSettingsEditor(self.db, self.session, key, assets, self, can_apply=can_apply)
+        except (OSError, ValueError, RuntimeError, struct.error, sqlite3.Error) as error:
+            QMessageBox.warning(self, tr("Карта"), str(error))
+            return
+
+        def finished(result):
+            if result == QDialog.Accepted and dialog.changed:
+                self._dirty = True
+                self._update_title()
+
+        self._show_tool(key, dialog, finished)
 
     def _open_import(self):
         if self.db is None or not self._close_tool_windows():

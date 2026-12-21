@@ -121,8 +121,9 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
         for path in staging.rglob("*") if path.is_file()
     }
     known_names = _MAP_STANDARD_FILES | set(map_to_db.MAP_FILES)
+    removed = {name.casefold() for name in getattr(session, "_deleted_imports", ())}
     for name in sorted(known_names, key=str.casefold):
-        if name.casefold() in existing_files:
+        if name.casefold() in existing_files or name.casefold() in removed:
             continue
         found = source_mpq._extract_file_robust(name, work / "known_map_files",
                                                 verbose=False)

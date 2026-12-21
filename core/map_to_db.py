@@ -243,13 +243,18 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
     after_forces = off
     upgs, techs, tables = [], [], []
 
-    def result(tail):
+    def result(tail, *, missing_counts=0):
         return {"info": d, "players": players, "forces": forces,
                 "upgrades": upgs, "tech": techs, "tables": tables,
-                "tail": tail, "extensions": extensions}
+                "tail": tail, "extensions": extensions,
+                # Offsets allow replacing just the drop tables, including in
+                # maps that omit one or more empty sections at the end.
+                "item_span": (item_start, off), "missing_counts": missing_counts}
 
+    item_start = off
     if off == len(raw) or raw[off:] == b"\xff":
-        return result(raw[after_forces:])
+        off = len(raw)
+        return result(raw[after_forces:], missing_counts=3)
 
     n_upg, off = count(off, 16)
     for _ in range(n_upg):
@@ -261,7 +266,8 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
                      "level": level, "available": avail})
 
     if off == len(raw):
-        return result(b"")
+        item_start = off
+        return result(b"", missing_counts=2)
     n_tech, off = count(off, 8)
     for _ in range(n_tech):
         pmask, off = _u32(raw, off)
@@ -270,7 +276,8 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
 
     tail = raw[off:]
     if not tail:
-        return result(tail)
+        item_start = off
+        return result(tail, missing_counts=1)
 
     if fmt >= 15:
         n_t, off = count(off, 13)
@@ -284,19 +291,25 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
             off += n_rows * 4 * (n_p + 1)
             tables.append({"kind": "unit", "number": num,
                            "name": resolver.resolve(nm), "positions": positions})
+    item_start = off
     if fmt >= 24 and off < len(raw):
         n_t, off = count(off, 9)
         for _ in range(n_t):
             num, off = _u32(raw, off)
+            name_start = off
             nm, off = _cstr(raw, off)
+            raw_name = raw[name_start:off - 1]
             n_sets, off = count(off, 4)
-            positions = []
+            sets = []
             for _ in range(n_sets):
                 n_items, off = count(off, 8)
-                positions.append(n_items)
+                # W3I stores chance first. DOO uses the opposite order.
+                sets.append([(code.decode("latin1"), chance) for chance, code in
+                             struct.iter_unpack("<i4s", raw[off:off + n_items * 8])])
                 off += n_items * 8
             tables.append({"kind": "item", "number": num,
-                           "name": resolver.resolve(nm), "positions": positions})
+                           "name": resolver.resolve(nm), "raw_name": raw_name,
+                           "sets": sets, "positions": [len(group) for group in sets]})
     return result(tail)
 
 
@@ -497,7 +510,11 @@ def write_w3i(db, parsed: dict):
         db.execute("INSERT OR REPLACE INTO map_config (key, value) VALUES (?, ?)",
                    (f"w3i_{key}", base64.b64encode(parsed[key]).decode("ascii")))
 
-    for tbl in parsed["tables"]:
+    write_random_tables(db, parsed["tables"])
+
+
+def write_random_tables(db, tables):
+    for tbl in tables:
         cur = db.execute("INSERT INTO map_random_table (kind, table_number, name) VALUES (?,?,?)",
                          (tbl["kind"], tbl["number"], tbl["name"]))
         tpk = cur.lastrowid

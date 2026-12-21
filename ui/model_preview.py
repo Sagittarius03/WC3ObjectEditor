@@ -339,6 +339,22 @@ class _Assets:
                         continue
         return None
 
+    def game_data(self, value: str) -> bytes:
+        """Read game defaults without applying the map's own overrides."""
+        name = _internal_path(value)
+        if name is None:
+            return b""
+        # The patch contains newer data and editor strings than war3xlocal.
+        def priority(path):
+            return 0 if path.name.lower() == "war3patch.mpq" else 1
+
+        for directory in sorted(self.loose, key=priority):
+            path = _under(directory, name)
+            if path:
+                return _read(path)
+        result = self._extract(name, sorted(self.archives, key=priority), Event())
+        return result[0] if result else b""
+
     def model(self, value: str, stop: Event, *, with_path=False, game_only=False):
         disk = Path(value)
         if disk.is_absolute() and disk.suffix.lower() in MODEL_EXTS:

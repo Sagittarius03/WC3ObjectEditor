@@ -11,6 +11,7 @@ parse_all.py — заливает metadata из meta/*.slk.
   проверяет, что type_id не NULL у большинства строк.
 """
 import argparse
+from contextlib import nullcontext
 import sqlite3
 from pathlib import Path
 
@@ -103,12 +104,13 @@ def _unquote(v: str) -> str:
     return v
 
 
-def parse_slk(filepath: Path, encoding: str):
+def parse_slk(filepath, encoding: str):
     cells, col_def, row_def = {}, {}, {}
     global_def = None
     max_row = max_col = 0
     last_x, last_y = 0, 1
-    with open(filepath, encoding=encoding, errors="replace") as f:
+    with (nullcontext(filepath) if hasattr(filepath, "read")
+          else open(filepath, encoding=encoding, errors="replace")) as f:
         for line in f:
             line = line.rstrip("\r\n")
             if not line: continue

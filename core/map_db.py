@@ -203,7 +203,8 @@ class MapSession:
             with MPQ(self.map_path) as mpq:
                 mpq.extract_all(self.extracted_dir, structure=True)
                 for name in (*map_to_db.MAP_FILES, "war3map.db", "war3map.wtg",
-                             "war3map.wct", "war3map.j", "war3map.imp"):
+                             "war3map.wct", "war3map.j", "war3map.imp",
+                             "war3mapMisc.txt", "war3mapSkin.txt"):
                     if not (self.extracted_dir / name).is_file():
                         mpq._extract_file_robust(name, self.extracted_dir, verbose=False)
                 extracted_files = {
@@ -285,7 +286,7 @@ class MapSession:
         with self.map_path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         return {"archive": digest, "template": self._template_signature(),
-                "schema": REQUIRED_SCHEMA_VERSION, "version": 1}
+                "schema": REQUIRED_SCHEMA_VERSION, "version": 2}
 
     def _restore_open_cache(self, key):
         try:
@@ -479,6 +480,10 @@ class MapSession:
     # ══════════════════════════════════════════════════════
 
     def write_terrain_files(self, changes: dict[str, bytes]) -> None:
+        self.write_map_files(changes)
+
+    def write_map_files(self, changes: dict[str, bytes | None], *, update_db=None) -> None:
+        """Stage standard map members and roll back the files if the DB update fails."""
         if not changes:
             return
         root = self.extracted_dir.resolve()
@@ -498,21 +503,34 @@ class MapSession:
                     backup = stage / f"{index}.original"
                     shutil.copyfile(target, backup)
                     originals[name] = backup
-                (stage / str(index)).write_bytes(changes[name])
+                if changes[name] is not None:
+                    (stage / str(index)).write_bytes(changes[name])
             installed = []
             try:
                 for index, (name, target) in enumerate(targets.items()):
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    os.replace(stage / str(index), target)
+                    if changes[name] is None:
+                        target.unlink(missing_ok=True)
+                    else:
+                        os.replace(stage / str(index), target)
                     installed.append(name)
-            except OSError:
+                if update_db:
+                    update_db()
+            except Exception:
                 for name in reversed(installed):
                     if name in originals:
                         os.replace(originals[name], targets[name])
                     else:
                         targets[name].unlink()
                 raise
-        self._terrain_changes.update("/".join(PureWindowsPath(name).parts) for name in changes)
+        for name, data in changes.items():
+            relative = "/".join(PureWindowsPath(name).parts)
+            if data is None:
+                self._terrain_changes.discard(relative)
+                self._deleted_imports.add(relative)
+            else:
+                self._terrain_changes.add(relative)
+                self._deleted_imports.discard(relative)
 
     def _normalize_loading_screen_assets(self) -> int:
         """Put custom-screen textures at the exact paths recorded by its MDX."""

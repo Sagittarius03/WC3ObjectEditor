@@ -22,6 +22,57 @@ def tr(source: str, **values) -> str:
 
 
 ENGLISH = {
+    "Таблицы предметов": "Item Tables",
+    "Игровые константы": "Gameplay Constants",
+    "Игровой интерфейс": "Game Interface",
+    "Использовать нестандартные игровые константы": "Use custom gameplay constants",
+    "Использовать нестандартный игровой интерфейс": "Use custom game interface",
+    "Поиск по названию, переменной или значению…": "Search names, variables or values…",
+    "Показать названия переменных": "Show variable names",
+    "Восстановить стандартное значение": "Restore the default value",
+    "Обнулить": "Reset",
+    "Да": "Yes",
+    "Нет": "No",
+    "Изменить значение": "Edit Value",
+    "Выбрать…": "Choose…",
+    "По умолчанию — {value}": "Default — {value}",
+    "Разделяйте значения запятыми. Дробную часть вводите через точку.":
+        "Separate values with commas. Use a decimal point for fractions.",
+    "Для полного справочника укажите папку Warcraft III в настройках программы.":
+        "Set the Warcraft III folder in Settings to load the full catalogue.",
+    "Файл изменился. Откройте редактор заново.": "The file has changed. Reopen the editor.",
+    "Удалить все нестандартные значения этого раздела из карты?":
+        "Remove all custom values for this section from the map?",
+    "Любой уровень": "Any level",
+    "Уровень {n}": "Level {n}",
+    "Случайный предмет": "Random item",
+    "Конкретный предмет": "Specific item",
+    "Предмет и вероятность": "Item and Drop Chance",
+    "Вероятность": "Chance",
+    "Поиск по названию или ID предмета…": "Search by item name or ID…",
+    "Класс": "Class",
+    "Любой класс": "Any class",
+    "Постоянные": "Permanent",
+    "Расходуемые": "Charged",
+    "Усиления": "Power-ups",
+    "Артефакты": "Artifacts",
+    "Покупаемые": "Purchasable",
+    "Кампания": "Campaign",
+    "Разное": "Miscellaneous",
+    "Таблицы": "Tables",
+    "Без названия": "Untitled",
+    "Создать набор": "New Set",
+    "Удалить набор": "Delete Set",
+    "Добавить предмет…": "Add Item…",
+    "Удалить предмет": "Remove Item",
+    "Изменить предмет…": "Edit Item…",
+    "Набор предметов {n} (Общая вероятность — {total}%)": "Item set {n} (Total chance — {total}%)",
+    "Каждый набор разыгрывается отдельно. Если сумма меньше 100%, есть шанс, что из набора ничего не выпадет.":
+        "Each set rolls separately. When its total is below 100%, the set may drop nothing.",
+    "Таблицы обновлены в W3I. Для части наборов стандартный обработчик JASS не найден. "
+    "Если выпадением управляет скрипт карты, обновите его в редакторе триггеров.":
+        "Tables updated in W3I. Some sets have no matching standard JASS handler. "
+        "If the map script controls drops, update it in the Trigger Editor.",
     "AdicHelper не создал переведённый скрипт карты.": "AdicHelper did not produce a translated map script.",
     "Для AdicHelper редактор автоматически подготавливает временную карту и аргументы JNGP.":
         "The editor prepares a temporary map and JNGP arguments automatically for AdicHelper.",
