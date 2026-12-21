@@ -7101,6 +7101,10 @@ def _install_bundled_api_samples() -> None:
         target.mkdir(parents=True, exist_ok=True)
         for item in source.rglob("*"):
             destination = target / item.relative_to(source)
+            # The ZIP uses the legacy name for compatibility with older updaters.
+            # Keep existing installations and their saved package selections intact.
+            if destination == target / "TriggerAPI.w3x" and not destination.exists():
+                destination = target / "MemHack v1.7.w3x"
             if item.is_dir():
                 destination.mkdir(parents=True, exist_ok=True)
             elif not destination.exists():

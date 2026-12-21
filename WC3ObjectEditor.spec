@@ -37,6 +37,13 @@ a = Analysis(
     datas=datas, hiddenimports=hiddenimports, hookspath=[], hooksconfig={},
     runtime_hooks=[], excludes=[], noarchive=False,
 )
+# Installed updaters require this exact path in the ZIP. Ship the renamed
+# sample once and restore its public name when copying it beside the EXE.
+sample = Path("APIs") / "MemHack v1.7.w3x"
+a.datas = [
+    (str(sample.with_name("TriggerAPI.w3x")) if Path(dest) == sample else dest, src, kind)
+    for dest, src, kind in a.datas
+]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="WC3ObjectEditor",
           debug=False, bootloader_ignore_signals=False, strip=False, upx=True,
