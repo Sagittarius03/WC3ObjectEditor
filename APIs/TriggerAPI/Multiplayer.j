@@ -2,9 +2,6 @@
 library TriggerAPIMultiplayer initializer Setup
 globals
     private hashtable aliases = InitHashtable()
-    private unit array focus
-    private texttag array captions
-    private timer refresh = CreateTimer()
 endglobals
 
 // Call from a trigger action, never from a local-player branch or a condition.
@@ -61,49 +58,12 @@ function TARename takes unit u, string label returns boolean
     return true
 endfunction
 
-// One reusable caption per player. Only rendering depends on the local client.
-private function Draw takes nothing returns nothing
-    local integer i = 0
-    local unit u
-    loop
-        exitwhen i == 12
-        set u = focus[i]
-        if u != null and HaveSavedString(aliases, GetHandleId(u), 0) then
-            call SetTextTagText(captions[i], "|cffffdd80" + TAUnitName(u) + "|r", .022)
-            call SetTextTagPosUnit(captions[i], u, 105.)
-            call SetTextTagVisibility(captions[i], GetLocalPlayer() == Player(i) and IsUnitVisible(u, Player(i)) and IsUnitSelected(u, Player(i)))
-        elseif captions[i] != null then
-            call SetTextTagVisibility(captions[i], false)
-        endif
-        set i = i + 1
-    endloop
-    set u = null
-endfunction
-
-private function Selected takes nothing returns nothing
-    local integer i = GetPlayerId(GetTriggerPlayer())
-    local unit u = GetTriggerUnit()
-    if GetTriggerEventId() == EVENT_PLAYER_UNIT_SELECTED then
-        set focus[i] = u
-        if HaveSavedString(aliases, GetHandleId(u), 0) then
-            call DisplayTimedTextToPlayer(Player(i), 0, 0, 3, "|cffffcc00" + TAUnitName(u) + "|r")
-        endif
-    elseif focus[i] == u then
-        set focus[i] = null
-    endif
-    set u = null
+function TAHasName takes unit u returns boolean
+    return u != null and HaveSavedString(aliases, GetHandleId(u), 0)
 endfunction
 
 function TAForgetName takes unit u returns nothing
-    local integer i = 0
     call FlushChildHashtable(aliases, GetHandleId(u))
-    loop
-        exitwhen i == 12
-        if focus[i] == u then
-            set focus[i] = null
-        endif
-        set i = i + 1
-    endloop
 endfunction
 
 hook RemoveUnit TAForgetName
@@ -117,23 +77,9 @@ private function Died takes nothing returns nothing
 endfunction
 
 private function Setup takes nothing returns nothing
-    local trigger selection = CreateTrigger()
     local trigger deaths = CreateTrigger()
-    local integer i = 0
-    loop
-        exitwhen i == 12
-        set captions[i] = CreateTextTag()
-        call SetTextTagPermanent(captions[i], true)
-        call SetTextTagVisibility(captions[i], false)
-        set i = i + 1
-    endloop
-    call TriggerRegisterAnyUnitEventBJ(selection, EVENT_PLAYER_UNIT_SELECTED)
-    call TriggerRegisterAnyUnitEventBJ(selection, EVENT_PLAYER_UNIT_DESELECTED)
-    call TimerStart(refresh, 0.10, true, function Draw)
     call TriggerRegisterAnyUnitEventBJ(deaths, EVENT_PLAYER_UNIT_DEATH)
-    call TriggerAddAction(selection, function Selected)
     call TriggerAddAction(deaths, function Died)
-    set selection = null
     set deaths = null
 endfunction
 

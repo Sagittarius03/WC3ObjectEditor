@@ -155,6 +155,81 @@ call InitTrig_Keep()""")
         self.click_save(d)
         self.assertEqual(TriggerProject(self.root, self.script).source[0], expected)
 
+    def test_find_navigation_replace_undo_and_escape(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        d = self.dialog()
+        d.show()
+        d.tree.setCurrentItem(d.items[d.project.HEADER])
+        editor = d._active_editor()
+        original = "😀 Foo1 Foo2 foobar Foo3"
+        editor.setPlainText(original)
+        editor.setFocus()
+        self.app.processEvents()
+        QTest.keyClick(editor, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+        self.assertTrue(d.search_panel.isVisible())
+        self.assertFalse(d.replace_row.isVisible())
+        d.search_regex.setChecked(True)
+        d.find_text.setText(r"foo(\d)")
+        self.assertEqual(editor.textCursor().selectedText(), "Foo1")
+        self.assertEqual(len(editor.search_marks), 3)
+        QTest.keyClick(d.find_text, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(editor.textCursor().selectedText(), "Foo3")
+        QTest.keyClick(d.find_text, Qt.Key.Key_F3)
+        self.assertEqual(editor.textCursor().selectedText(), "Foo1")
+        d.expand_replace.click()
+        d.replace_text.setText("bar$1")
+        d.replace_all_button.click()
+        self.assertEqual(editor.toPlainText(), "😀 bar1 bar2 foobar bar3")
+        editor.undo()
+        self.assertEqual(editor.toPlainText(), original)
+        d.find_text.setText("[")
+        self.assertFalse(editor.search_marks)
+        self.assertTrue(d.find_count.toolTip())
+        QTest.keyClick(d.find_text, Qt.Key.Key_Escape)
+        self.assertFalse(d.search_panel.isVisible())
+        self.assertTrue(d.isVisible())
+        d.hide()
+
+    def test_project_filter_navigation_and_replace(self):
+        d = self.dialog()
+        self.edit(d)
+        d.show()
+        d._show_project_search(True)
+        d.project_query.setText("sample")
+        d.project_include.setText("*.j")
+        d.project_exclude.setText("*Manual.j")
+        d.project_generated.setChecked(True)
+        for index in (0, 1, d.project.GENERATED):
+            d.editors[index][1].setPlainText("😀 sample\nSample")
+        with patch.object(d.pool, "start", side_effect=lambda job: job.run()):
+            d._search_project()
+            self.assertEqual(d.project_results.topLevelItemCount(), 2)
+            d._next_search_result(backward=True)
+            self.assertEqual(d._active_editor().textCursor().selectedText(), "Sample")
+            d._next_search_result()
+            self.assertEqual(d._active_editor().textCursor().selectedText(), "sample")
+            d.project_replace_text.setText("new")
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No):
+                d._replace_project_all()
+            self.assertEqual(d.editors[0][1].toPlainText(), "😀 sample\nSample")
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                d._replace_project_all()
+            self.assertEqual(d.editors[0][1].toPlainText(), "😀 new\nnew")
+            for index in (1, d.project.GENERATED):
+                self.assertEqual(d.editors[index][1].toPlainText(), "😀 sample\nSample")
+        d.hide()
+
+    def test_quick_open_by_partial_path(self):
+        from ui.trigger_search import QuickOpen
+        d = self.dialog()
+        self.edit(d)
+        popup = QuickOpen(d, [(index, d.project.filename(index)) for index in d.editors])
+        popup.query.setText("ts/mnl")
+        self.assertEqual(popup.results.count(), 1)
+        self.assertTrue(popup.results.currentItem().text().endswith("Manual.j"))
+
     def test_translated_errors_and_search_invalidation(self):
         d = self.dialog()
         d._edits = d._snapshot()

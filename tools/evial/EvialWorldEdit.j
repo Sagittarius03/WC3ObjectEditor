@@ -33,7 +33,7 @@ function EvialRename takes player p, string label returns nothing
     set u = null
 endfunction
 
-private function Apply takes player p, real x, real y, string mode, integer tile, integer size returns nothing
+function EvialApplyBrush takes player p, real x, real y, string mode, integer tile, integer size returns nothing
     local integer i = GetPlayerId(p)
     if not Allowed(p) then
         return
@@ -56,7 +56,7 @@ private function Point takes nothing returns nothing
     local integer order = GetIssuedOrderId()
     if i < 12 and pending[i] != null and TimerGetRemaining(timeout[i]) > 0. and (order == 851971 or order == 851986) and GetOwningPlayer(GetTriggerUnit()) == p then
         call PauseTimer(timeout[i])
-        call Apply(p, GetOrderPointX(), GetOrderPointY(), pending[i], brushTile[i], brushSize[i])
+        call EvialApplyBrush(p, GetOrderPointX(), GetOrderPointY(), pending[i], brushTile[i], brushSize[i])
         set pending[i] = null
     endif
     set p = null
@@ -115,7 +115,7 @@ function EvialTerrainCommand takes player p, string args, boolean byOrder return
     if u == null then
         call error(p, "Выберите одного своего юнита.")
     else
-        call Apply(p, GetUnitX(u), GetUnitY(u), mode, tile, size)
+        call EvialApplyBrush(p, GetUnitX(u), GetUnitY(u), mode, tile, size)
     endif
     set u = null
 endfunction

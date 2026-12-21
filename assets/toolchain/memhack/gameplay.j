@@ -11446,227 +11446,110 @@ library HeroProperName126 requires APIMemory, APIMemoryGameData, APIMemoryHStorm
     endfunction
 endlibrary
 
-library UnitRenameCommand initializer Init requires HeroProperName126, APIMemoryFrameData, MemoryHackCSimpleFontAPI
-    // Только одиночная карта. Имя относится к экземпляру, а панель у всех общая.
+library UnitRenameCommand initializer Init requires APIMemoryFrameData, MemoryHackCSimpleFontAPI, optional TriggerAPIMultiplayer
+    // Call setters only from synchronized actions. Draw never changes game state.
     globals
-        private constant integer MAX_BYTES = 96
-        private constant real PERIOD = 0.25
-        private hashtable indexes = null
-        private group selection = null
-        private unit picked = null
-        private timer refresh = null
-        private timer pending = null
+        private hashtable names = InitHashtable()
+        private group selection = CreateGroup()
+        private timer refresh = CreateTimer()
         private string shown = null
-        private unit array owners
-        private string array names
-        private integer count = 0
-        private integer cursor = 0
-        private texttag label = null
     endglobals
 
-    private function SingleSelection takes player p returns unit
-        call GroupClear(selection)
-        call GroupEnumUnitsSelected(selection, p, null)
-        set picked = FirstOfGroup(selection)
-        if picked != null then
-            call GroupRemoveUnit(selection, picked)
-            if FirstOfGroup(selection) != null then
-                set picked = null
-            endif
+    private function HasName takes unit u returns boolean
+        static if LIBRARY_TriggerAPIMultiplayer then
+            return TAHasName(u)
+        else
+            return HaveSavedString(names, GetHandleId(u), 0)
         endif
-        call GroupClear(selection)
-        return picked
     endfunction
 
-    private function NameFrame takes nothing returns integer
-        local integer frame
-        if PatchVersion != "1.26a" then
-            return 0
+    function GetUnitDisplayNameMemHack takes unit u returns string
+        if u == null or GetUnitTypeId(u) == 0 then
+            return ""
         endif
-        set frame = GetCSimpleFontByName("SimpleNameValue", 0)
-        if frame > 0 and GetFrameTypeName(frame) == "CSimpleFontString" then
-            return frame
-        endif
-        return 0
-    endfunction
-
-    private function OriginalName takes unit u returns string
-        local string s
-        if IsUnitType(u, UNIT_TYPE_HERO) then
-            set s = GetHeroProperName(u)
-            if s != null and s != "" then
-                return s
+        if HasName(u) then
+            static if LIBRARY_TriggerAPIMultiplayer then
+                return TAUnitName(u)
+            else
+                return LoadStr(names, GetHandleId(u), 0)
             endif
+        endif
+        if IsUnitType(u, UNIT_TYPE_HERO) and GetHeroProperName(u) != "" then
+            return GetHeroProperName(u)
         endif
         return GetUnitName(u)
     endfunction
 
-    private function IndexOf takes unit u returns integer
-        local integer k
-        if u == null or indexes == null then
-            return 0
-        endif
-        set k = LoadInteger(indexes, 0, GetHandleId(u))
-        if k > 0 and owners[k] == u then
-            return k
-        endif
-        return 0
-    endfunction
-
-    function GetUnitDisplayNameMemHack takes unit u returns string
-        local integer k = IndexOf(u)
-        if u == null or GetUnitTypeId(u) == 0 then
-            return ""
-        endif
-        if k > 0 then
-            return names[k]
-        endif
-        return OriginalName(u)
-    endfunction
-
-    private function Drop takes integer k returns nothing
-        if HasHeroName126(owners[k]) and not ResetHeroName126(owners[k]) then
-            return
-        endif
-        call RemoveSavedInteger(indexes, 0, GetHandleId(owners[k]))
-        if k != count then
-            set owners[k] = owners[count]
-            set names[k] = names[count]
-            call SaveInteger(indexes, 0, GetHandleId(owners[k]), k)
-        endif
-        set owners[count] = null
-        set names[count] = null
-        set count = count - 1
-        if count == 0 then
-            call PauseTimer(refresh)
+    function ResetUnitNameMemHack takes unit u returns nothing
+        static if LIBRARY_TriggerAPIMultiplayer then
+            call TAForgetName(u)
+        else
+            call FlushChildHashtable(names, GetHandleId(u))
         endif
     endfunction
 
-    private function HideLabel takes nothing returns nothing
-        if label != null then
-            call DestroyTextTag(label)
-            set label = null
+    function SetUnitNameMemHack takes unit u, string newName returns boolean
+        if u == null or GetUnitTypeId(u) == 0 or newName == null or StringLength(newName) == 0 then
+            return false
+        endif
+        static if LIBRARY_TriggerAPIMultiplayer then
+            return TARename(u, newName)
+        else
+            if StringLength(newName) > 96 then
+                return false
+            endif
+            return SaveStr(names, GetHandleId(u), 0, newName)
         endif
     endfunction
 
     private function Draw takes nothing returns nothing
-        local unit u = SingleSelection(GetLocalPlayer())
-        local integer k = IndexOf(u)
+        local unit u
         local integer frame
-        set picked = null
-        if u == null or GetUnitTypeId(u) == 0 or not IsUnitSelected(u,GetLocalPlayer()) then
-            call HideLabel()
-        elseif k == 0 then
-            call HideLabel()
-            // Если интерфейс сохранил прежний заголовок, снимаем только свой текст.
-            if shown != null then
-                set frame = NameFrame()
-                if frame != 0 and GetCSimpleFontTextByName("SimpleNameValue",0) == shown then
-                    call SetCSimpleFontText(frame,OriginalName(u))
-                endif
-                set shown = null
-            endif
-        else
-            set frame = NameFrame()
-            if frame != 0 then
-                call HideLabel()
-                if GetCSimpleFontTextByName("SimpleNameValue",0) != names[k] then
-                    call SetCSimpleFontText(frame,names[k])
-                endif
-                set shown = names[k]
-            else
-                if label == null then
-                    set label = CreateTextTag()
-                endif
-                if label != null then
-                    call SetTextTagText(label, names[k], 0.023)
-                    call SetTextTagPosUnit(label, u, 60.)
+        local string title
+        if PatchVersion != "1.26a" then
+            return
+        endif
+        call GroupClear(selection)
+        call GroupEnumUnitsSelected(selection, GetLocalPlayer(), null)
+        set u = FirstOfGroup(selection)
+        if u != null then
+            call GroupRemoveUnit(selection, u)
+            if FirstOfGroup(selection) == null and IsUnitVisible(u, GetLocalPlayer()) and (HasName(u) or shown != null) then
+                set frame = GetCSimpleFontByName("SimpleNameValue", 0)
+                if frame > 0 and GetFrameTypeName(frame) == "CSimpleFontString" then
+                    set title = GetCSimpleFontTextByName("SimpleNameValue", 0)
+                    if HasName(u) then
+                        set shown = GetUnitDisplayNameMemHack(u)
+                        if title != shown then
+                            call SetCSimpleFontText(frame, shown)
+                        endif
+                    else
+                        if title == shown then
+                            call SetCSimpleFontText(frame, GetUnitDisplayNameMemHack(u))
+                        endif
+                        set shown = null
+                    endif
                 endif
             endif
         endif
+        call GroupClear(selection)
         set u = null
     endfunction
 
-    private function SelectionChanged takes nothing returns nothing
-        // Один отложенный вызов после всей серии deselect/select, без записи из фонового таймера.
-        if count > 0 or shown != null then
-            call TimerStart(pending,0.04,false,function Draw)
+    private function Death takes nothing returns nothing
+        if not IsUnitType(GetTriggerUnit(), UNIT_TYPE_HERO) then
+            call ResetUnitNameMemHack(GetTriggerUnit())
         endif
-    endfunction
-
-    private function Tick takes nothing returns nothing
-        // За один такт проверяем одного юнита. Погибший герой сохраняет имя.
-        if count > 0 then
-            set cursor = cursor + 1
-            if cursor > count then
-                set cursor = 1
-            endif
-            if GetUnitTypeId(owners[cursor]) == 0 then
-                call Drop(cursor)
-            endif
-        endif
-        if label != null then
-            call Draw()
-        endif
-    endfunction
-
-    function ResetUnitNameMemHack takes unit u returns nothing
-        local integer k = IndexOf(u)
-        if k == 0 then
-            return
-        endif
-        call Drop(k)
-        call Draw()
-    endfunction
-
-    function SetUnitNameMemHack takes unit u, string newName returns boolean
-        local integer unitAddr
-        local integer k
-        if u == null or GetUnitTypeId(u) == 0 or indexes == null then
-            return false
-        endif
-        if newName == null or newName == "" or StringLength(newName) > MAX_BYTES then
-            return false
-        endif
-        if PatchVersion == "1.26a" then
-            set unitAddr = ConvertHandle(u)
-            if unitAddr == 0 then
-                return false
-            endif
-        endif
-        set k = IndexOf(u)
-        if k == 0 and count >= 8190 then
-            return false
-        endif
-        if PatchVersion == "1.26a" and IsUnitType(u, UNIT_TYPE_HERO) then
-            if not SetHeroName126(u,unitAddr,newName) then
-                return false
-            endif
-        endif
-        if k == 0 then
-            set count = count + 1
-            set k = count
-            set owners[k] = u
-            call SaveInteger(indexes, 0, GetHandleId(u), k)
-            if count == 1 then
-                call TimerStart(refresh, PERIOD, true, function Tick)
-            endif
-        endif
-        // Указатель на память JASS в CUnit не передаётся.
-        set names[k] = newName
-        call Draw()
-        return true
     endfunction
 
     private function Init takes nothing returns nothing
-        local trigger changed = CreateTrigger()
-        set indexes = InitHashtable()
-        set selection = CreateGroup()
-        set refresh = CreateTimer()
-        set pending = CreateTimer()
-        call TriggerRegisterPlayerUnitEvent(changed,GetLocalPlayer(),EVENT_PLAYER_UNIT_SELECTED,null)
-        call TriggerRegisterPlayerUnitEvent(changed,GetLocalPlayer(),EVENT_PLAYER_UNIT_DESELECTED,null)
-        call TriggerAddAction(changed,function SelectionChanged)
-        set changed = null
+        local trigger deaths
+        static if not LIBRARY_TriggerAPIMultiplayer then
+            set deaths = CreateTrigger()
+            call TriggerRegisterAnyUnitEventBJ(deaths, EVENT_PLAYER_UNIT_DEATH)
+            call TriggerAddAction(deaths, function Death)
+            set deaths = null
+        endif
+        call TimerStart(refresh, 0.15, true, function Draw)
     endfunction
 endlibrary
