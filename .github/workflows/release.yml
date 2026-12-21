@@ -55,9 +55,25 @@ jobs:
       - name: Build application
         run: uv run python -X utf8 build.py --clean
       - name: Package ZIP
+        shell: pwsh
         run: |
-          Compress-Archive -Path dist/WC3ObjectEditor -DestinationPath WC3ObjectEditor-windows-x64.zip
-          uv run --no-sync python -c "from zipfile import ZipFile; from utils.github_updates import ASSET_NAME, BUNDLE_NAME, BUNDLE_ITEMS, BUNDLE_DATA_FILES; z = ZipFile(ASSET_NAME); names = {n.replace(chr(92), '/') for n in z.namelist()}; required = [*BUNDLE_ITEMS[:-1], '_internal/base_library.zip', *('_internal/' + name for name in BUNDLE_DATA_FILES)]; assert all(f'{BUNDLE_NAME}/{name}' in names for name in required)"
+          $src = (Resolve-Path "dist/WC3ObjectEditor").Path
+          $dst = Join-Path (Get-Location) "WC3ObjectEditor-windows-x64.zip"
+          if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $src,
+            $dst,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $true
+          )
+
+          if (-not (Test-Path -LiteralPath $dst)) {
+            throw "Archive was not created: $dst"
+          }
+
+          uv run --no-sync python -c "from zipfile import ZipFile; from utils.github_updates import ASSET_NAME, BUNDLE_NAME, BUNDLE_ITEMS, BUNDLE_DATA_FILES; z = ZipFile(ASSET_NAME); names = {n.replace(chr(92), '/') for n in z.namelist()}; required = [*BUNDLE_ITEMS[:-1], '_internal/base_library.zip', *('_internal/' + name for name in BUNDLE_DATA_FILES)]; missing = [f'{BUNDLE_NAME}/{n}' for n in required if f'{BUNDLE_NAME}/{n}' not in names]; assert not missing, f'Missing in {ASSET_NAME}: {missing}'; print(f'OK: {len(names)} entries in {ASSET_NAME}')"
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
