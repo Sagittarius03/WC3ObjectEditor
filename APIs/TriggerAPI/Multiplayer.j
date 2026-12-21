@@ -83,15 +83,25 @@ private function Setup takes nothing returns nothing
     set deaths = null
 endfunction
 
-// size is 1, 3 or 5. A terrain tile is 128 units, a pathing cell is 32.
-// The caller supplies a tile from the target map's W3E palette.
-function TABrush takes real x, real y, string mode, integer tile, integer size returns boolean
+// Width is in 128-unit tiles. Pathing uses 32-unit cells.
+function TAValidBrushSize takes integer size returns boolean
+    return size == 1 or size == 3 or size == 5 or size == 7 or size == 9
+endfunction
+
+function TAPathMode takes string mode returns boolean
+    return mode == "walk" or mode == "unwalk" or mode == "build" or mode == "nobuild" or mode == "float" or mode == "nofloat" or mode == "fly" or mode == "nofly" or mode == "land" or mode == "water" or mode == "block" or mode == "open"
+endfunction
+
+function TABrushEx takes real x, real y, string mode, integer tile, integer size, integer step, boolean square returns boolean
     local integer radius = 64 * size
     local integer dy = 16 - radius
     local integer dx
-    local boolean land = mode == "land"
-    local boolean water = mode == "water"
-    if size != 1 and size != 3 and size != 5 then
+    local integer shape = 0
+    local pathingtype layer = null
+    local boolean enable = mode == "walk" or mode == "build" or mode == "float" or mode == "fly"
+    local boolean land = mode == "land" or mode == "open"
+    local boolean water = mode == "water" or mode == "open"
+    if not TAValidBrushSize(size) or step < 1 or step > 128 then
         return false
     endif
     if mode == "up" or mode == "down" then
@@ -101,20 +111,38 @@ function TABrush takes real x, real y, string mode, integer tile, integer size r
         return false
     endif
     if mode == "paint" and tile != 0 then
-        call SetTerrainType(x, y, tile, -1, size, 0)
+        if square then
+            set shape = 1
+        endif
+        call SetTerrainType(x, y, tile, -1, size, shape)
     elseif mode == "up" then
-        call TerrainDeformCrater(x, y, radius, -16., 1, true)
+        call TerrainDeformCrater(x, y, radius, -I2R(step), 1, true)
     elseif mode == "down" then
-        call TerrainDeformCrater(x, y, radius, 16., 1, true)
-    elseif land or water or mode == "block" then
+        call TerrainDeformCrater(x, y, radius, I2R(step), 1, true)
+    elseif TAPathMode(mode) then
+        if mode == "walk" or mode == "unwalk" then
+            set layer = PATHING_TYPE_WALKABILITY
+        elseif mode == "build" or mode == "nobuild" then
+            set layer = PATHING_TYPE_BUILDABILITY
+        elseif mode == "float" or mode == "nofloat" then
+            set layer = PATHING_TYPE_FLOATABILITY
+        elseif mode == "fly" or mode == "nofly" then
+            set layer = PATHING_TYPE_FLYABILITY
+        endif
         loop
             exitwhen dy >= radius
             set dx = 16 - radius
             loop
                 exitwhen dx >= radius
-                call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_WALKABILITY, land)
-                call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_BUILDABILITY, land)
-                call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_FLOATABILITY, water)
+                if square or dx*dx+dy*dy <= radius*radius then
+                    if layer != null then
+                        call SetTerrainPathable(x+dx, y+dy, layer, enable)
+                    else
+                        call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_WALKABILITY, land)
+                        call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_BUILDABILITY, land)
+                        call SetTerrainPathable(x+dx, y+dy, PATHING_TYPE_FLOATABILITY, water)
+                    endif
+                endif
                 set dx = dx + 32
             endloop
             set dy = dy + 32
@@ -123,5 +151,10 @@ function TABrush takes real x, real y, string mode, integer tile, integer size r
         return false
     endif
     return true
+endfunction
+
+// Existing callers used a round texture brush and a square pathing brush.
+function TABrush takes real x, real y, string mode, integer tile, integer size returns boolean
+    return TABrushEx(x,y,mode,tile,size,16,mode != "paint")
 endfunction
 endlibrary
