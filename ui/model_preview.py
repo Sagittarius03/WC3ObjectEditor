@@ -523,6 +523,24 @@ class _TextureLoad(QRunnable):
 
 
 class _Bridge(QObject):
+    sockets = Signal(int, list)
+    accessory = Signal(int, int, int, str)
+    accessory_texture = Signal(int, str, str)
+    accessory_paths = Signal(int, list)
+    accessory_error = Signal(int)
+
+    @Slot(int, "QVariantList")
+    def socketsReady(self, generation, items):
+        self.sockets.emit(generation, items)
+
+    @Slot(int, "QVariantList")
+    def accessoryReady(self, key, paths):
+        self.accessory_paths.emit(key, paths)
+
+    @Slot(int)
+    def accessoryError(self, key):
+        self.accessory_error.emit(key)
+
     model = Signal(int, str)
     texture = Signal(int, str, str)
     animation = Signal(int)
@@ -681,11 +699,105 @@ class ModelPreview(QWidget):
                 widget.hide()
             return
         self._layout.addLayout(tools)
+        self._accessories = {}
+        self._next_key = 0
+        self.socket = QComboBox()
+        self.socket.setPlaceholderText(tr("Нет точек крепления"))
+        self.socket.setToolTip(tr("Точки крепления и кости текущей модели"))
+        self.equipment = QComboBox()
+        self.equipment.setPlaceholderText(tr("Нет креплений"))
+        self.equip = QPushButton(tr("Прикрепить…"))
+        self.equip.setEnabled(False)
+        self.equip.clicked.connect(self._equip)
+        self.unequip = QPushButton(tr("Снять"))
+        self.unequip.clicked.connect(self._unequip)
+        self.unequip.setEnabled(False)
+        row = QHBoxLayout()
+        for box, button in ((self.socket, self.equip), (self.equipment, self.unequip)):
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(5)
+            row.addWidget(box, 1)
+            row.addWidget(button)
+        self._layout.addLayout(row)
+        self._bridge.sockets.connect(self._sockets)
+        self._bridge.accessory_paths.connect(self._accessory_paths)
+        self._bridge.accessory_error.connect(self._accessory_error)
         self._layout.addWidget(QLabel(tr("Пути текстур модели:")))
         self._layout.addWidget(self.texture_list)
         self._layout.addLayout(texture_buttons)
         self._layout.addWidget(self.status)
         self.setMinimumWidth(350)
+
+    @Slot(int, list)
+    def _sockets(self, generation, items):
+        if generation != self._generation:
+            return
+        self.socket.clear()
+        names = {"head": tr("Голова"), "chest": tr("Грудь"), "weapon": tr("Оружие"),
+                 "hand left": tr("Левая рука"), "hand right": tr("Правая рука"),
+                 "foot left": tr("Левая стопа"), "foot right": tr("Правая стопа"),
+                 "origin": tr("Основание"), "overhead": tr("Над головой")}
+        for entry in items:
+            raw = entry["name"]
+            short = raw.lower().removesuffix(" ref").strip()
+            self.socket.addItem(names.get(short, raw), entry["id"])
+            self.socket.setItemData(self.socket.count()-1, raw, Qt.ToolTipRole)
+        if items:
+            self.socket.setCurrentIndex(0)
+        self.equip.setEnabled(bool(items))
+
+    def _equip(self):
+        from ui.model_picker import pick_model
+        generation = self._generation
+        path = pick_model(self, "", self._assets.map_root, can_edit_textures=lambda: False)
+        if not path or generation != self._generation:
+            return
+        self._next_key += 1
+        key = self._next_key
+        stop = Event()
+        self._accessories[key] = (self.socket.currentData(), stop, None)
+        label = self.socket.currentText() + " · " + PurePosixPath(path.replace("\\", "/")).name
+        self.equipment.addItem(label, key)
+        self.equipment.setCurrentIndex(self.equipment.count() - 1)
+        self.unequip.setEnabled(True)
+        job = _ModelLoad(self._assets, path, key, stop)
+        job.result.model.connect(self._accessory_loaded)
+        QThreadPool.globalInstance().start(job)
+
+    @Slot(int, str, object, str)
+    def _accessory_loaded(self, key, encoded, source, error):
+        if key not in self._accessories:
+            return
+        if error:
+            self._accessory_error(key)
+            return
+        node, stop, _ = self._accessories[key]
+        self._accessories[key] = (node, stop, source)
+        self._bridge.accessory.emit(self._generation, key, node, encoded)
+
+    @Slot(int, list)
+    def _accessory_paths(self, key, paths):
+        if key in self._accessories and paths:
+            _, stop, source = self._accessories[key]
+            job = _TextureLoad(self._assets, paths, source, key, stop)
+            job.result.texture.connect(self._bridge.accessory_texture)
+            QThreadPool.globalInstance().start(job)
+
+    @Slot(int)
+    def _accessory_error(self, key):
+        if key in self._accessories:
+            self._remove_accessory(key)
+            self.status.setText(tr("Не удалось прикрепить модель."))
+
+    def _unequip(self):
+        self._remove_accessory(self.equipment.currentData())
+
+    def _remove_accessory(self, key):
+        if key in self._accessories:
+            self._accessories.pop(key)[1].set()
+            self.equipment.removeItem(self.equipment.findData(key))
+            self.unequip.setEnabled(bool(self._accessories))
+            self._bridge.accessory.emit(self._generation, key, -1, "")
 
     def _start_view(self):
         self._view, url = local_model_view(self, self._bridge, ("preview.html", "preview.js"))
@@ -715,6 +827,14 @@ class ModelPreview(QWidget):
 
     def clear(self):
         self._snapshot = False
+        if hasattr(self, "_accessories"):
+            for _, stop, _ in self._accessories.values():
+                stop.set()
+            self._accessories.clear()
+            self.socket.clear()
+            self.equipment.clear()
+            self.equip.setEnabled(False)
+            self.unequip.setEnabled(False)
         self._stop.set()
         self._stop = Event()
         self._generation += 1
