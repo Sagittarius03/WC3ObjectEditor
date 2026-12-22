@@ -956,6 +956,23 @@ class _TerrainPreloadTask(QRunnable):
             self.signals.finished.emit(self.session, exc)
 
 
+class _BalanceMapTask(QRunnable):
+    def __init__(self, session, teams, distance, output, executable, settings):
+        super().__init__()
+        self.args = (session, teams, distance, output, settings.trigger_compiler_path("jass"),
+                     {name: settings.trigger_script_path(name) for name in ("common", "blizzard")})
+        self.executable = executable
+        self.signals = _MapSaveSignals()
+
+    def run(self):
+        from core.balance_arena import build_arena
+        try:
+            archive = build_arena(*self.args)
+            self.signals.finished.emit((archive, self.executable), None)
+        except Exception as exc:
+            self.signals.finished.emit(None, exc)
+
+
 class _TestMapTask(QRunnable):
     def __init__(self, session, out_path, executable, language, compilers, args, scripts,
                  trigger_data=b""):
@@ -2789,6 +2806,8 @@ class MainWindow(QMainWindow):
         self.act_split_map_mix.triggered.connect(self._create_system_map_mix)
 
         self.act_test_map = QAction(tr("Протестировать карту"), self)
+        self.act_balance = QAction(tr("Тест баланса"), self)
+        self.act_balance.triggered.connect(self._open_balance)
         self.act_test_map.setShortcut(QKeySequence("F9"))
         self.act_test_map.triggered.connect(self._test_map)
 
@@ -2971,6 +2990,7 @@ class MainWindow(QMainWindow):
 
         self._add_workbench_menu(tr("Инструменты"), [
             self.act_test_map,
+            self.act_balance,
             self.act_release_map,
             None,
             self.act_check_refs,
@@ -2999,6 +3019,7 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
         tb.addAction(self.act_test_map)
         tb.widgetForAction(self.act_test_map).setObjectName("primaryAction")
+        tb.addAction(self.act_balance)
         tb.addAction(self.act_release_map)
         self._update_title()
 
@@ -3436,6 +3457,7 @@ class MainWindow(QMainWindow):
             game_mpqs = self.app_settings.discovered_game_mpqs()
             self.icons = IconCache(self.session.extracted_dir, game_mpqs)
             self.icons.signals.loaded.connect(self._on_icon_loaded)
+            self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
             self.tree_model.set_icon_cache(self.icons)
             self._start_asset_warmup()
             self.field_model.set_db(self.db)
@@ -3655,6 +3677,36 @@ class MainWindow(QMainWindow):
             message += "\n\n" + "\n".join(warnings)
         QMessageBox.information(self, tr("Релиз карты готов"), message)
         self.status.showMessage(tr("Релиз карты готов: {map}", map=map_out), 10000)
+
+    def _open_balance(self):
+        if self.session is None or self.db is None:
+            QMessageBox.information(self, tr("Тест баланса"), tr("Сначала откройте карту."))
+            return
+        if not self._raise_tool("balance"):
+            from ui.balance import BalanceDialog
+            self._show_tool("balance", BalanceDialog(self))
+
+    def launch_balance(self, teams, distance):
+        if self._save_task is not None or self._open_task is not None or self._file_import_busy():
+            QMessageBox.information(self, tr("Тест баланса"), tr("Дождитесь завершения текущей операции."))
+            return
+        executable = self.app_settings.wc3_executable()
+        if not executable or (sys.platform.startswith("linux") and not self.app_settings.wine_executable()):
+            QMessageBox.warning(self, tr("Тест баланса"), tr("Проверьте путь к Warcraft III и настройки запуска."))
+            return
+        game = Path(executable).resolve()
+        folder = (game.parent / "Maps" / "Test" / "ObjectEditor" if game.name.lower() == "war3.exe"
+                  else self.session.work_dir / "tested_maps")
+        output = folder / f"Balance{uuid.uuid4().hex[:8]}.w3x"
+        self.db.commit()
+        task = _BalanceMapTask(self.session, teams, distance, output, executable, self.app_settings)
+        task.signals.finished.connect(self._on_test_map_saved)
+        self._save_task = task
+        self._set_busy_ui(True)
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 0)
+        self.status.showMessage(tr("Сборка арены для теста баланса…"))
+        self._data_pool.start(task)
 
     def _test_map(self):
         if self.session is None:
@@ -4066,6 +4118,7 @@ class MainWindow(QMainWindow):
                 self.session.extracted_dir,
                 self.app_settings.discovered_game_mpqs())
             self.icons.signals.loaded.connect(self._on_icon_loaded)
+            self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
             self.tree_model.set_icon_cache(self.icons)
             self._reload_tree()
             self._reload_field_table()
@@ -6778,6 +6831,8 @@ class MainWindow(QMainWindow):
             self._icon_update_timer.start()
 
     def _flush_icon_update(self):
+        if self.icons:
+            self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
         try:
             self.field_table.viewport().update()
             self.tree.viewport().update()
