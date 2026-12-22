@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 
+from core.api_packages import install_bundled_packages, packages
 from utils.github_updates import (
     ASSET_NAME, BUNDLE_DATA_FILES, BUNDLE_ITEMS, EXE_NAME, HELPER_NAME,
     RELEASES_URL, Download, DownloadCancelled, download_info, prepare_update,
@@ -83,6 +84,22 @@ class PortableUpdateTest(unittest.TestCase):
         self.assertEqual((self.install / EXE_NAME).read_bytes(), b"new")
         self.assertFalse((self.install / "_internal" / "old.dll").exists())
         self.assertEqual((self.install / "MyMap.w3x").read_bytes(), b"map")
+
+    def test_update_installs_new_chat_package_beside_custom_sources(self):
+        target = self.install / "APIs"
+        old = target / "TriggerAPI" / "Multiplayer.j"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"personal edits")
+        install_update(self.prepare(package_bytes()), restart=lambda _: None)
+        source = self.install / "_internal" / "APIs"
+        install_bundled_packages(source, target)
+        chat = target / "TriggerAPI" / "Chat.j"
+        self.assertIn(chat, packages(target))
+        self.assertEqual(chat.read_bytes(), b"new")
+        self.assertEqual(old.read_bytes(), b"personal edits")
+        chat.write_bytes(b"edited chat")
+        install_bundled_packages(source, target)
+        self.assertEqual(chat.read_bytes(), b"edited chat")
 
     def test_restores_previous_version_when_restart_fails(self):
         stage = self.prepare(package_bytes())

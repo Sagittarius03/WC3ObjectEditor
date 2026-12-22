@@ -247,6 +247,24 @@ class DialogTests(unittest.TestCase):
         dialog.reject()
         self.assertEqual(read_tables(self.root), expected)
 
+    def test_chat_mask_roundtrip(self):
+        path = self.root / SKIN
+        for raw in (b"[CustomSkin]\r\nOther=1\r\n",
+                    b"\xef\xbb\xbf[FrameDef]\nCHAT_RECIPIENT_ALL=[World]\nOther=1\n"):
+            path.write_bytes(raw)
+            dialog = GameSettingsEditor(self.db, self.session, SKIN, self.assets)
+            self.assertFalse(dialog.hide_chat.isChecked())
+            dialog.hide_chat.click()
+            dialog._apply()
+            values = Profile(path.read_bytes()).values
+            for target in ("ALL", "ALLIES", "PRIVATE", "REFEREES", "OBSERVERS"):
+                self.assertEqual(values[key("FrameDef", "CHAT_RECIPIENT_" + target)], " " * 380)
+            dialog = GameSettingsEditor(self.db, self.session, SKIN, self.assets)
+            self.assertTrue(dialog.hide_chat.isChecked())
+            dialog.hide_chat.click()
+            dialog._apply()
+            self.assertEqual(path.read_bytes(), raw)
+
     def test_skin_override_does_not_replace_a_concurrent_edit(self):
         path = self.root / SKIN
         path.write_bytes(b"[CmdAttack]\nHotkey=A\n")

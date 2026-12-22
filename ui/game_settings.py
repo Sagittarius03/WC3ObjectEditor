@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout,
 )
 
-from core.game_settings import MISC, Profile, catalogue, map_strings
+from core.game_settings import MISC, SKIN, Profile, catalogue, map_strings, mask_chat, unmask_chat
 from utils.i18n import tr
 
 
@@ -98,7 +98,8 @@ class GameSettingsEditor(QDialog):
         self.path = next((p for p in root.iterdir() if p.name.casefold() == filename.casefold()),
                          root / filename)
         self.original = self._read()
-        self.profile = Profile(self.original or b"")
+        self.unmasked = unmask_chat(self.original or b"") if filename == SKIN else self.original
+        self.profile = Profile(self.unmasked or b"")
         self.values = self.profile.values.copy()
         self.resolver = map_strings(root)
         self.entries = catalogue(db._db, filename, assets.game_data, self.profile)
@@ -115,6 +116,17 @@ class GameSettingsEditor(QDialog):
         top.addStretch()
         top.addWidget(self.search, 1)
         layout.addLayout(top)
+        self.hide_chat = None
+        if filename == SKIN:
+            self.hide_chat = QCheckBox(tr("Скрыть стандартный чат Warcraft III"))
+            self.hide_chat.setToolTip(tr(
+                "Маскирует исходные строки у всех игроков. Для отображения реплик нужны триггеры карты. "
+                "Не блокирует передачу сообщений. Изменения подписей применятся после снятия галочки."
+            ))
+            self.hide_chat.setChecked(self.unmasked != (self.original or b""))
+            self.hide_chat.toggled.connect(lambda enabled: self.custom.setChecked(True) if enabled else None)
+            self.custom.toggled.connect(self.hide_chat.setEnabled)
+            layout.addWidget(self.hide_chat)
         if not assets.archives and not assets.loose:
             note = QLabel(tr("Для полного справочника укажите папку Warcraft III в настройках программы."))
             note.setWordWrap(True)
@@ -247,11 +259,13 @@ class GameSettingsEditor(QDialog):
         try:
             if self.custom.isChecked():
                 if self.values == self.profile.values and self.original is not None:
-                    data = self.original
+                    data = self.unmasked
                 else:
                     data = self.profile.render(self.values, self.names)
                     if not data:
                         data = b"[Misc]\r\n" if self.path.name.casefold() == MISC.casefold() else b"[CustomSkin]\r\n"
+                if self.hide_chat and self.hide_chat.isChecked():
+                    data = mask_chat(data)
             else:
                 if self.profile.values and QMessageBox.question(
                         self, self.windowTitle(), tr("Удалить все нестандартные значения этого раздела из карты?"),

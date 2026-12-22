@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from hashlib import sha256
+import logging
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 from zipfile import ZipFile, is_zipfile
@@ -18,6 +20,24 @@ from utils.i18n import tr
 def package_directory():
     base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
     return base / "APIs"
+
+
+def install_bundled_packages(source: Path, target: Path) -> None:
+    """Install new examples on startup, preserving local edits and legacy selections."""
+    for item in source.rglob("*"):
+        if not item.is_file() or item.is_symlink():
+            continue
+        destination = target / item.relative_to(source)
+        # The ZIP still needs the legacy name for existing updaters.
+        if destination == target / "TriggerAPI.w3x" and not destination.exists():
+            destination = target / "MemHack v1.7.w3x"
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if not destination.exists():
+                shutil.copy2(item, destination)
+        except OSError:
+            # A user file blocking one folder should not prevent unrelated imports.
+            logging.getLogger("app").exception("Could not install API example %s", destination)
 
 
 def selection_key(work_dir):

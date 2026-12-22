@@ -7097,22 +7097,8 @@ def _install_bundled_api_samples() -> None:
             "Bundled API examples were not found in %s", candidates)
         return
     target = executable_dir / "APIs"
-    try:
-        target.mkdir(parents=True, exist_ok=True)
-        for item in source.rglob("*"):
-            destination = target / item.relative_to(source)
-            # The ZIP uses the legacy name for compatibility with older updaters.
-            # Keep existing installations and their saved package selections intact.
-            if destination == target / "TriggerAPI.w3x" and not destination.exists():
-                destination = target / "MemHack v1.7.w3x"
-            if item.is_dir():
-                destination.mkdir(parents=True, exist_ok=True)
-            elif not destination.exists():
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, destination)
-    except OSError:
-        logging.getLogger("app").exception(
-            "Could not copy bundled API examples from %s to %s", source, target)
+    from core.api_packages import install_bundled_packages
+    install_bundled_packages(source, target)
 
 
 def main() -> None:

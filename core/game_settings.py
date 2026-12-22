@@ -222,6 +222,55 @@ _COMMANDS = {
 }
 
 
+
+# Classic Warcraft renders these prefixes before the player name. Keep literal
+# spaces, including the last one. This changes rendering only, never delivery.
+_CHAT_FIELDS = tuple("CHAT_RECIPIENT_" + target for target in _CHAT)
+_CHAT_PREFIX = "// WC3ObjectEditor chat original: "
+_CHAT_PADDING = " " * 380
+
+
+def _chat_block(newline):
+    return "".join(f"{field}={_CHAT_PADDING}{newline}" for field in _CHAT_FIELDS)
+
+
+def mask_chat(raw: bytes) -> bytes:
+    """Preserve existing labels (including duplicates) as reversible comments."""
+    profile = Profile(raw)
+    if unmask_chat(raw) != raw:
+        return raw
+    lines = profile.lines.copy()
+    nl = profile.newline
+    labels = {key("FrameDef", field) for field in _CHAT_FIELDS}
+    for index, (identity, *_) in profile.rows.items():
+        if identity in labels:
+            lines[index] = _CHAT_PREFIX + lines[index]
+    block = _chat_block(nl)
+    for i, line in enumerate(lines):
+        if (header := _HEADER.match(line)) and header[1].strip().casefold() == "framedef":
+            if not line.endswith(("\n", "\r")):
+                lines[i] += nl
+            lines.insert(i + 1, block)
+            break
+    else:
+        lines.insert(0, "// WC3ObjectEditor chat section" + nl + "[FrameDef]" + nl + block)
+    return "".join(lines).encode(profile.encoding, "surrogateescape")
+
+
+def unmask_chat(raw: bytes) -> bytes:
+    """Remove only the complete mask, leaving unrelated settings untouched."""
+    profile = Profile(raw)
+    nl = profile.newline
+    block = _chat_block(nl)
+    text = "".join(profile.lines)
+    if block not in text:
+        return raw
+    generated = "// WC3ObjectEditor chat section" + nl + "[FrameDef]" + nl + block
+    text = text.replace(generated if generated in text else block, "", 1)
+    text = "".join(line.removeprefix(_CHAT_PREFIX) for line in text.splitlines(keepends=True))
+    return text.encode(profile.encoding, "surrogateescape")
+
+
 def _interface(read, labels):
     defaults = {}
     for path in ("UI/War3Skins.txt", "Units/CommandStrings.txt", "Units/UnitGlobalStrings.txt"):

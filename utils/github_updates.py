@@ -30,7 +30,11 @@ BUNDLE_NAME = "WC3ObjectEditor"
 EXE_NAME = BUNDLE_NAME + ".exe"
 HELPER_NAME = BUNDLE_NAME + "Updater.exe"
 BUNDLE_ITEMS = (EXE_NAME, HELPER_NAME, "MPQEditor.exe", "_internal")
-BUNDLE_DATA_FILES = ("APIs/README.md", "APIs/TriggerAPI.w3x")
+# Also checked by the release workflow before the Windows ZIP is published.
+BUNDLE_DATA_FILES = (
+    "APIs/README.md", "APIs/TriggerAPI.w3x",
+    "APIs/TriggerAPI/Chat.j", "APIs/TriggerAPI/Chat.md", "APIs/TriggerAPI/Multiplayer.j",
+)
 STAGE_PREFIX = ".wc3-update-"
 CHUNK_SIZE = 1024 * 1024
 MAX_ARCHIVE_SIZE = 1024 ** 3

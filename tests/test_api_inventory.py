@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from core.api_archive_merger import ApiArchiveMerger
+from core.api_packages import import_packages, install_bundled_packages
 from core.api_inventory import audit, compare_libraries
 from core.mpq_writer import write_mpq
 from core.trigger_blocks import integer, string
@@ -10,6 +11,28 @@ from core.trigger_project import TriggerProject
 
 
 class InventoryTests(unittest.TestCase):
+    def test_bundled_chat_import_is_standalone_and_idempotent(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            directory = root / "APIs"
+            install_bundled_packages(Path(__file__).resolve().parents[1] / "APIs", directory)
+            (root / "war3map.wtg").write_bytes(
+                b"WTG!" + integer(7) + integer(1) + integer(1) + string("Tests")
+                + integer(0) + integer(2) + integer(0) + integer(0))
+            (root / "war3map.wct").write_bytes(integer(1) + b"\0" + integer(0) + integer(0))
+            project = TriggerProject(root, root / "war3map.j")
+            enabled = ["TriggerAPI/Chat.j"]
+            report = import_packages(project, directory, enabled, b"", {})
+            self.assertEqual(len(report.added), 1, report.notes)
+            chat = project.source[report.added[0]]
+            self.assertIn("library TriggerAPIChat initializer Setup", chat)
+            self.assertIn('set channel[i]="global"', chat)
+            self.assertNotIn("Evial", chat)
+            self.assertNotIn("Roles.god", chat)
+            self.assertFalse(import_packages(project, directory, enabled, b"", {}).added)
+            enabled.append("TriggerAPI/Multiplayer.j")
+            self.assertEqual(len(import_packages(project, directory, enabled, b"", {}).added), 1)
+
     def test_comments_disabled_duplicates_and_unknown(self):
         report = compare_libraries({"A", "B", "C", "D", "E"}, [
             (True, "/*\nlibrary C\n*/\nlibrary_once A\nendlibrary\n// library B"),
