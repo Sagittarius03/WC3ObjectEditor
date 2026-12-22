@@ -18,7 +18,7 @@ private function ActorName takes unit u returns string
 endfunction
 
 private function RPText takes player p,string s returns nothing
-    call DisplayTimedTextToPlayer(p,0,0,14,s)
+    call DisplayTimedTextToPlayer(p,0,0,14,"|cffDBE6EF"+s+"|r")
 endfunction
 
 private function find takes string s,string token returns integer
@@ -74,6 +74,18 @@ globals
     private boolean array ignored
     private hashtable filters=InitHashtable()
     private integer elapsed=0
+    private string array roomName
+    private integer array room
+    private integer array radiusBonus
+    private string array tongue
+    private boolean array bubblesOff
+    private string pinned=""
+    private integer array speechLang
+    private string array draftGroup
+    private texttag array bubble
+    private integer array bubbleUntil
+    private hashtable bio=InitHashtable()
+    private string array previousGroup
     private player moderator=null
     private unit array speaker
     private trigger listenerTrigger=null
@@ -89,11 +101,17 @@ private function IsSpeech takes string mode returns boolean
 endfunction
 
 private function IsChannel takes string mode returns boolean
-    return IsSpeech(mode) or mode=="allies" or mode=="global" or mode=="ooc" or mode=="gm"
+    return IsSpeech(mode) or mode=="room" or mode=="faction" or mode=="nation" or mode=="allies" or mode=="global" or mode=="ooc" or mode=="gm"
 endfunction
 
 private function Caption takes string mode returns string
-    if mode=="me" then
+    if mode=="room" then
+        return "|cff91E5DEКанал|r"
+    elseif mode=="faction" then
+        return "|cffC1DFA7Фракция|r"
+    elseif mode=="nation" then
+        return "|cffF0BE77Государство|r"
+    elseif mode=="me" then
         return "|cffD8AAFAДействие|r"
     elseif mode=="do" then
         return "|cff8FDFCAСцена|r"
@@ -184,19 +202,25 @@ endfunction
 private function Browse takes player p,integer n returns nothing
     local integer i=GetPlayerId(p)
     local integer k
-    local integer j=0
+    local integer j
+    local integer first
     if serial[i]==0 then
         call Hint(p,"В истории пока нет реплик.")
         return
     endif
     set n=IMaxBJ(IMaxBJ(1,serial[i]-29),IMinBJ(n,serial[i]))
     set cursor[i]=n
-    set k=LogKey(i,n)
-    call RPText(p,"|cff86DCCDИстория|r |cffB7C8DA"+I2S(serial[i]-n+1)+" / "+I2S(IMinBJ(30,serial[i]))+"   -older  ·  -newer|r")
+    set first=IMaxBJ(IMaxBJ(1,serial[i]-29),n-4)
     loop
-        exitwhen not HaveSavedString(journal,k,j)
-        call RPText(p,LoadStr(journal,k,j))
-        set j=j+1
+        exitwhen first>n
+        set k=LogKey(i,first)
+        set j=0
+        loop
+            exitwhen not HaveSavedString(journal,k,j)
+            call RPText(p,"|cff91A8BB(История)|r "+LoadStr(journal,k,j))
+            set j=j+1
+        endloop
+        set first=first+1
     endloop
 endfunction
 
@@ -219,6 +243,33 @@ private function TwoDigits takes integer n returns string
     return I2S(n)
 endfunction
 
+private function GroupName takes integer i,string mode returns string
+    local integer k=GetHandleId(speaker[i])
+    if mode=="room" and room[i]>0 then
+        return roomName[room[i]]
+    elseif RPAlive(speaker[i]) and GetOwningPlayer(speaker[i])==Player(i) then
+        if mode=="nation" and HaveSavedString(bio,k,15) then
+            return LoadStr(bio,k,15)
+        elseif mode=="faction" and HaveSavedString(bio,k,4) then
+            return LoadStr(bio,k,4)
+        endif
+    endif
+    return ""
+endfunction
+
+private function Understand takes integer i,integer j returns boolean
+    return i==j or speechLang[i]==0 or (RPAlive(speaker[j]) and GetOwningPlayer(speaker[j])==Player(j) and LoadBoolean(bio,GetHandleId(speaker[j]),30+speechLang[i]))
+endfunction
+
+private function Gibberish takes integer lang returns string
+    if lang==1 then
+        return "Ael tharis ven alora…"
+    elseif lang==2 then
+        return "Khaz duran barak…"
+    endif
+    return "Lok gar mok tar…"
+endfunction
+
 private function VisibleTo takes integer i,integer j,string mode,unit u,real radius returns boolean
     if i==j then
         return true
@@ -226,7 +277,11 @@ private function VisibleTo takes integer i,integer j,string mode,unit u,real rad
     if not Online(j) or ignored[j*12+i] or LoadBoolean(filters,j,StringHash(mode)) then
         return false
     endif
-    if mode=="pm" then
+    if mode=="room" then
+        return room[i]>0 and room[j]==room[i]
+    elseif mode=="faction" or mode=="nation" then
+        return GroupName(j,mode)==draftGroup[i]
+    elseif mode=="pm" then
         return recipient[i]==j
     elseif mode=="allies" then
         return IsPlayerAlly(Player(i),Player(j)) and IsPlayerAlly(Player(j),Player(i))
@@ -255,6 +310,12 @@ private function Deliver takes integer i,integer listener,string header,string s
     set serial[listener]=serial[listener]+1
     set k=LogKey(listener,serial[listener])
     call FlushChildHashtable(journal,k)
+    if not Understand(i,listener) then
+        set output=header+"|cffA1B4C9"+Gibberish(speechLang[i])+"|r"
+        call SaveStr(journal,k,0,output)
+        call DisplayTimedTextToPlayer(Player(listener),0,0,duration[listener],output)
+        return
+    endif
     loop
         exitwhen j==pieces[i]
         set part=fragment[i*32+j]
@@ -277,6 +338,100 @@ private function Deliver takes integer i,integer listener,string header,string s
     call DisplayTimedTextToPlayer(Player(listener),0,0,duration[listener],output)
 endfunction
 
+private function RollLine takes player p,string result returns nothing
+    local integer i=GetPlayerId(p)
+    local integer j=0
+    local integer k
+    local string line
+    local string label=GetPlayerName(p)
+    if RPAlive(speaker[i]) and GetOwningPlayer(speaker[i])==p then
+        set label=ActorName(speaker[i])+" ("+label+")"
+    endif
+    loop
+        exitwhen j==12
+        if VisibleTo(i,j,"global",null,0.) then
+            set line="|cffA7D8ECБросок|r  |cffEBC990"+label+"|r  |cffDBE6EF"+result+"|r"
+            if timestamps[j] then
+                set line="|cff91A8BB["+TwoDigits(elapsed/60)+":"+TwoDigits(ModuloInteger(elapsed,60))+"]|r "+line
+            endif
+            set serial[j]=serial[j]+1
+            set k=LogKey(j,serial[j])
+            call FlushChildHashtable(journal,k)
+            call SaveStr(journal,k,0,line)
+            call DisplayTimedTextToPlayer(Player(j),0,0,duration[j],line)
+        endif
+        set j=j+1
+    endloop
+endfunction
+
+private function RollDice takes player p,string args returns nothing
+    local integer d=IMaxBJ(0,find(args,"d"))
+    local integer n=S2I(SubString(args,0,d))
+    local integer sides=S2I(SubString(args,d+1,StringLength(args)))
+    local integer total=0
+    local integer r
+    local string s=""
+    if d<1 or args!=I2S(n)+"d"+I2S(sides) or n<1 or n>20 or sides<2 or sides>1000 then
+        call RPText(p,"/dice 2d6 • до 20 кубиков, от 2 до 1000 граней")
+        return
+    endif
+    loop
+        exitwhen n==0
+        set r=GetRandomInt(1,sides)
+        set total=total+r
+        set s=s+" "+I2S(r)
+        set n=n-1
+    endloop
+    call RollLine(p,args+" •"+s+" = |cffFFDA85"+I2S(total)+"|r")
+endfunction
+
+private function Roll takes player p,string args returns nothing
+    local integer low=0
+    local integer high=12
+    if find(args,"d")>=0 then
+        call RollDice(p,args)
+        return
+    elseif StringLength(args)>0 then
+        set low=1
+        set high=S2I(GetWord(args))
+        if GetArgs(args)!="" then
+            set low=high
+            set high=S2I(GetArgs(args))
+            if args!=I2S(low)+" "+I2S(high) then
+                set high=0
+            endif
+        elseif args!=I2S(high) then
+            set high=0
+        endif
+        if low<0 or high<1 or high<low or high>1000000 then
+            call Hint(p,"-roll • -roll 100 • -roll 5 20 • -roll 2d6")
+            return
+        endif
+    endif
+    call RollLine(p,"["+I2S(low)+"–"+I2S(high)+"]  |cffFFDA85"+I2S(GetRandomInt(low,high))+"|r")
+endfunction
+
+private function ShowBubble takes integer i,unit u,real radius returns nothing
+    local integer j=GetPlayerId(GetLocalPlayer())
+    local string s=fragment[i*32]
+    if bubble[i]!=null then
+        call DestroyTextTag(bubble[i])
+    endif
+    set bubble[i]=CreateTextTag()
+    set bubbleUntil[i]=elapsed+5
+    if bubble[i]!=null then
+        call SetTextTagPosUnit(bubble[i],u,68)
+        call SetTextTagVelocity(bubble[i],0,.018)
+        if not Understand(i,j) then
+            set s=Gibberish(speechLang[i])
+        elseif pieces[i]>1 then
+            set s=s+"…"
+        endif
+        call SetTextTagText(bubble[i],BodyColor(i,pending[i])+s+"|r",.020)
+        call SetTextTagVisibility(bubble[i],j<12 and not bubblesOff[j] and VisibleTo(i,j,pending[i],u,radius) and IsUnitVisible(u,GetLocalPlayer()))
+    endif
+endfunction
+
 private function Publish takes player p returns nothing
     local integer i=GetPlayerId(p)
     local integer j=0
@@ -284,6 +439,7 @@ private function Publish takes player p returns nothing
     local unit u=subject[i]
     local real radius=1200.
     local string name=GetPlayerName(p)
+    local string tint="EBC990"
     local string result=""
     local string header
     if pieces[i]==0 then
@@ -307,6 +463,15 @@ private function Publish takes player p returns nothing
         set u=null
         return
     endif
+    set speechLang[i]=0
+    if mode=="room" or mode=="faction" or mode=="nation" then
+        if StringLength(draftGroup[i])==0 or draftGroup[i]!=GroupName(i,mode) then
+            call Hint(p,"Нет доступа к группе. Проверьте роль и канал. Для отмены — -cancel.")
+            set u=null
+            return
+        endif
+        set name=draftGroup[i]+" • "+name
+    endif
     if IsSpeech(mode) then
         if not RPAlive(u) or GetOwningPlayer(u)!=p then
             call Hint(p,"Персонаж недоступен. Назначьте другого через -actor и введите -send.")
@@ -315,6 +480,13 @@ private function Publish takes player p returns nothing
         endif
         set speaker[i]=u
         set name=ActorName(u)
+        if HaveSavedString(bio,GetHandleId(u),16) then
+            set tint=LoadStr(bio,GetHandleId(u),16)
+        endif
+        set speechLang[i]=LoadInteger(bio,GetHandleId(u),17)
+        if speechLang[i]>0 then
+            set name=tongue[speechLang[i]]+" • "+name
+        endif
         if mode=="whisper" then
             set radius=350.
         elseif mode=="shout" then
@@ -330,7 +502,11 @@ private function Publish takes player p returns nothing
     if mode=="pm" then
         set name=name+" → "+GetPlayerName(Player(recipient[i]))
     endif
-    set header=Caption(mode)+"  |cffEBC990"+name+"|r |cff8194A8·|r "
+    if IsSpeech(mode) then
+        set radius=RMaxBJ(100,radius+radiusBonus[i])
+        call ShowBubble(i,u,radius)
+    endif
+    set header=Caption(mode)+"  |cff"+tint+name+"|r |cff8194A8·|r "
     loop
         exitwhen j==12
         if VisibleTo(i,j,mode,u,radius) then
@@ -341,6 +517,7 @@ private function Publish takes player p returns nothing
     set previousCount[i]=pieces[i]
     set previousMode[i]=mode
     set previousRecipient[i]=recipient[i]
+    set previousGroup[i]=draftGroup[i]
     set j=0
     loop
         exitwhen j==pieces[i]
@@ -404,6 +581,7 @@ private function StartText takes player p,string mode,unit u,string body returns
         call Hint(p,"Выберите своего персонажа и введите -actor.")
         return
     endif
+    set draftGroup[i]=GroupName(i,mode)
     set pending[i]=mode
     set subject[i]=u
     if body=="" then
@@ -454,10 +632,10 @@ private function ChatControl takes player p,string cmd,string args returns boole
     local integer j=0
     local integer n
     if cmd=="help" and args=="chat" then
-        call RPText(p,"|cff86DCCDЧат|r|n|cffEBC990-chat global / allies / say / me / do / try / whisper / shout / ooc / off|r|n|cffDBE6EF-actor назначает персонажа. + продолжает текст, ++ оставляет плюс.|n-pm 2 текст  ·  -reply текст  ·  -gm текст|n-draft  ·  -undo  ·  -send  ·  -cancel  ·  -repeat|n-history [номер]  ·  -older  ·  -newer  ·  -clear|n-ink #A8E6CF  ·  -timestamp  ·  -duration 18  ·  -help filters|r")
+        call RPText(p,"|cff86DCCDЧат|r\n|cffEBC990-chat global / allies / say / me / do / try / whisper / shout / ooc / room / faction / nation / off|r\n|cffDBE6EF-actor назначает персонажа. + продолжает текст, ++ оставляет плюс.\n-pm 2 текст  ·  -reply текст  ·  -gm текст\n-draft  ·  -undo  ·  -send  ·  -cancel  ·  -repeat\n-history [номер]  ·  -older  ·  -newer  ·  -clear  ·  -roll 2d6\n-ink #A8E6CF  ·  -timestamp  ·  -duration 18  ·  -help filters|r")
         call Hint(p,"Адресатов определяет карта. Маскировка не защищает переписку в сети и повторах.")
     elseif cmd=="help" and args=="filters" then
-        call Hint(p,"-ignore 2 / -unignore 2 • -filter ooc переключает канал, -filter reset снимает фильтры каналов.|n-mute 2 / -unmute 2 — только ведущий. -clear history удаляет историю.|n-timestamp — время партии. -duration 3–60 — секунды показа реплик.")
+        call Hint(p,"-ignore 2 / -unignore 2 • -filter ooc переключает канал, -filter reset снимает фильтры каналов.\n-mute 2 / -unmute 2 — только ведущий. -clear history удаляет историю.\n-timestamp — время партии. -duration 3–60 — секунды показа реплик.")
     elseif cmd=="pm" or cmd=="reply" then
         if RPBusy(i) then
             call Hint(p,"Завершите ввод или введите -cancel.")
@@ -549,7 +727,7 @@ private function ChatControl takes player p,string cmd,string args returns boole
             set channel[i]=args
             call Hint(p,Caption(args)+"  •  адресатов задаёт -chat, независимо от режима Enter.")
         else
-            call Hint(p,"-chat global / allies / say / me / do / try / whisper / shout / ooc / off")
+            call Hint(p,"-chat global / allies / say / me / do / try / whisper / shout / ooc / room / faction / nation / off")
         endif
     elseif cmd=="ink" then
         call SetInk(p,args)
@@ -558,11 +736,14 @@ private function ChatControl takes player p,string cmd,string args returns boole
         call Browse(p,serial[i]-n+1)
     elseif cmd=="older" then
         if cursor[i]==0 then
-            set cursor[i]=serial[i]+1
+            call Browse(p,serial[i])
+        elseif cursor[i]-5<IMaxBJ(1,serial[i]-29) then
+            call Hint(p,"Это начало истории.")
+        else
+            call Browse(p,cursor[i]-5)
         endif
-        call Browse(p,cursor[i]-1)
     elseif cmd=="newer" then
-        call Browse(p,cursor[i]+1)
+        call Browse(p,cursor[i]+5)
     elseif cmd=="draft" then
         call PreviewDraft(p)
     elseif cmd=="cancel" then
@@ -582,6 +763,7 @@ private function ChatControl takes player p,string cmd,string args returns boole
         else
             set pending[i]=previousMode[i]
             set recipient[i]=previousRecipient[i]
+            set draftGroup[i]=previousGroup[i]
             set subject[i]=speaker[i]
             set pieces[i]=previousCount[i]
             set used[i]=pieces[i]-1
@@ -639,6 +821,94 @@ function TAChatSetEnabled takes boolean enabled returns nothing
     endif
 endfunction
 
+// The host map governs private membership. Pass zero to leave a room.
+function TAChatSetRoom takes player p,integer id,string label returns boolean
+    local integer i=GetPlayerId(p)
+    if i>=12 or id<0 or id>12 or (id!=0 and (StringLength(label)==0 or StringLength(label)>48 or find(label,"|")>=0)) then
+        return false
+    endif
+    set room[i]=id
+    if id!=0 then
+        set roomName[id]=label
+    elseif channel[i]=="room" then
+        set channel[i]="off"
+    endif
+    return true
+endfunction
+
+function TAChatSetAffiliation takes unit u,string faction,string nation returns boolean
+    if u==null or find(faction,"|")>=0 or find(nation,"|")>=0 or StringLength(faction)>48 or StringLength(nation)>48 then
+        return false
+    endif
+    call SaveStr(bio,GetHandleId(u),4,faction)
+    call SaveStr(bio,GetHandleId(u),15,nation)
+    return true
+endfunction
+
+function TAChatSetNameColor takes unit u,string rgb returns boolean
+    local integer i=0
+    if u==null then
+        return false
+    endif
+    if rgb=="" then
+        call RemoveSavedString(bio,GetHandleId(u),16)
+        return true
+    endif
+    if SubString(rgb,0,1)=="#" then
+        set rgb=SubString(rgb,1,StringLength(rgb))
+    endif
+    set rgb=StringCase(rgb,true)
+    if StringLength(rgb)!=6 then
+        return false
+    endif
+    loop
+        exitwhen i==6
+        if find("0123456789ABCDEF",SubString(rgb,i,i+1))<0 then
+            return false
+        endif
+        set i=i+1
+    endloop
+    call SaveStr(bio,GetHandleId(u),16,rgb)
+    return true
+endfunction
+
+function TAChatSetLanguage takes unit u,integer lang,boolean known,boolean speak returns boolean
+    local integer k=GetHandleId(u)
+    if u==null or lang<0 or lang>3 or (speak and not known) then
+        return false
+    endif
+    if lang>0 then
+        call SaveBoolean(bio,k,30+lang,known)
+    endif
+    if speak then
+        call SaveInteger(bio,k,17,lang)
+    elseif not known and LoadInteger(bio,k,17)==lang then
+        call SaveInteger(bio,k,17,0)
+    endif
+    return true
+endfunction
+
+function TAChatSetSpeech takes player p,integer bonus,boolean overhead returns nothing
+    set radiusBonus[GetPlayerId(p)]=IMaxBJ(-250,IMinBJ(2400,bonus))
+    set bubblesOff[GetPlayerId(p)]=not overhead
+endfunction
+
+function TAChatPin takes string msg returns boolean
+    if StringLength(msg)>180 or find(msg,"|")>=0 then
+        return false
+    endif
+    set pinned=msg
+    if msg!="" then
+        call DisplayTimedTextToForce(bj_FORCE_ALL_PLAYERS,18,"|cffFFCE69Объявление • |r"+msg)
+    endif
+    return true
+endfunction
+
+private function ForgetActor takes unit u returns nothing
+    call FlushChildHashtable(bio,GetHandleId(u))
+endfunction
+hook RemoveUnit ForgetActor
+
 private function SelectActor takes player p returns nothing
     local group g=GetUnitsSelectedAll(p)
     local unit u=FirstOfGroup(g)
@@ -669,8 +939,25 @@ private function Receive takes nothing returns nothing
     set text=SubString(text,1,StringLength(text))
     set cmd=GetWord(text)
     set args=GetArgs(text)
-    if RPMuted[i] and (IsChannel(cmd) or cmd=="pm" or cmd=="reply") then
+    if RPMuted[i] and (IsChannel(cmd) or cmd=="pm" or cmd=="reply" or cmd=="roll" or cmd=="dice") then
         call Hint(p,"Ведущий запретил отправку сообщений.")
+    elseif cmd=="pinned" then
+        if pinned!="" then
+            call RPText(p,"|cffFFCE69Объявление • |r"+pinned)
+        else
+            call Hint(p,"Нет закреплённого объявления.")
+        endif
+    elseif cmd=="pin" and p==moderator and not RPMuted[i] then
+        if args=="-" then
+            set args=""
+        endif
+        if not TAChatPin(args) then
+            call Hint(p,"Введите до 180 байт без цветовых кодов.")
+        endif
+    elseif cmd=="roll" then
+        call Roll(p,args)
+    elseif cmd=="dice" then
+        call RollDice(p,args)
     elseif cmd=="actor" then
         call SelectActor(p)
     elseif IsChannel(cmd) then
@@ -681,11 +968,24 @@ private function Receive takes nothing returns nothing
 endfunction
 
 private function Tick takes nothing returns nothing
+    local integer i=0
     set elapsed=elapsed+1
+    loop
+        exitwhen i>=12
+        if bubble[i]!=null and elapsed>=bubbleUntil[i] then
+            call DestroyTextTag(bubble[i])
+            set bubble[i]=null
+        endif
+        set i=i+1
+    endloop
 endfunction
 
 private function Setup takes nothing returns nothing
     local integer i=0
+    set tongue[0]="Общий"
+    set tongue[1]="Эльфийский"
+    set tongue[2]="Гномий"
+    set tongue[3]="Орочий"
     set listenerTrigger=CreateTrigger()
     loop
         exitwhen i==12
