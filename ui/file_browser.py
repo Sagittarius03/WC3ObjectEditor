@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import (
-    Qt, QEvent, QModelIndex, QDir, QSortFilterProxyModel,
+    Qt, QEvent, QModelIndex, QDir, QSortFilterProxyModel, QStringListModel,
     QItemSelectionModel, QObject, QRunnable, QSettings, QThreadPool, Signal, QSize, Slot,
 )
 from PySide6.QtGui import QAction, QClipboard, QKeySequence, QIcon, QPixmap, QPalette, QPainter, QPen
@@ -238,7 +238,7 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
 
 
 class _FolderSizeSignals(QObject):
-    ready = Signal(int, object)
+    ready = Signal(int, object, object)
 
 
 class _FolderSizes(QRunnable):
@@ -250,6 +250,7 @@ class _FolderSizes(QRunnable):
 
     def run(self):
         totals = {}
+        files = []
 
         def measure(folder):
             total = 0
@@ -262,6 +263,8 @@ class _FolderSizes(QRunnable):
                             size = measure(Path(entry.path))
                         elif entry.is_file(follow_symlinks=False):
                             size = entry.stat(follow_symlinks=False).st_size
+                            name = Path(entry.path).relative_to(self.root).as_posix()
+                            files.append((name, name.casefold(), _is_system_map_file(entry.name)))
                         else:
                             continue
                         total = total + size if total is not None and size is not None else None
@@ -271,7 +274,8 @@ class _FolderSizes(QRunnable):
             return total
 
         measure(self.root)
-        self.signals.ready.emit(self.generation, totals)
+        files.sort(key=lambda item: item[1])
+        self.signals.ready.emit(self.generation, totals, files)
 
 
 class _MapFileDelegate(ResourceThumbnailDelegate):
@@ -468,7 +472,7 @@ class FileBrowserDialog(QDialog):
             self.list_view, self._root, AppSettings().discovered_game_mpqs())
         self._size_generation = 0
         self._folder_sizes = {}
-        self._refresh_folder_sizes()
+        self._search_files = None
         for view in (self.tree, self.list_view):
             view.setItemDelegate(_MapFileDelegate(view, self))
         self.view_mode.currentIndexChanged.connect(self._set_view_mode)
@@ -514,7 +518,34 @@ class FileBrowserDialog(QDialog):
         right_l = QVBoxLayout(right_w)
         right_l.setContentsMargins(0, 0, 0, 0)
         right_l.addLayout(nav_bar)
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText(tr("Поиск по имени или пути во всей карте (Ctrl+F)"))
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.installEventFilter(self)
+        self.search_count = QLabel()
+        search_bar = QHBoxLayout()
+        search_bar.addWidget(self.search_edit, 1)
+        search_bar.addWidget(self.search_count)
+        right_l.addLayout(search_bar)
         right_l.addWidget(self.thumbnails, 1)
+
+        self.search_results = QListView()
+        self.search_model = QStringListModel(self)
+        self.search_results.setModel(self.search_model)
+        self.search_results.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.search_results.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.search_results.setUniformItemSizes(True)
+        self.search_results.setSpacing(2)
+        self.search_results.setTextElideMode(Qt.ElideMiddle)
+        self.search_results.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.search_results.customContextMenuRequested.connect(
+            lambda pos: self._file_menu(self.search_results, pos))
+        self.search_results.selectionModel().selectionChanged.connect(self._on_list_selection_changed)
+        self.search_results.doubleClicked.connect(self._on_double_click)
+        self.search_results.hide()
+        right_l.addWidget(self.search_results, 1)
+        self.search_edit.textChanged.connect(self._update_search)
+        self._refresh_folder_sizes()
 
         splitter.addWidget(right_w)
         splitter.setStretchFactor(0, 1)
@@ -592,7 +623,7 @@ class FileBrowserDialog(QDialog):
             self._on_list_selection_changed)
 
         self._active_view = self.list_view
-        for view in (self.tree, self.list_view):
+        for view in (self.tree, self.list_view, self.search_results):
             view.installEventFilter(self)
         self._setup_actions()
         self._navigate_to(self._root)
@@ -603,7 +634,11 @@ class FileBrowserDialog(QDialog):
     # ─────────── shortcuts ───────────
 
     def _setup_actions(self):
-        for view in (self.tree, self.list_view):
+        find = QAction(self)
+        find.setShortcuts(QKeySequence.Find)
+        find.triggered.connect(self._focus_search)
+        self.addAction(find)
+        for view in (self.tree, self.list_view, self.search_results):
             def add_action(shortcuts, slot):
                 action = QAction(view)
                 action.setShortcuts(shortcuts)
@@ -692,6 +727,8 @@ class FileBrowserDialog(QDialog):
         return index.model().mapToSource(index) if index.isValid() else index
 
     def _path(self, index: QModelIndex) -> Path:
+        if index.isValid() and index.model() is self.search_model:
+            return self._root / index.data()
         source_index = self._source_index(index)
         return Path(self.model.filePath(source_index)) if source_index.isValid() else self._root
 
@@ -707,12 +744,47 @@ class FileBrowserDialog(QDialog):
         job.signals.ready.connect(self._apply_folder_sizes)
         QThreadPool.globalInstance().start(job)
 
-    @Slot(int, object)
-    def _apply_folder_sizes(self, generation, totals):
+    @Slot(int, object, object)
+    def _apply_folder_sizes(self, generation, totals, files):
         if generation == self._size_generation:
             self._folder_sizes = totals
+            self._search_files = files
+            if self.search_edit.text().strip():
+                self._update_search()
             self.tree.viewport().update()
             self.list_view.viewport().update()
+
+    def _focus_search(self):
+        self.search_edit.setFocus()
+        self.search_edit.selectAll()
+
+    def _update_search(self):
+        query = self.search_edit.text().strip().replace("\\", "/").casefold()
+        self.thumbnails.setVisible(not query)
+        self.view_mode.setEnabled(not query)
+        self.search_results.setVisible(bool(query))
+        self._active_view = self.search_results if query else self.list_view
+        if not query:
+            self.search_count.clear()
+            self.search_model.setStringList([])
+        elif self._search_files is None:
+            self.search_count.setText(tr("Поиск…"))
+        else:
+            show_system = self.show_system_files.isChecked()
+            matches = [name for name, key, system in self._search_files
+                       if (show_system or not system) and query in key]
+            self.search_model.setStringList(matches)
+            self.search_count.setText(tr("Найдено файлов: {count}", count=len(matches))
+                                      if matches else tr("Файлы не найдены"))
+        self._update_delete_button()
+
+    def _show_in_folder(self, path):
+        self._navigate_to(path.parent)
+        index = self.proxy.mapFromSource(self.model.index(str(path)))
+        if index.isValid():
+            self.list_view.setCurrentIndex(index)
+            self.list_view.scrollTo(index)
+        self.list_view.setFocus()
 
     def _set_view_mode(self, mode):
         self._view_settings.setValue("files/view_mode", mode)
@@ -730,7 +802,10 @@ class FileBrowserDialog(QDialog):
     def _set_show_system_files(self, show: bool):
         self.proxy.show_system_files = bool(show)
         self.proxy.invalidateFilter()
-        self._navigate_to(self._current_dir)
+        if self.search_edit.text().strip():
+            self._update_search()
+        else:
+            self._navigate_to(self._current_dir)
 
     def _navigate_to(self, path: Path):
         try:
@@ -743,6 +818,7 @@ class FileBrowserDialog(QDialog):
         if not path.is_dir():
             path = path.parent
 
+        self.search_edit.clear()
         self._current_dir = path
         source = self.model.index(str(path))
         index = self.proxy.mapFromSource(source)
@@ -999,7 +1075,21 @@ class FileBrowserDialog(QDialog):
     # ─────────── выбор ───────────
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.FocusIn and watched in (self.tree, self.list_view):
+        if event.type() == QEvent.KeyPress and watched in (self.search_edit, self.search_results):
+            if event.key() == Qt.Key_Escape and self.search_edit.text():
+                self.search_edit.clear()
+                self.list_view.setFocus()
+                return True
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Down):
+                if watched is self.search_edit:
+                    if self.search_model.rowCount():
+                        self.search_results.setFocus()
+                        self.search_results.setCurrentIndex(self.search_model.index(0))
+                    return True
+                if event.key() != Qt.Key_Down:
+                    self._on_double_click(self.search_results.currentIndex())
+                    return True
+        if event.type() == QEvent.FocusIn and watched in (self.tree, self.list_view, self.search_results):
             self._active_view = watched
             self._update_delete_button()
         return super().eventFilter(watched, event)
@@ -1340,6 +1430,8 @@ class FileBrowserDialog(QDialog):
             action.setEnabled(enabled)
             action.triggered.connect(slot)
 
+        if view is self.search_results and path is not None:
+            add_action(tr("Показать в папке"), True, lambda: self._show_in_folder(path))
         add_action("Копировать", bool(mutable), lambda: self._copy_selection(paths))
         add_action(tr("Копировать расположение"), len(paths) == 1,
                    lambda _checked=False, selected=path: self._copy_location(selected))

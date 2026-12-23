@@ -144,3 +144,45 @@ class MapFileBrowserTests(unittest.TestCase):
         self.wait_for(lambda: not self.dialog.is_importing
                       and self.dialog._folder_sizes.get(self.folder) == 2048)
         self.assertEqual((self.folder / source.name).read_bytes(), source.read_bytes())
+
+    def test_map_search_paths_navigation_and_preview(self):
+        dialog = self.dialog
+        dialog._navigate_to(self.folder)
+        QTest.keyClick(dialog.list_view, Qt.Key_F, Qt.ControlModifier)
+        self.assertTrue(dialog.search_edit.hasFocus())
+        dialog.search_edit.setText(" EMPTY.TXT ")
+        self.assertEqual(dialog.search_model.stringList(), ["empty.txt"])
+        dialog.search_edit.setText(r"NESTED\da")
+        self.assertEqual(dialog.search_model.stringList(), ["folder/nested/data.txt"])
+        self.assertFalse(dialog.thumbnails.isVisible())
+        QTest.keyClick(dialog.search_edit, Qt.Key_Return)
+        file = self.folder / "nested" / "data.txt"
+        self.assertEqual(dialog._active_selection(), [file])
+        with patch.object(dialog, "_open_preview") as preview:
+            QTest.keyClick(dialog.search_results, Qt.Key_Return)
+            preview.assert_called_once_with(file)
+        QTest.keyClick(dialog.search_results, Qt.Key_Escape)
+        self.assertTrue(dialog.thumbnails.isVisible())
+        self.assertEqual(dialog._current_dir, self.folder)
+        dialog.search_edit.setText("data")
+        dialog._show_in_folder(file)
+        self.assertEqual(dialog.search_edit.text(), "")
+        self.assertEqual(dialog._current_dir, file.parent)
+        self.assertEqual(dialog._active_selection(), [file])
+
+    def test_map_search_refresh_and_system_filter(self):
+        dialog = self.dialog
+        dialog.search_edit.setText(".txt")
+        self.assertEqual(dialog.search_model.rowCount(), 2)
+        (self.root / "war3map.txt").touch()
+        (self.root / "data.txt").touch()
+        dialog._notify_changes(AssetChanges(added=("war3map.txt", "data.txt")))
+        self.wait_for(lambda: dialog.search_model.rowCount() == 3)
+        self.assertEqual(dialog.search_model.stringList(),
+                         ["data.txt", "empty.txt", "folder/nested/data.txt"])
+        dialog.show_system_files.setChecked(True)
+        self.assertIn("war3map.txt", dialog.search_model.stringList())
+        dialog.show_system_files.setChecked(False)
+        dialog.search_edit.setText("war3map")
+        self.assertEqual(dialog.search_model.rowCount(), 0)
+        self.assertTrue(dialog.search_count.text())
