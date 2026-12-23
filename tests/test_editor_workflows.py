@@ -10,8 +10,9 @@ from zipfile import ZipFile
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
 from PIL import Image
 import numpy as np
 
@@ -40,6 +41,28 @@ class EditorWorkflows(unittest.TestCase):
         self.wct = integer(1) + b"\0" + integer(0) + integer(0)
         self.script = (b"globals\nendglobals\nfunction main takes nothing returns nothing\n"
                        b"endfunction\nfunction config takes nothing returns nothing\nendfunction\n")
+
+    def test_placement_escape_is_local_to_terrain_window(self):
+        dialog = QDialog()
+        self.addCleanup(dialog.close)
+        dialog.mode = QComboBox(dialog)
+        dialog.mode.addItem("Select", "select")
+        dialog.mode.addItem("Place", "place")
+        dialog.set_tool = lambda key: dialog.mode.setCurrentIndex(dialog.mode.findData(key))
+        field = QLineEdit(dialog)
+        dialog.show()
+        dialog.activateWindow()
+        field.setFocus()
+        self.app.processEvents()
+        with patch.object(self.app, "installEventFilter") as install:
+            TerrainEditorDialog._setup_placement_escape(dialog)
+            dialog.set_tool("place")
+            install.assert_not_called()
+        QTest.keyClick(field, Qt.Key_Escape)
+        self.assertEqual(dialog.mode.currentData(), "select")
+        self.assertTrue(dialog.isVisible())
+        QTest.keyClick(field, Qt.Key_Escape)
+        self.assertFalse(dialog.isVisible())
 
     def project(self):
         for key, value in [("wtg", self.wtg), ("wct", self.wct), ("j", self.script)]:

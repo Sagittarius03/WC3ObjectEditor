@@ -2,29 +2,32 @@
 """Browse and edit files in an extracted Warcraft III map."""
 from __future__ import annotations
 
-from utils.i18n import tr
+import os
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import (
     Qt, QEvent, QModelIndex, QDir, QSortFilterProxyModel,
-    QItemSelectionModel, QObject, QRunnable, QSettings, QThreadPool, Signal,
+    QItemSelectionModel, QObject, QRunnable, QSettings, QThreadPool, Signal, QSize, Slot,
 )
-from PySide6.QtGui import QAction, QClipboard, QKeySequence, QIcon, QPixmap
+from PySide6.QtGui import QAction, QClipboard, QKeySequence, QIcon, QPixmap, QPalette, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout, QTreeView, QListView,
     QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox, QLineEdit,
     QDialogButtonBox, QFileIconProvider, QFileSystemModel, QAbstractItemView, QSplitter,
     QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea, QProgressBar,
+    QStyle, QStyleOptionViewItem,
 )
 
 from core.mpq import _write_imp
 from core.map_file_import import (
     AssetChanges, ImportCancelled, asset_name, import_assets, is_protected_asset,
-    update_asset_manifest,
+    remove_assets, update_asset_manifest,
 )
+from core.map_split import create_selection_mix
 from utils.blp import decode_blp_file
+from utils.i18n import language, tr
 from utils.settings import AppSettings
 from ui.resource_thumbnails import (
     ResourceThumbnailDelegate, ResourceThumbnails, set_list_presentation, view_selector,
@@ -180,6 +183,44 @@ class _AssetImport(QRunnable):
             self.signals.finished.emit(changes, None)
 
 
+class _MixExport(QRunnable):
+    def __init__(self, root, paths, output, template, remove):
+        super().__init__()
+        self.root, self.paths, self.output = root, paths, output
+        self.template, self.remove = template, remove
+        self.signals = _AssetImportSignals()
+
+    def run(self):
+        try:
+            result = create_selection_mix(
+                self.root, self.paths, self.output, self.template, remove=self.remove)
+        except Exception as exc:
+            self.signals.finished.emit(None, exc)
+        else:
+            self.signals.finished.emit(result, None)
+
+
+class _MixSaveDialog(QFileDialog):
+    def __init__(self, parent, default_path):
+        super().__init__(parent, tr("Создать MIX"), str(default_path.parent),
+                         tr("MIX контейнер (*.mix)"))
+        self.setOption(QFileDialog.DontUseNativeDialog)
+        self.setOption(QFileDialog.DontConfirmOverwrite)
+        self.setAcceptMode(QFileDialog.AcceptSave)
+        self.setDefaultSuffix("mix")
+        self.selectFile(default_path.name)
+        self.remove_files = QCheckBox(tr("Удалить файлы из карты"))
+        self.remove_files.setChecked(False)
+        layout = self.layout()
+        layout.addWidget(self.remove_files, layout.rowCount(), 0, 1, layout.columnCount())
+
+    def accept(self):
+        if self.selectedFiles() and Path(self.selectedFiles()[0]).is_file():
+            QMessageBox.warning(self, tr("MIX"), tr("Файл назначения уже существует. Выберите другое имя."))
+            return
+        super().accept()
+
+
 class W3MapFileFilterProxy(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -196,8 +237,152 @@ class W3MapFileFilterProxy(QSortFilterProxyModel):
                 or not _is_system_map_file(model.fileName(index)))
 
 
+class _FolderSizeSignals(QObject):
+    ready = Signal(int, object)
+
+
+class _FolderSizes(QRunnable):
+    def __init__(self, root, generation):
+        super().__init__()
+        self.root = root
+        self.generation = generation
+        self.signals = _FolderSizeSignals()
+
+    def run(self):
+        totals = {}
+
+        def measure(folder):
+            total = 0
+            try:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction()):
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            size = measure(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            size = entry.stat(follow_symlinks=False).st_size
+                        else:
+                            continue
+                        total = total + size if total is not None and size is not None else None
+            except OSError:
+                total = None
+            totals[folder] = total
+            return total
+
+        measure(self.root)
+        self.signals.ready.emit(self.generation, totals)
+
+
+class _MapFileDelegate(ResourceThumbnailDelegate):
+    def __init__(self, view, dialog):
+        path_for_index = dialog._thumbnail_path if view is dialog.list_view else lambda _: None
+        super().__init__(view, dialog.thumbnails, path_for_index)
+        self.dialog = dialog
+        self.units = ("Б", "КБ", "МБ", "ГБ", "ТБ") if language() == "ru" else (
+            "B", "KB", "MB", "GB", "TB")
+
+    def size_text(self, index):
+        source = self.dialog._source_index(index)
+        model = self.dialog.model
+        if model.isDir(source):
+            path = Path(model.filePath(source))
+            if path not in self.dialog._folder_sizes:
+                return "…"
+            size = self.dialog._folder_sizes[path]
+            if size is None:
+                return "—"
+        else:
+            size = model.size(source)
+        for unit in self.units:
+            if size < 1024 or unit == self.units[-1]:
+                return f"{size:.1f}".removesuffix(".0") + " " + unit
+            size /= 1024
+
+    def _tiles(self):
+        view = self.parent()
+        return view is self.dialog.list_view and view.viewMode() == QListView.IconMode
+
+    def sizeHint(self, option, index):
+        if self._tiles():
+            return self.parent().gridSize()
+        return super().sizeHint(option, index)
+
+    def paint(self, painter, option, index):
+        item = QStyleOptionViewItem(option)
+        label = option.rect.adjusted(0, 0, -5, 0)
+        if self._tiles():
+            height = option.fontMetrics.height() + 3
+            item.rect.adjust(0, 0, 0, -height)
+            label = option.rect.adjusted(0, option.rect.height() - height, 0, 0)
+            alignment = Qt.AlignHCenter
+        else:
+            width = option.fontMetrics.horizontalAdvance("1023.9 " + self.units[2]) + 12
+            item.rect.adjust(0, 0, -width, 0)
+            label.setLeft(item.rect.right() + 1)
+            alignment = Qt.AlignRight
+        super().paint(painter, item, index)
+        painter.save()
+        if option.state & QStyle.State_Selected:
+            painter.fillRect(label, option.palette.highlight())
+            painter.setPen(option.palette.color(QPalette.HighlightedText))
+        else:
+            painter.setPen(option.palette.color(QPalette.Text))
+            painter.setOpacity(0.75)
+        painter.setFont(option.font)
+        painter.drawText(label, alignment | Qt.AlignVCenter, self.size_text(index))
+        painter.restore()
+
+
 class _MapDropMixin:
+    _drop_marker = None
+
+    def _show_drop_target(self, index, point, destination, over_file):
+        rect = self.visualRect(index) if index.isValid() else self.viewport().rect()
+        if over_file:
+            # Files are siblings of the import, never containers.
+            y = rect.top() if point.y() < rect.center().y() else rect.bottom() - 1
+            rect.setTop(y)
+            rect.setHeight(2)
+        marker = (rect, over_file)
+        if marker != self._drop_marker:
+            self._drop_marker = marker
+            self.viewport().update()
+        self._dialog._show_drop_path(destination)
+
+    def _clear_drop_target(self):
+        if self._drop_marker is not None:
+            self._drop_marker = None
+            self.viewport().update()
+            self._dialog._drop_path.hide()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._drop_marker is None:
+            return
+        rect, over_file = self._drop_marker
+        with QPainter(self.viewport()) as painter:
+            color = self.palette().highlight().color()
+            if over_file:
+                painter.fillRect(rect, color)
+            else:
+                painter.setPen(QPen(color, 2))
+                painter.drawRect(rect.adjusted(1, 1, -1, -1))
+
+    def dragLeaveEvent(self, event):
+        self._clear_drop_target()
+        super().dragLeaveEvent(event)
+
+    def dragEnterEvent(self, event):
+        if not self._dialog._handle_external_drop(self, event):
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event):
+        if not self._dialog._handle_external_drop(self, event):
+            super().dragMoveEvent(event)
+
     def dropEvent(self, event):
+        self._clear_drop_target()
         if self._dialog._handle_external_drop(self, event):
             return
         super().dropEvent(event)
@@ -221,12 +406,13 @@ class FileBrowserDialog(QDialog):
     assets_changed = Signal(object)
 
     def __init__(self, extracted_dir: Path, parent=None, *, can_import=lambda: True,
-                 save_model_name: str | None = None):
+                 save_model_name: str | None = None, map_path: Path | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("Файлы карты"))
         self.resize(1100, 750)
 
         self._root = Path(extracted_dir).resolve()
+        self._map_path = map_path
         self._modified = False
         self._current_dir = self._root
         self._clipboard: list[Path] = []
@@ -255,7 +441,7 @@ class FileBrowserDialog(QDialog):
         self.tree.setHeaderHidden(True)
         self.tree.setDragDropMode(QAbstractItemView.DragDrop)
         self.tree.setDefaultDropAction(Qt.MoveAction)
-        self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
         self.tree.setExpandsOnDoubleClick(False)
@@ -280,8 +466,11 @@ class FileBrowserDialog(QDialog):
             "files/view_mode", 1, type=int))))
         self.thumbnails = ResourceThumbnails(
             self.list_view, self._root, AppSettings().discovered_game_mpqs())
-        self.list_view.setItemDelegate(ResourceThumbnailDelegate(
-            self.list_view, self.thumbnails, self._thumbnail_path))
+        self._size_generation = 0
+        self._folder_sizes = {}
+        self._refresh_folder_sizes()
+        for view in (self.tree, self.list_view):
+            view.setItemDelegate(_MapFileDelegate(view, self))
         self.view_mode.currentIndexChanged.connect(self._set_view_mode)
         self._set_view_mode(self.view_mode.currentIndex())
         self.finished.connect(lambda: self.thumbnails.reset(False))
@@ -298,6 +487,11 @@ class FileBrowserDialog(QDialog):
         self.up_btn.clicked.connect(self._navigate_up)
 
         self.breadcrumb_widget = QWidget()
+        self._drop_path = QLabel(self.breadcrumb_widget)
+        self._drop_path.setTextFormat(Qt.PlainText)
+        self._drop_path.setStyleSheet(
+            "background: palette(highlight); color: palette(highlighted-text); padding: 0 6px;")
+        self._drop_path.hide()
         self.breadcrumb_layout = QHBoxLayout(self.breadcrumb_widget)
         self.breadcrumb_layout.setContentsMargins(0, 0, 0, 0)
         self.breadcrumb_layout.setSpacing(2)
@@ -425,23 +619,39 @@ class FileBrowserDialog(QDialog):
                        lambda _checked=False, v=view: self._rename_selected(self._selected_paths(v)))
             add_action([QKeySequence(Qt.Key_Backspace), QKeySequence("Alt+Up")], self._navigate_up)
 
+    def _show_drop_path(self, destination):
+        parts = destination.relative_to(self._root).parts
+        text = " → " + " / ".join((tr("Карта"), *parts))
+        label = self._drop_path
+        label.setGeometry(self.breadcrumb_widget.rect())
+        label.setText(label.fontMetrics().elidedText(text, Qt.ElideLeft, max(0, label.width() - 12)))
+        label.raise_()
+        label.show()
+
     def _handle_external_drop(self, view, event):
         source = event.source()
         if isinstance(source, QWidget) and source.window() is self:
             return False
         data = event.mimeData()
-        if not data.hasUrls():
+        if not data.hasUrls() or not event.possibleActions() & Qt.CopyAction:
             return False
         urls = data.urls()
-        paths = [Path(url.toLocalFile()) for url in urls if url.isLocalFile()]
-        if not paths or len(paths) != len(urls):
+        if not urls or not all(url.isLocalFile() for url in urls):
             return False
-        index = view.indexAt(event.position().toPoint())
+        point = event.position().toPoint()
+        index = view.indexAt(point)
+        over_file = index.isValid() and not self.model.isDir(self._source_index(index))
         destination = self._path(index) if index.isValid() else self._current_dir
-        if destination.is_file():
+        if over_file:
             destination = destination.parent
+        if event.type() != QEvent.Drop:
+            view._show_drop_target(index, point, destination, over_file)
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+            return True
         if not destination.is_dir() or not _is_inside(destination, self._root):
             return False
+        paths = [Path(url.toLocalFile()) for url in urls]
         self._start_import(paths, destination, False)
         event.setDropAction(Qt.CopyAction)
         event.accept()
@@ -491,12 +701,30 @@ class FileBrowserDialog(QDialog):
             return self.model.filePath(source)
         return None
 
+    def _refresh_folder_sizes(self):
+        self._size_generation += 1
+        job = _FolderSizes(self._root, self._size_generation)
+        job.signals.ready.connect(self._apply_folder_sizes)
+        QThreadPool.globalInstance().start(job)
+
+    @Slot(int, object)
+    def _apply_folder_sizes(self, generation, totals):
+        if generation == self._size_generation:
+            self._folder_sizes = totals
+            self.tree.viewport().update()
+            self.list_view.viewport().update()
+
     def _set_view_mode(self, mode):
         self._view_settings.setValue("files/view_mode", mode)
         self.thumbnails.reset(mode >= 2)
         set_list_presentation(self.list_view, mode)
+        if mode % 2:
+            grid = self.list_view.gridSize()
+            self.list_view.setGridSize(grid + QSize(0, self.list_view.fontMetrics().height() + 3))
         self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
         self.list_view.setDragEnabled(True)
+        # QListView.Static can disable drops on the viewport independently of the view.
+        self.list_view.viewport().setAcceptDrops(True)
         self.list_view.viewport().update()
 
     def _set_show_system_files(self, show: bool):
@@ -547,6 +775,9 @@ class FileBrowserDialog(QDialog):
         self._navigate_to(self._current_dir.parent)
 
     def _on_tree_clicked(self, index):
+        if (QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
+                or len(self.tree.selectionModel().selectedRows()) > 1):
+            return
         if self.model.isDir(self._source_index(index)):
             self._navigate_to(self._path(index))
 
@@ -831,6 +1062,7 @@ class FileBrowserDialog(QDialog):
         if not changes.changed:
             return
         self._modified = True
+        self._refresh_folder_sizes()
         self.thumbnails.reset(self.view_mode.currentIndex() >= 2, refresh=True)
         self.list_view.viewport().update()
         self.assets_changed.emit(changes)
@@ -846,21 +1078,7 @@ class FileBrowserDialog(QDialog):
 
         try:
             removed = tuple(name for path in paths for name in self._asset_files(path))
-            changes = AssetChanges(removed=removed, folders_changed=any(path.is_dir() for path in paths))
-            with TemporaryDirectory(prefix=".asset-delete-", dir=self._root.parent) as temp:
-                stage = Path(temp)
-                moved = []
-                try:
-                    for index, path in enumerate(paths):
-                        backup = stage / str(index)
-                        path.rename(backup)
-                        moved.append((backup, path))
-                    if removed:
-                        update_asset_manifest(self._root, changes, stage / "imports.tmp")
-                except Exception:
-                    for backup, original in reversed(moved):
-                        backup.rename(original)
-                    raise
+            changes = remove_assets(self._root, paths, removed)
         except Exception as exc:
             QMessageBox.critical(self, tr("Ошибки удаления"), str(exc))
             return
@@ -951,21 +1169,25 @@ class FileBrowserDialog(QDialog):
             self._import_panel.show()
             return
         task = _AssetImport(self._root, destination or self._current_dir, tuple(paths), move)
-        self._import_task = task
         task.signals.progress.connect(self._on_import_progress)
         task.signals.conflict.connect(self._on_import_conflict)
         task.signals.finished.connect(self._on_import_finished)
+        self._start_file_task(task, "Подготовка импорта…")
+
+    def _start_file_task(self, task, message):
+        self._import_task = task
         for widget in (self._tools, self._browser_pane, self._close_buttons):
             widget.setEnabled(False)
         self._import_panel.show()
         self._import_progress.show()
-        self._cancel_import_btn.show()
+        self._cancel_import_btn.setVisible(isinstance(task, _AssetImport))
         self._cancel_import_btn.setEnabled(True)
-        self._on_import_progress("Подготовка импорта…", 0, 0)
+        self._import_status.setText(message)
+        self._import_progress.setRange(0, 0)
         QThreadPool.globalInstance().start(task)
 
     def _on_import_progress(self, text, current, total):
-        if self._import_task is None or self._import_task.cancelled.is_set():
+        if not isinstance(self._import_task, _AssetImport) or self._import_task.cancelled.is_set():
             return
         self._import_status.setText(text)
         self._import_progress.setRange(0, 100 if total else 0)
@@ -974,14 +1196,14 @@ class FileBrowserDialog(QDialog):
             self._cancel_import_btn.setEnabled(False)
 
     def _cancel_import(self):
-        if self.is_importing:
+        if isinstance(self._import_task, _AssetImport):
             self._import_task.cancelled.set()
             self._cancel_import_btn.setEnabled(False)
             self._import_status.setText("Отмена импорта…")
 
     def _on_import_conflict(self, source, target, can_replace):
         task = self._import_task
-        if task is None or task.cancelled.is_set():
+        if not isinstance(task, _AssetImport) or task.cancelled.is_set():
             return
         message = QMessageBox(QMessageBox.Question, "Совпадение имён", "", parent=self)
         message.setTextFormat(Qt.PlainText)
@@ -1001,7 +1223,7 @@ class FileBrowserDialog(QDialog):
             decisions[replace] = "replace"
         task.answer(decisions.get(chosen), apply_to_all.isChecked())
 
-    def _on_import_finished(self, changes, error):
+    def _finish_file_task(self):
         self._import_task = None
         for widget in (self._tools, self._browser_pane, self._close_buttons):
             widget.setEnabled(True)
@@ -1009,6 +1231,9 @@ class FileBrowserDialog(QDialog):
             self._active_view.setFocus()
         self._cancel_import_btn.hide()
         self._import_progress.hide()
+
+    def _on_import_finished(self, changes, error):
+        self._finish_file_task()
         if error is None:
             self._notify_changes(changes)
             if not self._current_dir.is_dir():
@@ -1032,6 +1257,49 @@ class FileBrowserDialog(QDialog):
             super().closeEvent(event)
 
     # ─────────── imp / model ───────────
+
+    def _create_mix(self, paths):
+        if not paths or self.is_importing:
+            return
+        default = (self._map_path.with_name(self._map_path.stem + "_assets.mix")
+                   if self._map_path else self._root.parent / "assets.mix")
+        dialog = _MixSaveDialog(self, default)
+        try:
+            if dialog.exec() != QDialog.Accepted:
+                return
+            output = Path(dialog.selectedFiles()[0])
+            remove = dialog.remove_files.isChecked()
+        finally:
+            dialog.deleteLater()
+        template = Path(__file__).resolve().parents[1] / "advanced.mix"
+        if not template.is_file():
+            selected, _ = QFileDialog.getOpenFileName(
+                self, tr("Выбрать шаблон MIX"), str(output.parent), tr("MIX контейнер (*.mix)"))
+            if not selected:
+                return
+            template = Path(selected)
+        if self.is_importing or not self._can_import():
+            QMessageBox.warning(self, tr("MIX"), tr("Дождитесь завершения текущей операции с картой."))
+            return
+        task = _MixExport(self._root, paths, output, template, remove)
+        task.signals.finished.connect(self._on_mix_finished)
+        self._start_file_task(task, tr("Сборка MIX…"))
+
+    def _on_mix_finished(self, result, error):
+        output = self._import_task.output
+        self._finish_file_task()
+        if error is not None:
+            self._import_status.setText(str(error))
+            QMessageBox.critical(self, tr("Сборка MIX"), str(error))
+            return
+        count, changes = result
+        if not self._current_dir.is_dir():
+            self._navigate_root()
+        self._notify_changes(changes)
+        message = tr("MIX создан. Файлов: {count}.", count=count)
+        if changes.changed:
+            message += " " + tr("Файлы удалены из карты. Сохраните карту для применения изменений.")
+        self._import_status.setText(f"{message}\n{output}")
 
     def _rebuild_imp(self):
         if self.is_importing or not self._can_import():
@@ -1078,6 +1346,9 @@ class FileBrowserDialog(QDialog):
         add_action("Вырезать", bool(mutable), lambda: self._cut_selection(paths))
         add_action("Вставить сюда", bool(self._clipboard), lambda: self._paste(target))
         menu.addSeparator()
+        if self._save_model_name is None:
+            add_action(tr("Создать MIX…"), bool(paths) and len(mutable) == len(paths),
+                       lambda: self._create_mix(paths))
         add_action("Создать папку…", True, lambda: self._mkdir(target))
         add_action("Переименовать", len(paths) == len(mutable) == 1, lambda: self._rename_selected(paths))
         add_action("Переместить в…", bool(mutable), lambda: self._move_to_dialog(paths))

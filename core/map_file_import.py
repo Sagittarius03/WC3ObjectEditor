@@ -230,3 +230,23 @@ def import_assets(root, destination, sources, cancelled, progress, resolve_confl
             except OSError:
                 pass  # A skipped file or a locked directory may remain.
     return changes
+
+
+def remove_assets(root, paths, removed):
+    """Stage removals until the import table has been updated successfully."""
+    changes = AssetChanges(removed=removed, folders_changed=any(path.is_dir() for path in paths))
+    with TemporaryDirectory(prefix=".asset-delete-", dir=root.parent) as temp:
+        stage = Path(temp)
+        moved = []
+        try:
+            for index, path in enumerate(paths):
+                backup = stage / str(index)
+                path.rename(backup)
+                moved.append((backup, path))
+            if removed:
+                update_asset_manifest(root, changes, stage / "imports.tmp")
+        except Exception:
+            for backup, original in reversed(moved):
+                backup.rename(original)
+            raise
+    return changes

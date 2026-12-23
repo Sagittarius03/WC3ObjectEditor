@@ -150,3 +150,60 @@ def create_system_only_map(source_map: Path | str, extracted_dir: Path | str,
             mix_out.unlink(missing_ok=True)
             raise
     return map_out, mix_out
+
+
+def create_selection_mix(root: Path, paths, output: Path, template: Path, *, remove=False):
+    """Export exactly the selected map resources, retaining map-relative names."""
+    from .map_file_import import AssetChanges, asset_name, is_protected_asset, remove_assets
+
+    root = root.resolve()
+    output = output.resolve()
+    if output.suffix.casefold() != ".mix" or output.is_relative_to(root):
+        raise ValueError("Выберите файл .mix за пределами распакованной карты.")
+    if output.exists():
+        raise FileExistsError("Файл назначения уже существует. Выберите другое имя.")
+    selected = set(paths)
+    paths = sorted(p for p in selected if selected.isdisjoint(p.parents))
+
+    def collect():
+        files = {}
+        folders = []
+
+        def visit(path):
+            if (not path.is_relative_to(root) or path.resolve() != path
+                    or path.is_symlink() or path.is_junction() or is_protected_asset(path, root)):
+                raise ValueError(f"Нельзя включить в MIX системный файл или ссылку: {path}")
+            if path.is_dir():
+                for child in sorted(path.iterdir()):
+                    visit(child)
+                folders.append(path)
+            elif path.is_file():
+                stat = path.stat()
+                files[path] = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
+            else:
+                raise ValueError(f"Файл недоступен: {path}")
+
+        for path in paths:
+            visit(path)
+        return files, folders
+
+    files, folders = collect()
+    if not files:
+        raise ValueError("В выбранных папках нет файлов для MIX.")
+    entries = [(path, asset_name(path, root)) for path in files]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mix_export_", dir=output.parent) as temp:
+        staged = create_embedded_mix(template, Path(temp) / output.name, entries)
+        if output.exists():
+            raise FileExistsError(f"Файл назначения уже существует: {output}")
+        staged.replace(output)
+
+    changes = AssetChanges()
+    if remove:
+        try:
+            if collect() != (files, folders):
+                raise RuntimeError("Выбранные ресурсы изменились во время сборки.")
+            changes = remove_assets(root, paths, tuple(name for _, name in entries))
+        except Exception as exc:
+            raise RuntimeError(f"MIX создан: {output}\nНе удалось удалить файлы из карты: {exc}") from exc
+    return len(entries), changes

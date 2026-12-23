@@ -1159,7 +1159,7 @@ class TerrainEditorDialog(QDialog):
             lambda: self.canvas.setDragMode(QGraphicsView.DragMode.ScrollHandDrag
                 if self.mode.currentData() == "pan" else QGraphicsView.DragMode.NoDrag))
         self.mode.hide()
-        self.mode.currentIndexChanged.connect(self._watch_placement_escape)
+        self._setup_placement_escape()
         for tool, label in (("pan", "Навигация"), ("select", "Выбор")):
             action = add_action(label, tool, lambda key=tool: self.set_tool(key))
             action.setCheckable(True)
@@ -2453,12 +2453,18 @@ class TerrainEditorDialog(QDialog):
             self._was_maximized = self.isMaximized()
             self.showFullScreen()
 
-    def _watch_placement_escape(self):
-        app = QApplication.instance()
-        if self.mode.currentData() == "place":
-            app.installEventFilter(self)
-        else:
-            app.removeEventFilter(self)
+    def _setup_placement_escape(self):
+        # An application-wide Python event filter also wraps Qt Quick's internal
+        # hover targets in WebEngine, which can crash Shiboken during placement.
+        cancel = QAction(self)
+        cancel.setShortcut(QKeySequence(Qt.Key.Key_Escape))
+        cancel.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        cancel.setAutoRepeat(False)
+        cancel.setEnabled(self.mode.currentData() == "place")
+        cancel.triggered.connect(lambda: self.set_tool("select"))
+        self.mode.currentIndexChanged.connect(
+            lambda: cancel.setEnabled(self.mode.currentData() == "place"))
+        self.addAction(cancel)
 
     def update_dock_tabs(self):
         for bar in self.panel_host.findChildren(QTabBar):
@@ -2490,13 +2496,6 @@ class TerrainEditorDialog(QDialog):
             return True
         if isinstance(watched,(QDockWidget,QTabBar)) and event.type()==QEvent.Resize and hasattr(self,"_dock_timer"):
             self._dock_timer.start(0)
-        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
-                and event.key() == Qt.Key.Key_Escape and isinstance(watched, QWidget)
-                and watched.window() is self and self.mode.currentData() == "place"):
-            event.accept()
-            if event.type() == QEvent.Type.KeyPress:
-                self.set_tool("select")
-            return True
         return super().eventFilter(watched, event)
 
     def set_tool(self, key, button=None):

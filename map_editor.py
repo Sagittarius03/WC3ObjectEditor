@@ -4087,14 +4087,14 @@ class MainWindow(QMainWindow):
     def _file_import_busy(self):
         dialog = self._tool_windows.get("files")
         if dialog is not None and dialog.is_importing:
-            self.status.showMessage("Дождитесь завершения импорта файлов карты.", 5000)
+            self.status.showMessage("Дождитесь завершения операции с файлами карты.", 5000)
             return True
         return False
 
     def _open_files(self):
         if self.session is None or self._raise_tool("files"):
             return
-        dlg = FileBrowserDialog(self.session.extracted_dir, self,
+        dlg = FileBrowserDialog(self.session.extracted_dir, self, map_path=self.session.map_path,
                                 can_import=lambda: self._save_task is None and self._open_task is None)
 
         def files_changed():
