@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -17,6 +16,7 @@ import zlib
 from uuid import uuid4
 from core import portals
 from ui.portal_settings import PortalSettings
+from ui.terrain_library import TerrainLibrary
 
 import numpy as np
 
@@ -1002,6 +1002,8 @@ class TerrainEditorDialog(QDialog):
         self._radii.clear()
         self.viewport3d.descriptions.clear()
         self.viewport3d.description_variants.clear()
+        self.library.reload()
+        self._update_object_summary()
         self.refresh_placements()
 
     def read_optional(self, name):
@@ -1053,7 +1055,7 @@ class TerrainEditorDialog(QDialog):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "hint"):
-            self.hint.setVisible(event.size().height() >= 630)
+            self.hint.setVisible(event.size().width() >= 1040)
             compact = event.size().width() < 940
             self.minimap_scroll.setMaximumWidth(195 if compact else 280)
             self._update_minimap_layout(event.size().width())
@@ -1131,6 +1133,7 @@ class TerrainEditorDialog(QDialog):
         root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.setMinimumSize(550, 320)
         actions = self.actions_toolbar = QToolBar(self)
+        actions.setStyleSheet("QToolButton:checked { background:#154f95; color:white; border:1px solid #3986d9; }")
         actions.setMovable(False)
         actions.setFloatable(False)
         actions.setIconSize(QSize(18, 18))
@@ -1160,8 +1163,11 @@ class TerrainEditorDialog(QDialog):
                 if self.mode.currentData() == "pan" else QGraphicsView.DragMode.NoDrag))
         self.mode.hide()
         self._setup_placement_escape()
-        for tool, label in (("pan", "Навигация"), ("select", "Выбор")):
-            action = add_action(label, tool, lambda key=tool: self.set_tool(key))
+        for tool, label in (("pan", "Навигация"), ("select", "Выбор"),
+                            ("move", "Переместить"), ("place", "Разместить")):
+            action = add_action(label, tool, lambda key=tool:
+                                self.pick_object() if key == "place" and not self.rawcode.text()
+                                else self.set_tool(key))
             action.setCheckable(True)
             action.setChecked(self.mode.currentData() == tool)
             self.mode.currentIndexChanged.connect(
@@ -1176,10 +1182,10 @@ class TerrainEditorDialog(QDialog):
         self.view_menu.setIcon(_svg_icon("view", actions.palette().color(QPalette.ColorRole.ButtonText)))
         actions.addAction(self.view_menu.menuAction())
         actions.addSeparator()
-        add_action("Миникарта", "map", self.open_minimap)
+        self.view_menu.addAction("Миникарта…", self.open_minimap)
         add_action("Поставить метку", "pin", lambda: self.set_tool("mark"))
-        add_action("Метки карты", "map", self.open_bookmarks)
-        add_action("Области карты", "select", self.open_regions)
+        self.view_menu.addAction("Метки карты…", self.open_bookmarks)
+        self.view_menu.addAction("Области карты…", self.open_regions)
         self.help_menu = QMenu("Клавиши", self)
         self.help_menu.setIcon(_svg_icon("keyboard", actions.palette().color(QPalette.ColorRole.ButtonText)))
         actions.addAction(self.help_menu.menuAction())
@@ -1384,13 +1390,11 @@ class TerrainEditorDialog(QDialog):
             button.clicked.connect(lambda _checked=False, value=block: self.apply_tile_pathing(value))
             path_form.addRow(button)
         self.install_view_options()
+        actions.insertAction(self.view_menu.menuAction(), self.visibility["grid"])
         self.lock_terrain_action = self.view_menu.addAction("Защитить рельеф от случайных правок")
         self.lock_terrain_action.setCheckable(True)
         self.lock_terrain_action.setChecked(False)
         self.lock_terrain_action.setToolTip("Инструменты кисти не будут менять рельеф, воду и проходимость")
-        self.make_tool_group(object_form, "Размещение", (
-            ("＋", "Разместить", "place"), ("↖", "Выбрать", "select"),
-            ("✥", "Переместить", "move")))
         group_bar = QHBoxLayout()
         for label, action in (("Сгруппировать", self.group_selection), ("Разгруппировать",self.ungroup_selection)):
             button = QPushButton(label)
@@ -1440,10 +1444,15 @@ class TerrainEditorDialog(QDialog):
         type_menu.setIcon(_svg_icon("select", actions.palette().color(QPalette.ColorRole.ButtonText)))
         actions.insertAction(self.view_menu.menuAction(), type_menu.menuAction())
         actions.widgetForAction(type_menu.menuAction()).setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.object_summary = QLabel()
+        self.object_summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.object_summary.setStyleSheet("font-weight:bold; padding:4px")
+        self.object_summary.setTextFormat(Qt.PlainText)
+        object_form.insertRow(0, self.object_summary)
         self.rawcode = QLineEdit()
         self.rawcode.setMaxLength(4)
         object_form.addRow("ID объекта", self.rawcode)
-        pick = QPushButton("Выбрать объект…")
+        pick = QPushButton("Найти в библиотеке  ·  Ctrl+F")
         pick.clicked.connect(self.pick_object)
         object_form.addRow(pick)
         definition = QPushButton("Редактор объекта")
@@ -1616,27 +1625,57 @@ class TerrainEditorDialog(QDialog):
         self.view_menu.addSeparator()
         for dock in self.tool_docks.values():
             self.view_menu.addAction(dock.toggleViewAction())
-        root.addWidget(self.panel_host, 1)
-        self.active_tool = QLabel()
-        self.mode.currentTextChanged.connect(
-            lambda text: self.active_tool.setText(f"Инструмент: {text}"))
-        self.active_tool.setText(f"Инструмент: {self.mode.currentText()}")
-        root.addWidget(self.active_tool)
+        self.library = TerrainLibrary(self.db, self.icon_cache, self._kind_icons, self._ui_settings,
+                                      self._bookmark_setting_key() + "/library")
+        self.library.picked.connect(self._choose_library_object)
+        self.rawcode.textChanged.connect(self._update_object_summary)
+        self.kind.currentIndexChanged.connect(self._update_object_summary)
+        self._update_object_summary()
+        self.library_split = QSplitter(Qt.Vertical)
+        self.library_split.addWidget(self.panel_host)
+        self.library_split.addWidget(self.library)
+        self.library_split.setChildrenCollapsible(False)
+        self.library_split.setStretchFactor(0, 1)
+        self.library_split.setStretchFactor(1, 0)
+        height = self._ui_settings.value("terrain_library_height", 218, type=int)
+        self.library_split.setSizes([520, height])
+        root.addWidget(self.library_split, 1)
+        find = self.view_menu.addAction("Поиск в библиотеке")
+        find.setShortcut("Ctrl+F")
+        self.addAction(find)
+        find.triggered.connect(self.pick_object)
+        footer = QHBoxLayout()
+        root.addLayout(footer)
+        toggle = QToolButton()
+        toggle.setText("Библиотека")
+        toggle.setToolTip("Свернуть или развернуть библиотеку объектов")
+        toggle.clicked.connect(lambda: self.library.setVisible(self.library.isHidden()))
+        footer.addWidget(toggle)
+        self.active_tool = QLabel(self.mode.currentText())
+        self.mode.currentTextChanged.connect(self.active_tool.setText)
+        footer.addWidget(self.active_tool)
         self.status = QLabel()
-        root.addWidget(self.status)
-        self.hint = QLabel(self.CAMERA_HINT)
-        self.hint.setWordWrap(True)
-        self.hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        root.addWidget(self.hint)
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        footer.addWidget(self.status, 2)
+        self.hint = QLabel()
+        self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.mode.currentIndexChanged.connect(self._update_hint)
+        self._update_hint()
+        footer.addWidget(self.hint, 1)
         self.finished.connect(self.viewport3d.close_work)
         self.finished.connect(self._save_panel_layout)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("Применить к карте")
+        buttons.button(QDialogButtonBox.StandardButton.Save).setStyleSheet(
+            "background:#1559ac; color:white; border:1px solid #3986d9; padding:5px 12px")
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
         _set_svg_icon(buttons.button(QDialogButtonBox.StandardButton.Save), "apply")
         _set_svg_icon(buttons.button(QDialogButtonBox.StandardButton.Close), "close")
         buttons.accepted.connect(self.save)
         buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        footer.addWidget(buttons)
+        for button in buttons.buttons():
+            button.setAutoDefault(False)
         fullscreen = QAction("Полноэкранный режим", self)
         fullscreen.setShortcut("F11")
         fullscreen.triggered.connect(self.toggle_full_screen)
@@ -1815,10 +1854,13 @@ class TerrainEditorDialog(QDialog):
 
     def _save_panel_layout(self, *_):
         if hasattr(self, "panel_host"):
+            if not self.library.isHidden():
+                self._ui_settings.setValue("terrain_library_height", self.library.height())
             self._ui_settings.setValue("terrain_panel_layout_v6", self.panel_host.saveState(6))
             self._ui_settings.sync()
 
     def show_all_panels(self):
+        self.library.show()
         for dock in self.tool_docks.values():
             dock.show()
         self.tool_docks["Объекты"].raise_()
@@ -2651,10 +2693,7 @@ class TerrainEditorDialog(QDialog):
     def change_view(self, index):
         self.minimap.update()
         self.viewport3d.activate(index == 0)
-        self.hint.setText(
-            self.CAMERA_HINT
-            if index == 0 else
-            "В режиме «Навигация» двойной щелчок переносит камеру 3D-сцены к выбранной точке.")
+        self._update_hint()
         if index == 1:
             if self.placements_2d_dirty:
                 self.refresh_placements()
@@ -3403,28 +3442,45 @@ class TerrainEditorDialog(QDialog):
         if refresh:
             self.refresh_ground()
 
-    def pick_object(self):
-        from ui.object_list_picker import ObjectListPickerDialog
+    def _update_hint(self):
+        self.hint.setToolTip(self.CAMERA_HINT)
+        if self.mode.currentData() == "place":
+            self.hint.setText("ЛКМ — разместить · Esc — отмена")
+        elif self.views.currentIndex() == 1:
+            self.hint.setText("Двойной щелчок — к точке в 3D")
+        else:
+            self.hint.setText("ПКМ — камера · Колесо — масштаб")
 
-        kind = self.kind.currentData()
-        available = None
-        if kind in ("doodad","destructable"):
-            available = []
-            for obj in self.db.list_standard("destructable")+self.db.list_custom("destructable"):
-                entry = Placement(bytearray(64),False)
-                entry.raw[:4] = obj.object_id.encode("latin1",errors="replace")
-                helper = self.decoration_helper(entry)
-                if helper and kind=="doodad":
-                    available.append(replace(obj,kind="doodad",group_key="Блокираторы и платформы"))
-                elif not helper and kind=="destructable":
-                    available.append(obj)
-            if kind=="doodad":
-                available.extend(self.db.list_standard(kind)+self.db.list_custom(kind))
-        picker = ObjectListPickerDialog(self.db,kind,work_dir=self.root, parent=self, multi=False,
-                                        icon_cache=self.icon_cache,available_objects=available)
-        if picker.exec() == QDialog.DialogCode.Accepted:
-            self.rawcode.setText(picker.selected())
-            self.mode.setCurrentIndex(self.mode.findData("place"))
+    def pick_object(self):
+        self.library.show()
+        self.library.search.setFocus()
+        self.library.search.selectAll()
+
+    def _update_object_summary(self):
+        raw = self.rawcode.text().strip()
+        kind = self.placement_definition_kind(raw)
+        key = f"{kind}:{raw}"
+        obj = self.library.objects.get(key)
+        self.object_summary.setVisible(bool(obj))
+        self.object_summary.setText(obj.display_name if obj else "")
+        self.object_summary.setToolTip(obj.label if obj else "")
+        self.library.active = key if obj else None
+        self.library.results.viewport().update()
+        self.library.quick.viewport().update()
+
+    def _choose_library_object(self, kind, raw):
+        if kind == "destructable":
+            entry = Placement(bytearray(64), False)
+            entry.raw[:4] = raw.encode("latin1", errors="replace")
+            kind = self.selection_kind(entry)
+        if self.selection:
+            self.select_entry(None)
+        self._activate_object_layer(kind)
+        if self.rawcode.text() != raw:
+            self.variation_value.setValue(0)
+        self.rawcode.setText(raw)
+        self.set_tool("place")
+        self.views.currentWidget().setFocus()
 
     def path_profile(self, kind, raw):
         key = kind, raw
