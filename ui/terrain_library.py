@@ -53,6 +53,12 @@ class Objects(QAbstractListModel):
         obj = self.library.objects.get(key)
         if role == Qt.UserRole:
             return key
+        if self.library.is_composition(key):
+            name = key.split(":",1)[1]
+            if role == Qt.DecorationRole:
+                return self.library.workshop.icon(name)
+            if role in (Qt.ToolTipRole, Qt.DisplayRole):
+                return name
         if role == Qt.ToolTipRole:
             if obj:
                 return f"{obj.label} · {KINDS[obj.kind]}\nПКМ — действия с объектом"
@@ -60,6 +66,10 @@ class Objects(QAbstractListModel):
         if role == Qt.DisplayRole:
             return obj.display_name if obj else ("?" if key else "+")
         if role == Qt.DecorationRole and obj:
+            if self.library.thumbs and self.library.thumbs.enabled and obj.kind in ("doodad", "destructable"):
+                thumb = self.library.model_icon(key,obj)
+                if thumb:
+                    return thumb
             cache = self.library.cache
             return cache.get(obj.icon_path) if cache and obj.icon_path else self.library.icons[obj.kind]
 
@@ -385,9 +395,13 @@ def button(layout, text, tip, callback):
 class TerrainLibrary(QWidget):
     picked = Signal(str, str)
 
-    def __init__(self, db, cache, icons, settings, setting_key):
+    def __init__(self, db, cache, icons, settings, setting_key, *, terrain=None):
         super().__init__()
         self.db, self.cache, self.icons = db, cache, icons
+        self.workshop = None
+        self.thumbs = None
+        self.terrain = terrain
+        self.models = {}
         self.settings, self.setting_key = settings, setting_key
         self.active = None
         self.objects = {}
@@ -458,12 +472,19 @@ class TerrainLibrary(QWidget):
         for control in (self.grid, self.lines):
             control.setCheckable(True)
         self.results = ObjectView(self)
-        center.addWidget(self.results)
+        if terrain:
+            from ui.resource_thumbnails import ResourceThumbnails
+            self.thumbs = ResourceThumbnails(self.results,terrain.root,terrain.archives)
+            self.thumbs.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
+            self.thumbs.enabled = True
+        center.addWidget(self.thumbs or self.results)
         self.empty = QLabel("Нет объектов")
         self.empty.setAlignment(Qt.AlignCenter)
         center.addWidget(self.empty, 1)
         tools = QHBoxLayout()
         right.addLayout(tools)
+        self.tools_button = button(tools, "⚒", "Инструменты ландшафта", lambda: None)
+        self.tools_button.setVisible(terrain is not None)
         self.title = QLabel("Быстрая вставка")
         tools.addWidget(self.title)
         self.combo = QComboBox()
@@ -475,6 +496,8 @@ class TerrainLibrary(QWidget):
         button(tools, "⋯", "Изменить набор", self.set_menu)
         button(tools, "⌄", "Свернуть библиотеку", self.hide)
         self.quick = ObjectView(self, True)
+        if self.thumbs:
+            self.thumbs.preview.snapshot_ready.connect(self.quick.viewport().update)
         right.addWidget(self.quick)
         self.combo.currentTextChanged.connect(self.update_set)
         self.quick.model().reset(self.slots())
@@ -491,7 +514,31 @@ class TerrainLibrary(QWidget):
         self.recursive.setText("С подпапками" if self.width() >= 980 else "Влож.")
         self.kind.setMaximumWidth(95 if self.width() < 850 else 170)
 
+    def is_composition(self,key):
+        return bool(self.workshop and key and key.startswith("composition:")
+                    and key[12:] in self.workshop.compositions)
+
+    def toggle_models(self, enabled):
+        self.thumbs.reset(enabled)
+        self.results.viewport().update()
+        self.quick.viewport().update()
+
+    def model_icon(self,key,obj):
+        path = obj.icon_path or ""
+        if path and "worldeditui" not in path.casefold() and "btnregeneration." not in path.casefold():
+            return None
+        if key not in self.models:
+            from core.terrain import Placement
+            p = Placement(bytearray(64), False)
+            p.raw[:4] = obj.object_id.encode("latin1",errors="replace")
+            model = self.terrain.viewport3d.describe(p,obj.kind)[0].split("|")[0]
+            if model and not model.lower().endswith((".mdl",".mdx")):
+                model += ".mdx"
+            self.models[key] = model
+        return self.thumbs.icon(self.models[key]) if self.models[key] else None
+
     def reload(self):
+        self.models.clear()
         rows = [obj for kind in KINDS for obj in self.db.list_all(kind)]
         rows.sort(key=lambda obj: (obj.display_name.casefold().startswith("("), obj.display_name.casefold(), obj.object_id))
         self.objects = {f"{obj.kind}:{obj.object_id}": obj for obj in rows}
@@ -573,7 +620,7 @@ class TerrainLibrary(QWidget):
             keys.sort(key=rank)
         self.results.model().reset(keys)
         self.empty.setVisible(not keys)
-        self.results.setVisible(bool(keys))
+        (self.thumbs or self.results).setVisible(bool(keys))
         if not group and self.scope.startswith("catalog:"):
             self.empty.setText("Объекты находятся в подпапках" if direct and self.nav.groups[self.scope] else "Папка пуста")
         else:
@@ -584,6 +631,9 @@ class TerrainLibrary(QWidget):
             self.choose(self.results.model().keys[0])
 
     def choose(self, key):
+        if self.is_composition(key):
+            self.workshop.activate(key[12:])
+            return
         obj = self.objects.get(key)
         if obj:
             self.active = key
@@ -603,7 +653,7 @@ class TerrainLibrary(QWidget):
         self.save()
 
     def assign(self, row, key, source=None):
-        if key is not None and key not in self.objects:
+        if key is not None and key not in self.objects and not self.is_composition(key):
             return
         slots = self.slots()
         if source is not None:

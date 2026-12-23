@@ -348,15 +348,20 @@ class Placements:
 
     def add(self, rawcode, x, y, z, angle, scale, owner):
         index = max((entry.id for entry in self.entries), default=-1) + 1
+        entry = self.create(rawcode,x,y,z,angle,scale,owner,self.unit_file,index)
+        self.entries.append(entry)
+        return entry
+
+    @staticmethod
+    def create(rawcode, x, y, z, angle, scale, owner, unit_file, index):
         start = struct.pack("<4si7f", _rawcode(rawcode), 0, x, y, z, math.radians(angle),
                             scale, scale, scale)
-        if self.unit_file:
+        if unit_file:
             tail = struct.pack("<Bi2B4i", 2, owner, 0, 0, -1, -1, -1, 0)
             tail += struct.pack("<if10i", 12500, -1., 1, 0, 0, 0, 0, 0, 0, 0, -1, -1)
         else:
             tail = struct.pack("<BBiI", 2, 100, -1, 0)
-        entry = Placement(bytearray(start + tail + struct.pack("<I", index)), self.unit_file)
-        self.entries.append(entry)
+        entry = Placement(bytearray(start + tail + struct.pack("<I", index)), unit_file)
         return entry
 
 

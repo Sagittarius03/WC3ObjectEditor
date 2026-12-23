@@ -1091,7 +1091,7 @@ function recordModelRenderFailure(key,model,error) {
     }
 }
 
-let placementPreview;
+let placementPreview, toolPreview;
 
 function drawObjects(interacting) {
     const markers=[];
@@ -1549,6 +1549,13 @@ function draw() {
         if (!navigating) drawGroundDecals();
     }
     const selected=drawObjects(interacting);
+    if (toolPreview?.[0].length) {
+        const [points,r,g,b,line]=toolPreview, dots=[];
+        for (const [x,y] of points) dots.push(x,y,groundHeight(x,y)+.22,r,g,b,line?5:14);
+        gl.disable(gl.DEPTH_TEST);
+        drawPoints(dots);
+        gl.enable(gl.DEPTH_TEST);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -1660,14 +1667,14 @@ function rayBoxDepth(origin, direction, min, max) {
     return near;
 }
 
-function pickObject(event) {
+function pickObject(event, sample=false) {
     const [nx,ny]=ndc(event);
     const ray=camera.back.map((value,i)=>
         -value+camera.right[i]*nx*camera.aspect/camera.f+camera.up[i]*ny/camera.f);
     let best,bestDepth=Infinity;
     for (const entry of places) {
         const [x,y,z,id,,,,,scales,selected,kind,,startLocation]=entry;
-        if (!selectableObject(entry)) continue;
+        if (sample ? !visibleObject(entry) || ["region","mark"].includes(kind) : !selectableObject(entry)) continue;
         if (kind==="region") {
             const polygon=regionScreenPolygon(entry);
             const rect=canvas.getBoundingClientRect();
@@ -1949,6 +1956,7 @@ canvas.addEventListener("pointermove",event=>{
             if (now-lastHoverUpdate>70) {
                 if (hover) bridge.hoverTerrain(...hover);
                 const entry=pickObject(event);
+                bridge.hoverObject(pickObject(event,true)?.[4] || "");
                 canvas.title=mode==="select" || entry?.[10]==="mark" || entry?.[12] ? (entry?.[5] || "") : "";
                 if (mode==="select") canvas.style.cursor=entry ? "pointer" : "crosshair";
                 lastHoverUpdate=now;
@@ -1993,6 +2001,7 @@ function updateGesture(event, state, force=false) {
 function release(event, canceled=false) {
     if (pointer?.id!==event.pointerId) return;
     const current=pointer;
+    if (mode==="workshop" && current.started && !canceled) bridge.finishStroke();
     if (current.gesture) {
         if (!canceled && current.dragged) updateGesture(event,current,true);
         if (current.gesture==="mapFeatureMove") bridge.endMapFeatureGesture();
@@ -2131,6 +2140,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             }
             schedule();
         });
+        bridge.toolPreview.connect(json=>{toolPreview=JSON.parse(json);schedule();});
         bridge.placementPreview.connect(json=>{placementPreview=JSON.parse(json);schedule();});
         bridge.controls.connect((tool,radius,isSquare)=>{
             if (mode!==tool) placementPreview=null;

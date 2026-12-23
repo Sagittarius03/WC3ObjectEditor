@@ -17,6 +17,8 @@ from uuid import uuid4
 from core import portals
 from ui.portal_settings import PortalSettings
 from ui.terrain_library import TerrainLibrary
+from ui.terrain_workshop import Workshop, layer_key
+from core.landscape_tools import walkable_grid
 
 import numpy as np
 
@@ -52,6 +54,7 @@ PLAYER_COLORS = ("#ff1616", "#3264ff", "#20dbce", "#a642d1", "#ffed19",
                  "#208941", "#95542e")
 
 
+LAYER_FILE = "war3map.editorLayers.json"
 GROUP_FILE = "war3map.editorGroups.json"
 
 
@@ -206,7 +209,7 @@ class TerrainCanvas(QGraphicsView):
             mode = self.editor.mode.currentData()
             locked = (self.editor.lock_terrain_action.isChecked() and
                       mode not in ("select", "place", "move", "pan", "mark"))
-            if mode not in ("select", "mark", "place") and not locked:
+            if mode not in ("select", "mark", "place", "workshop") and not locked:
                 self.editor.checkpoint()
             self.use_brush(event)
             return
@@ -258,6 +261,8 @@ class TerrainCanvas(QGraphicsView):
                     self.editor.select_rect(rect, additive=bool(modifiers & Qt.KeyboardModifier.ShiftModifier))
                 self.selection_start = None
                 self.rubber_band.hide()
+            if self.editor.mode.currentData() == "workshop":
+                self.editor.workshop.finish_stroke()
             self.stroke = False
             return
         super().mouseReleaseEvent(event)
@@ -266,6 +271,10 @@ class TerrainCanvas(QGraphicsView):
 
     def use_brush(self, event):
         point = self.mapToScene(event.position().toPoint())
+        if self.editor.mode.currentData() == "workshop":
+            self.editor.workshop.point(self.editor.world_point(point), self.previous is None)
+            self.previous = point
+            return
         if self.editor.mode.currentData() == "move":
             x, y = self.editor.world_point(point)
             if self.editor.snap_grid.isChecked():
@@ -955,6 +964,10 @@ class TerrainEditorDialog(QDialog):
         self.selected_region = None
         self.marks_visible = self._ui_settings.value(
             self._bookmark_setting_key() + "/visible", True, type=bool)
+        layers = json.loads(self.read_optional(LAYER_FILE) or b"{}")
+        self.layers = layers.get("layers", {})
+        self.layer_members = layers.get("members", {})
+        self.workshop = None
         self.make_ui()
         area = (parent.screen() if parent else self.screen()).availableGeometry()
         width = min(1210, area.width() - 24)
@@ -1156,7 +1169,7 @@ class TerrainEditorDialog(QDialog):
                            ("Граница", "boundary"), ("Убрать границу", "clear_boundary"),
                            ("Блокировать проход", "block"), ("Снять блокировку", "unblock"),
                            ("Разместить объект", "place"), ("Выбрать объект", "select"),
-                           ("Переместить выбранный", "move"), ("Поставить метку", "mark")):
+                           ("Мастер расстановки", "workshop"), ("Переместить выбранный", "move"), ("Поставить метку", "mark")):
             self.mode.addItem(label, key)
         self.mode.currentIndexChanged.connect(
             lambda: self.canvas.setDragMode(QGraphicsView.DragMode.ScrollHandDrag
@@ -1626,8 +1639,27 @@ class TerrainEditorDialog(QDialog):
         for dock in self.tool_docks.values():
             self.view_menu.addAction(dock.toggleViewAction())
         self.library = TerrainLibrary(self.db, self.icon_cache, self._kind_icons, self._ui_settings,
-                                      self._bookmark_setting_key() + "/library")
+                                      self._bookmark_setting_key() + "/library", terrain=self)
         self.library.picked.connect(self._choose_library_object)
+        self.workshop = Workshop(self)
+        self.library.workshop = self.workshop
+        tools = QMenu("Инструменты", self)
+        for index, name in enumerate(Workshop.pages):
+            tools.addAction(name + "…", lambda _=False, i=index: self.workshop.open_page(i))
+        tools.addSeparator()
+        for keys, title, full in (("I","Пипетка",False), ("Shift+I","Пипетка с параметрами",True)):
+            action = tools.addAction(title)
+            action.setShortcut(keys)
+            action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+            self.views.addAction(action)
+            action.triggered.connect(lambda _=False, copy=full: self.sample_object(copy))
+        tools.addAction("Миниатюры моделей", self.library.toggle_models)
+        tools.actions()[-1].setCheckable(True)
+        tools.actions()[-1].setChecked(True)
+        actions.insertAction(self.view_menu.menuAction(), tools.menuAction())
+        actions.widgetForAction(tools.menuAction()).setPopupMode(QToolButton.InstantPopup)
+        self.library.tools_button.setMenu(tools)
+        self.library.tools_button.setPopupMode(QToolButton.InstantPopup)
         self.rawcode.textChanged.connect(self._update_object_summary)
         self.kind.currentIndexChanged.connect(self._update_object_summary)
         self._update_object_summary()
@@ -2398,6 +2430,8 @@ class TerrainEditorDialog(QDialog):
         self.refresh_placements(geometry=True,update_minimap=False,moving=members)
 
     def begin_object_gesture(self, hit, *, rotate=False):
+        if hit is not None and not self.layer_allows(hit):
+            return None
         if hit is not None and not any(hit is entry for entry in self.selection) and (not rotate or not self.selection):
             self.select_entry(hit)
         members = tuple(self._editable_group())
@@ -2502,10 +2536,10 @@ class TerrainEditorDialog(QDialog):
         cancel.setShortcut(QKeySequence(Qt.Key.Key_Escape))
         cancel.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         cancel.setAutoRepeat(False)
-        cancel.setEnabled(self.mode.currentData() == "place")
+        cancel.setEnabled(self.mode.currentData() in ("place","workshop"))
         cancel.triggered.connect(lambda: self.set_tool("select"))
         self.mode.currentIndexChanged.connect(
-            lambda: cancel.setEnabled(self.mode.currentData() == "place"))
+            lambda: cancel.setEnabled(self.mode.currentData() in ("place","workshop")))
         self.addAction(cancel)
 
     def update_dock_tabs(self):
@@ -2715,10 +2749,13 @@ class TerrainEditorDialog(QDialog):
 
     def snapshot(self):
         files = self.terrain.encode(), self.pathing.encode(), self.decoration.encode(), self.units.encode()
-        return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups), json.dumps(self.portals)
+        return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups), json.dumps(self.portals), json.dumps([self.layers,self.layer_members])
 
     def restore(self, state):
-        files, self.managed, self.pending_assets, self.groups, config = state
+        files, self.managed, self.pending_assets, self.groups, config, layers = state
+        self.layers,self.layer_members = json.loads(layers)
+        self.workshop.reset()
+        self.workshop.refresh_layers()
         self.portals = json.loads(config)
         self.portal_pick = None
         terrain, path, decoration, units = (zlib.decompress(raw) for raw in files)
@@ -2897,6 +2934,7 @@ class TerrainEditorDialog(QDialog):
         return color
 
     def refresh_scene(self):
+        self.workshop.overlay = None
         self.canvas.scene().clear()
         self.canvas.scene().setSceneRect(0,0,self.terrain.width-1,self.terrain.height-1)
         self.ground = TerrainSurface(self)
@@ -2954,7 +2992,7 @@ class TerrainEditorDialog(QDialog):
             return
         scene = self.canvas.scene()
         for item in scene.items():
-            if item != self.ground:
+            if item != self.ground and item is not self.workshop.overlay:
                 scene.removeItem(item)
         for layer, files, color, radius in (
             ("doodads", self.decoration, "#bac8a8", .20), ("units", self.units, "#ffe392", .51)
@@ -2963,6 +3001,8 @@ class TerrainEditorDialog(QDialog):
                 continue
             path = QPainterPath()
             for entry in files.entries:
+                if not self.layer_allows(entry, view=True):
+                    continue
                 x,y = self.scene_point(*entry.xy)
                 helper = self.decoration_helper(entry)
                 if helper:
@@ -3068,7 +3108,7 @@ class TerrainEditorDialog(QDialog):
         end = min(len(source), state["index"] + 350)
         kind, query, rows = state["kind"], state["query"], state["rows"]
         for entry in source[state["index"]:end]:
-            if self.selection_kind(entry) != kind:
+            if not self.layer_allows(entry) or self.selection_kind(entry) != kind:
                 continue
             name_key = kind, entry.rawcode
             if name_key not in self._placed_name_cache:
@@ -3777,7 +3817,47 @@ class TerrainEditorDialog(QDialog):
                 return
         self.select_entry(self.object_at(point), additive=additive)
 
-    def object_at(self, point):
+    def layer_allows(self, entry, *, view=False):
+        if not self.layer_members:
+            return True
+        flags = self.layers.get(self.layer_members.get(layer_key(entry)))
+        return not flags or (not flags["hidden"] and (view or not flags["locked"]))
+
+    def walkable_grid(self, move, radius):
+        t = self.terrain
+        cells = np.frombuffer(self.pathing.cells,np.uint8).reshape(self._object_paths.shape)
+        grid = walkable_grid(cells,self._object_paths,move,radius,self._decks)
+        boundary = np.frombuffer(t.points,np.uint8).reshape(t.height,t.width,7)[:-1,:-1,4] & 128
+        grid[boundary.repeat(4,0).repeat(4,1) != 0] = False
+        l,r,b,top = self.playable_margins
+        grid[:4*b,:] = False
+        grid[:, :4*l] = False
+        grid[t.height*4-4-4*top:,:] = False
+        grid[:,t.width*4-4-4*r:] = False
+        return grid
+
+    def sample_object(self, full):
+        if self.views.currentIndex() == 0:
+            entry = self.viewport3d.entries.get(getattr(self.viewport3d, "hover_key", ""))
+        else:
+            entry = self.object_at(QPointF(*self.last_location), all_types=True)
+        entry = entry or self.selected
+        if entry is None:
+            self.status.setText("Наведите указатель на объект")
+            return
+        key = self._placement_kind(entry) + ":" + entry.rawcode
+        if key not in self.library.objects:
+            self.status.setText("Объект отсутствует в библиотеке")
+            return
+        self.library.choose(key)
+        if full:
+            self.angle.setValue(entry.angle % 360)
+            self._show_placement_scales(entry)
+            self.variation_value.setValue(entry.variation)
+            if entry.unit_file and self.owner.findData(entry.owner) >= 0:
+                self.owner.setCurrentIndex(self.owner.findData(entry.owner))
+
+    def object_at(self, point, all_types=False):
         # Hit-test in viewport pixels so objects remain equally easy to click
         # when the map is zoomed far in or out.
         click = self.canvas.mapFromScene(point)
@@ -3787,19 +3867,21 @@ class TerrainEditorDialog(QDialog):
             screen = self.canvas.mapFromScene(QPointF(x, y))
             return (screen-click).manhattanLength()
 
-        closest = min(self._visible_selectable_entries(), key=distance, default=None)
+        closest = min(self._visible_selectable_entries(all_types), key=distance, default=None)
         return closest if closest is not None and distance(closest) <= 16 else None
 
-    def _visible_selectable_entries(self):
-        if self.kind.currentData() in ("region", "mark"):
+    def _visible_selectable_entries(self, all_types=False):
+        if not all_types and self.kind.currentData() in ("region", "mark"):
             return []
         entries = []
         for layer, files in (("units", self.units), ("doodads", self.decoration)):
             if not self.visibility[layer].isChecked():
                 continue
             for entry in files.entries:
+                if not self.layer_allows(entry):
+                    continue
                 kind = self.selection_kind(entry)
-                if not self.mixed.isChecked() and kind != self.kind.currentData():
+                if not all_types and not self.mixed.isChecked() and kind != self.kind.currentData():
                     continue
                 if not self.visibility["helpers"].isChecked() and self.decoration_helper(entry):
                     continue
@@ -3872,7 +3954,7 @@ class TerrainEditorDialog(QDialog):
                 entries = [e for files in (self.units,self.decoration) for e in files.entries
                            if group_key(e) in missing] + entries
         selected = {id(entry): entry for entry in self.selection} if additive else {}
-        selected.update((id(entry), entry) for entry in entries)
+        selected.update((id(entry), entry) for entry in entries if self.layer_allows(entry))
         self.selection = list(selected.values())
         self.selected = self.selection[-1] if self.selection else None
         if self.selected:
@@ -4008,6 +4090,7 @@ class TerrainEditorDialog(QDialog):
         removed = {group_key(e) for e in entries}
         self.groups = [g-removed for g in self.groups if len(g-removed)>1]
         for e in entries:
+            self.layer_members.pop(layer_key(e),None)
             if e.unit_file:
                 self.units.entries.remove(e)
                 self.portals["rules"] = {k: v for k,v in self.portals["rules"].items()
@@ -4121,6 +4204,8 @@ class TerrainEditorDialog(QDialog):
             updated = update_start_locations(script, changed_starts)
             if updated != script:
                 payloads["war3map.j"] = updated
+        if self.layers or self.read_optional(LAYER_FILE):
+            payloads[LAYER_FILE] = json.dumps(dict(layers=self.layers, members=self.layer_members)).encode()
         if self.groups or self.read_optional(GROUP_FILE):
             payloads[GROUP_FILE] = json.dumps([sorted(g) for g in self.groups]).encode()
         if self.portals["rules"] or not self.portals["auto"] or self.read_optional(portals.FILE):

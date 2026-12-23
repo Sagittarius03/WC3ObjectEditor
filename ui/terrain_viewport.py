@@ -197,6 +197,7 @@ class TerrainBridge(QObject):
     grid = Signal(str)
     gridPatch = Signal(str)
     placementPreview = Signal(str)
+    toolPreview = Signal(str)
     placements = Signal(str)
     placementTransforms = Signal(str)
     tile = Signal(int, str, str, bool)
@@ -323,6 +324,14 @@ class TerrainBridge(QObject):
         if self.viewport.editor.minimap is not None:
             self.viewport.editor.minimap.update()
 
+    @Slot(str)
+    def hoverObject(self, key):
+        self.viewport.hover_key = key
+
+    @Slot()
+    def finishStroke(self):
+        self.viewport.editor.workshop.finish_stroke()
+
     @Slot(float, float)
     def hoverTerrain(self, x, y):
         editor = self.viewport.editor
@@ -338,6 +347,9 @@ class TerrainBridge(QObject):
         if not editor.canvas.sceneRect().contains(point):
             return
         mode = editor.mode.currentData()
+        if mode == "workshop":
+            editor.workshop.point(editor.world_point(point),begin)
+            return
         if editor.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan", "mark"):
             return
         if mode == "mark":
@@ -421,7 +433,7 @@ class TerrainBridge(QObject):
                 RegionEditorDialog(editor, editor, selected_key=region_id).exec()
             return
         entry = self.viewport.entries.get(key)
-        if entry is not None and (editor.mixed.isChecked() or editor.selection_kind(entry) == editor.kind.currentData()):
+        if entry is not None and editor.layer_allows(entry) and (editor.mixed.isChecked() or editor.selection_kind(entry) == editor.kind.currentData()):
             if entry not in editor.selection:
                 editor.select_entry(entry)
             QTimer.singleShot(0, editor, editor.edit_selection)
@@ -1081,6 +1093,8 @@ class TerrainViewport(QWidget):
         visible = []
         show_helpers = self.editor.visibility["helpers"].isChecked()
         for px, py, key, entry in nearby:
+            if not self.editor.layer_allows(entry,view=True):
+                continue
             description = self.describe(entry)
             helper = self.editor.decoration_helper(entry)
             if not show_helpers and helper:
