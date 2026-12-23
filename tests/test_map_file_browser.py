@@ -23,7 +23,7 @@ class MapFileBrowserTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "map"
+        self.root = Path(tmp.name).resolve() / "map"
         self.folder = self.root / "folder"
         (self.folder / "nested").mkdir(parents=True)
         (self.folder / "nested" / "data.txt").write_bytes(b"a" * 1536)
@@ -108,7 +108,7 @@ class MapFileBrowserTests(unittest.TestCase):
         output = self.root.parent / "addon.mix"
         save = _MixSaveDialog(self.dialog, output)
         self.assertFalse(save.remove_files.isChecked())
-        self.assertEqual(save.selectedFiles(), [str(output)])
+        self.assertEqual([Path(name) for name in save.selectedFiles()], [output])
         for view in (self.dialog.list_view, self.dialog.tree):
             view.clearSelection()
             for path, modifier in ((self.root / "empty.txt", Qt.NoModifier),

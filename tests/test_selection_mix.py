@@ -14,7 +14,7 @@ class SelectionMixTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name)
+        base = Path(tmp.name).resolve()
         self.root = base / "map"
         self.folder = self.root / "Models"
         self.model = self.folder / "Sub" / "sample.mdx"
