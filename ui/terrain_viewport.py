@@ -21,6 +21,14 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QPlainTextEdit
 from core.terrain import TILE_SIZE
 from ui.model_preview import _under, _ModelLoad, _TextureLoad, local_model_view
 
+START_MODEL = r"Objects\StartLocation\StartLocation.mdx"
+START_HALLS = {
+    1: r"Buildings\Human\TownHall\TownHall.mdx",
+    2: r"Buildings\Orc\GreatHall\GreatHall.mdx",
+    3: r"Buildings\Undead\Necropolis\Necropolis.mdx",
+    4: r"Buildings\NightElf\TreeofLife\TreeofLife.mdx",
+}
+
 
 def packed(data):
     return base64.b64encode(data).decode("ascii")
@@ -883,6 +891,8 @@ class TerrainViewport(QWidget):
 
     @staticmethod
     def scene_scales(entry, scale):
+        if entry.rawcode == "sloc":
+            return [1., 1., 1.]
         return [value * scale if math.isfinite(value * scale) else 1. for value in entry.scales]
 
     def placement_height(self, entry):
@@ -963,6 +973,8 @@ class TerrainViewport(QWidget):
 
     def describe(self, entry, kind_hint=None):
         raw = entry.rawcode
+        if raw == "sloc":
+            return START_MODEL, raw, 1., (0, ""), "", [1., 1., 1.], None, None
         identity = (entry.unit_file, raw, (kind_hint or self.editor.managed.get(entry.id)) if entry.unit_file else None)
         variant = struct.unpack_from("<I", entry.raw, 4)[0] if not entry.unit_file else 0
         variant_key = identity, variant
@@ -1112,9 +1124,15 @@ class TerrainViewport(QWidget):
         # and then the placements nearest the camera.
         ordered = sorted(visible, key=lambda row: id(row[3]) not in selected_entries)
         keep = {}
+        halls = {}
         for _, _, _, entry, (path, _, _, replacement, animation, _, _, _), helper in ordered:
-            if entry.rawcode == "sloc" or helper:
+            if helper:
                 continue
+            if entry.rawcode == "sloc":
+                race = self.editor.player_races.get(entry.owner)
+                hall = START_HALLS.get(race, START_HALLS[1])
+                halls[entry.owner] = (hall.casefold(), (0, ""), "")
+                keep.setdefault(halls[entry.owner], False)
             if path:
                 keep.setdefault((path.casefold(), replacement, animation),
                                 id(entry) in selected_entries)
@@ -1139,6 +1157,7 @@ class TerrainViewport(QWidget):
                 self._uses_world_xy_scale(path),
                 self.editor.portal_target(entry) if selected else None,
                 self.editor.collision_radius(entry)/TILE_SIZE if selected else 0,
+                model_keys[halls[entry.owner]] if entry.rawcode == "sloc" else None,
             ])
         editor = self.editor
         if editor.marks_visible:

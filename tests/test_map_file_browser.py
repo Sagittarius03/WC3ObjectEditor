@@ -6,13 +6,15 @@ import unittest
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QMimeData, QUrl, Qt
-from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent
+from PySide6.QtCore import QMimeData, QPoint, QUrl, Qt
+from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent, QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
-from ui.file_browser import FileBrowserDialog, _MixSaveDialog
+from ui.file_browser import FileBrowserDialog, _MixSaveDialog, _SkinDialog
 from core.map_file_import import AssetChanges
+from core.release_optimizer import read_import_table
+from utils.model_textures import ModelTextureData
 
 
 class MapFileBrowserTests(unittest.TestCase):
@@ -186,3 +188,90 @@ class MapFileBrowserTests(unittest.TestCase):
         dialog.search_edit.setText("war3map")
         self.assertEqual(dialog.search_model.rowCount(), 0)
         self.assertTrue(dialog.search_count.text())
+
+    def test_wheel_scrolls_lists_and_tiles(self):
+        dialog = self.dialog
+        for i in range(100):
+            (self.root / f"skin_{i:03}.blp").touch()
+        self.wait_for(lambda: dialog.proxy.rowCount(dialog.list_view.rootIndex()) == 102)
+
+        def scroll(view):
+            bar = view.verticalScrollBar()
+            self.wait_for(lambda: bar.maximum() > 120)
+            bar.setValue(0)
+            point = view.viewport().rect().center()
+            event = QWheelEvent(point, view.viewport().mapToGlobal(point), QPoint(), QPoint(0, -120),
+                                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+            QApplication.sendEvent(view.viewport(), event)
+            self.assertGreaterEqual(bar.value(), 100)
+
+        for mode in range(4):
+            dialog.view_mode.setCurrentIndex(mode)
+            QTest.qWait(40)
+            scroll(dialog.list_view)
+        scroll(dialog.tree)
+        dialog._refresh_folder_sizes()
+        dialog.search_edit.setText("skin_")
+        self.wait_for(lambda: dialog.search_model.rowCount() == 100)
+        scroll(dialog.search_results)
+
+    def test_create_skin_only_changes_chosen_slot_and_registers_new_file(self):
+        model = self.root / "base.mdl"
+        original = (b'Textures 3 { Bitmap { Image "First.blp", } Bitmap { ReplaceableId 1, }'
+                    b' Bitmap { Image "Second.blp", } }')
+        model.write_bytes(original)
+        skin = self.folder / "new.BLP"
+        skin.write_bytes(b"skin")
+        target = self.root / "copy.mdl"
+        dialog = self.dialog
+        changes = []
+        dialog.assets_changed.connect(changes.append)
+
+        def select_slot(chooser):
+            self.assertEqual(chooser.slot.count(), 2)
+            chooser.slot.setCurrentIndex(1)
+            return chooser.DialogCode.Accepted
+
+        def choose_destination(browser):
+            browser.selected_model_path = target
+            return browser.DialogCode.Accepted
+
+        with patch("ui.model_picker.pick_model", return_value=model.name), \
+                patch("ui.model_preview.ModelPreview.load"), \
+                patch.object(_SkinDialog, "exec", select_slot), \
+                patch.object(FileBrowserDialog, "exec", choose_destination):
+            dialog._create_skin_model(skin)
+        self.assertEqual(model.read_bytes(), original)
+        self.assertEqual([s.path for s in ModelTextureData(target.read_bytes()).slots],
+                         ["First.blp", "", r"folder\new.BLP"])
+        self.assertEqual(changes, [AssetChanges(added=("copy.mdl",))])
+        self.assertIn("copy.mdl", [name for _, name in read_import_table(self.root / "war3map.imp")[1]])
+        with self.assertRaises(FileExistsError):
+            dialog._save_skin_model(model, b"changed")
+        self.assertEqual(model.read_bytes(), original)
+
+    def test_skin_action_from_folder_tree_and_search_only_for_one_blp(self):
+        browser = self.dialog
+        skin = self.root / "Skin.BLP"
+        skin.touch()
+        browser._notify_changes(AssetChanges(added=(skin.name,)))
+        self.wait_for(lambda: self.index(skin).isValid() and any(
+            name == skin.name for name, *_ in browser._search_files or []))
+        calls = []
+
+        def inspect(menu, _point):
+            actions = [action for action in menu.actions() if action.text() == "Создать модель на основании"]
+            calls.append(len(actions))
+            if actions:
+                actions[0].trigger()
+
+        with patch.object(QMenu, "exec", inspect), patch.object(browser, "_create_skin_model") as create:
+            for view in (browser.tree, browser.list_view):
+                for path in (self.root / "empty.txt", skin):
+                    browser._file_menu(view, view.visualRect(self.index(path)).center())
+            browser.search_edit.setText("Skin.BLP")
+            self.app.processEvents()
+            view = browser.search_results
+            browser._file_menu(view, view.visualRect(browser.search_model.index(0)).center())
+            self.assertEqual(calls, [0, 1, 0, 1, 1])
+            self.assertEqual([args.args[0] for args in create.call_args_list], [skin] * 3)

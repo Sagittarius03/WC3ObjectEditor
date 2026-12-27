@@ -7602,7 +7602,7 @@
 				if (typeof ReflectionsTextureID !== "undefined") this.rendererData.materialLayerReflectionTextureID[materialId][layerId] = typeof ReflectionsTextureID === "number" ? ReflectionsTextureID : this.interp.num(ReflectionsTextureID);
 			}
 		}
-		render(mvMatrix, pMatrix, { wireframe, env, levelOfDetail = 0, useEnvironmentMap = false, shadowMapTexture, shadowMapMatrix, shadowBias, shadowSmoothingStep, depthTextureTarget, previewTint = [1, 1, 1], previewDirection = [0, 0, 1], previewDiffuse = false, previewGlow = 1, previewAmbient = null, previewSun = null }) {
+		render(mvMatrix, pMatrix, { wireframe, env, levelOfDetail = 0, useEnvironmentMap = false, shadowMapTexture, shadowMapMatrix, shadowBias, shadowSmoothingStep, depthTextureTarget, previewTint = [1, 1, 1], previewDirection = [0, 0, 1], previewDiffuse = false, previewGlow = 1, previewAmbient = null, previewSun = null, previewOpacity = 1 }) {
 			if (depthTextureTarget && !this.isHD) return;
 			if (this.device) {
 				if (this.gpuMultisampleTexture.width !== this.canvas.width || this.gpuMultisampleTexture.height !== this.canvas.height) {
@@ -7967,7 +7967,7 @@
                     this.gl.uniform1f(this.shaderProgramLocations.previewProfile,
                         previewAmbient && previewSun && !(layer.Shading & LayerShading.Unshaded) && !luminous ? 1 : 0);
                     this.gl.uniform1f(this.shaderProgramLocations.previewGlow, luminous ? previewGlow : 1);
-                    this.setLayerProps(layer, this.rendererData.materialLayerTextureID[materialID][j], this.rendererData.geosetAlpha[i]);
+                    this.setLayerProps(layer, this.rendererData.materialLayerTextureID[materialID][j], this.rendererData.geosetAlpha[i] * previewOpacity);
 					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.vertexBuffer[i]);
 					this.gl.vertexAttribPointer(this.shaderProgramLocations.vertexPositionAttribute, 3, this.gl.FLOAT, false, 0, 0);
 					this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.normalBuffer[i]);

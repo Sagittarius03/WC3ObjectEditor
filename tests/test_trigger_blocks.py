@@ -220,6 +220,26 @@ class ProjectTests(unittest.TestCase):
         disabled.touch(i, enabled=True)
         self.assertIn("InitTrig_Example", self.save(disabled).script)
 
+    def test_jngp_melee_initialization_survives_f9_and_a_missing_initializer(self):
+        name = "Иниц. сражения"
+        index = self.p.add_gui(name, 1, [Block(0, "MapInitializationEvent"), Block(2, "DoNothing")])
+        symbol = self.p.triggers[index].symbol
+        legacy = "_" * len(name.encode()) + "u"
+        code = self.p.assemble(self.p.source)[0].replace(symbol, legacy)
+        # Classic maps can encode the GUI event with a zero custom-text run flag.
+        from dataclasses import replace
+        self.p.triggers[index] = replace(self.p.triggers[index], run_on_init=False)
+        self.p.write(self.p.source, code.encode())
+        for script in (code, BASE):
+            self.script.write_bytes(script.encode())
+            project = self.open()
+            rebuilt = project.assemble(project.source)[0]
+            self.assertIn(f"trigger gg_trg_{symbol}", rebuilt)
+            self.assertEqual(rebuilt.count(f"call InitTrig_{symbol}()"), 1)
+            self.assertEqual(rebuilt.count(f"call ConditionalTriggerExecute(gg_trg_{symbol})"), 1)
+            self.assertEqual(rebuilt.count("call DoNothing()"), 1)
+            self.assertNotIn(legacy, rebuilt)
+
     def test_conversion_and_restore(self):
         i = self.add()
         for vjass in (False, True):

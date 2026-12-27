@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QFileDialog, QInputDialog, QMessageBox, QLineEdit,
     QDialogButtonBox, QFileIconProvider, QFileSystemModel, QAbstractItemView, QSplitter,
     QWidget, QMenu, QToolButton, QCheckBox, QPlainTextEdit, QScrollArea, QProgressBar,
-    QStyle, QStyleOptionViewItem,
+    QComboBox, QStyle, QStyleOptionViewItem,
 )
 
 from core.mpq import _write_imp
@@ -29,6 +29,7 @@ from core.map_split import create_selection_mix
 from utils.blp import decode_blp_file
 from utils.i18n import language, tr
 from utils.settings import AppSettings
+from utils.model_textures import ModelTextureData
 from ui.resource_thumbnails import (
     ResourceThumbnailDelegate, ResourceThumbnails, set_list_presentation, view_selector,
 )
@@ -406,6 +407,49 @@ class _MapDropListView(_MapDropMixin, QListView):
 
 # ─────────────────────────── dialog ───────────────────────────
 
+class _SkinDialog(QDialog):
+    """Preview one replaced texture slot without writing to the original model."""
+
+    def __init__(self, parent, model_path, data, source, skin, archives):
+        from ui.model_preview import ModelPreview
+
+        super().__init__(parent)
+        self.setWindowTitle(tr("Создать модель на основании"))
+        self.resize(680, 600)
+        self.model = ModelTextureData(data)
+        self.slot = QComboBox()
+        for i, texture in enumerate(self.model.slots):
+            if not texture.replaceable_id and texture.path:
+                self.slot.addItem(f"{i + 1} · {texture.path}", i)
+        if not self.slot.count():
+            raise ValueError(tr("У модели нет файловых текстур для замены."))
+        self.preview = ModelPreview(parent._root, archives, self, embedded=True)
+        self.finished.connect(self.preview.clear)
+        layout = QVBoxLayout(self)
+        for text in (tr("Модель · {path}", path=model_path), tr("Новый скин · {path}", path=skin)):
+            label = QLabel(text)
+            label.setTextFormat(Qt.PlainText)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        layout.addWidget(QLabel(tr("Какую текстуру заменить?")))
+        layout.addWidget(self.slot)
+        layout.addWidget(self.preview, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText(tr("Сохранить копию…"))
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        def show_skin():
+            paths = [texture.path for texture in self.model.slots]
+            paths[self.slot.currentData()] = skin
+            self.content = self.model.render(paths)
+            self.preview.load(model_path, model_data=self.content, source=source)
+
+        self.slot.currentIndexChanged.connect(show_skin)
+        show_skin()
+
+
 class FileBrowserDialog(QDialog):
     assets_changed = Signal(object)
 
@@ -625,6 +669,9 @@ class FileBrowserDialog(QDialog):
         self._active_view = self.list_view
         for view in (self.tree, self.list_view, self.search_results):
             view.installEventFilter(self)
+            if view is not self.list_view:
+                view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+                view.verticalScrollBar().setSingleStep(max(48, view.fontMetrics().height() * 3))
         self._setup_actions()
         self._navigate_to(self._root)
         imported_dir = self._root / "war3mapImported"
@@ -793,6 +840,10 @@ class FileBrowserDialog(QDialog):
         if mode % 2:
             grid = self.list_view.gridSize()
             self.list_view.setGridSize(grid + QSize(0, self.list_view.fontMetrics().height() + 3))
+        self.list_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        step = max(48, self.list_view.fontMetrics().height() * 3,
+                   self.list_view.gridSize().height() // 2, self.list_view.iconSize().height())
+        self.list_view.verticalScrollBar().setSingleStep(step)
         self.list_view.setDragDropMode(QAbstractItemView.DragDrop)
         self.list_view.setDragEnabled(True)
         # QListView.Static can disable drops on the viewport independently of the view.
@@ -1348,6 +1399,61 @@ class FileBrowserDialog(QDialog):
 
     # ─────────── imp / model ───────────
 
+    def _create_skin_model(self, path):
+        from ui.model_picker import pick_model
+        from ui.model_preview import shared_assets
+
+        if self.is_importing or not self._can_import():
+            return
+        selected = pick_model(self, "", self._root, pick_only=True)
+        if not selected:
+            return
+        archives = AppSettings().discovered_game_mpqs()
+        try:
+            data, *source = shared_assets(self._root, archives).model(selected, Event())
+            dialog = _SkinDialog(self, selected, data, source, asset_name(path, self._root), archives)
+            try:
+                if dialog.exec() != QDialog.Accepted:
+                    return
+                suffix = ".mdx" if dialog.model.binary else ".mdl"
+                content = dialog.content
+            finally:
+                dialog.deleteLater()
+            stem = Path(selected.replace("\\", "/")).stem
+            browser = FileBrowserDialog(self._root, self, can_import=self._can_import,
+                                        save_model_name=f"{stem}_{path.stem}{suffix}")
+            browser.assets_changed.connect(self._notify_changes)
+            try:
+                if browser.exec() != QDialog.Accepted or browser.selected_model_path is None:
+                    return
+                target = browser.selected_model_path
+            finally:
+                browser.deleteLater()
+            if target.suffix.casefold() != suffix:
+                raise ValueError(tr("Расширение копии должно быть {extension}.", extension=suffix))
+            if not path.is_file() or not _is_inside(path, self._root):
+                raise ValueError(tr("Выбранная текстура больше не доступна в карте."))
+            self._save_skin_model(target, content)
+        except FileNotFoundError as error:
+            QMessageBox.warning(self, tr("Создать модель на основании"),
+                                str(error) or tr("Модель не найдена."))
+        except (OSError, ValueError, ImportCancelled) as error:
+            QMessageBox.warning(self, tr("Создать модель на основании"), str(error))
+
+    def _save_skin_model(self, target, content):
+        if self.is_importing or not self._can_import():
+            raise ValueError(tr("Дождитесь окончания операции с картой."))
+
+        def conflict(*_):
+            raise FileExistsError(tr("Файл уже существует. Выберите другое имя."))
+
+        with TemporaryDirectory(dir=self._root.parent) as folder:
+            staged = Path(folder) / target.name
+            staged.write_bytes(content)
+            changes = import_assets(self._root, target.parent, [staged], Event(), lambda *_: None, conflict)
+        self._notify_changes(changes)
+        self._show_in_folder(target)
+
     def _create_mix(self, paths):
         if not paths or self.is_importing:
             return
@@ -1432,6 +1538,11 @@ class FileBrowserDialog(QDialog):
 
         if view is self.search_results and path is not None:
             add_action(tr("Показать в папке"), True, lambda: self._show_in_folder(path))
+        if (self._save_model_name is None and path is not None and path.is_file()
+                and path.suffix.casefold() == ".blp"):
+            add_action(tr("Создать модель на основании"), not self.is_importing and self._can_import(),
+                       lambda: self._create_skin_model(path))
+            menu.addSeparator()
         add_action("Копировать", bool(mutable), lambda: self._copy_selection(paths))
         add_action(tr("Копировать расположение"), len(paths) == 1,
                    lambda _checked=False, selected=path: self._copy_location(selected))

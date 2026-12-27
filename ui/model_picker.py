@@ -108,7 +108,7 @@ class ModelPickerDialog(QDialog):
 
     def __init__(self, current_value: str = "",
                  extracted_dir: Path | None = None, parent=None, *, animation="",
-                 can_edit_textures=lambda: True):
+                 can_edit_textures=lambda: True, pick_only=False):
         super().__init__(parent)
         self.setWindowTitle(tr("Выбор модели (MDX/MDL)"))
         self.resize(1080, 670)
@@ -121,6 +121,8 @@ class ModelPickerDialog(QDialog):
         self.value_edit = QLineEdit(current_value)
         self.browse_btn = QPushButton(tr("С диска..."))
         self.import_btn = QPushButton(tr("Импортировать в карту..."))
+        if pick_only:
+            self.import_btn.hide()
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText(tr("Фильтр по пути..."))
         self.filter_edit.textChanged.connect(self._apply_filter)
@@ -178,7 +180,7 @@ class ModelPickerDialog(QDialog):
             view.currentItemChanged.connect(self._resource_selected)
             view.itemActivated.connect(self._resource_activated)
 
-        self.preview = ModelPreview(self._root, self._game_mpqs, edit_textures=True,
+        self.preview = ModelPreview(self._root, self._game_mpqs, edit_textures=not pick_only,
                                     can_edit_textures=can_edit_textures)
         self.preview.model_saved.connect(self._model_saved)
         self.preview.model_copied.connect(self._model_copied)
@@ -397,9 +399,9 @@ class ModelPickerDialog(QDialog):
 
 def pick_model(parent, current: str,
                extracted_dir: Path | None, *, animation="", assets_changed=None,
-               can_edit_textures=lambda: True) -> str | None:
+               can_edit_textures=lambda: True, pick_only=False) -> str | None:
     dlg = ModelPickerDialog(current, extracted_dir, parent, animation=animation,
-                            can_edit_textures=can_edit_textures)
+                            can_edit_textures=can_edit_textures, pick_only=pick_only)
     if assets_changed is not None:
         dlg.assets_changed.connect(assets_changed)
     try:

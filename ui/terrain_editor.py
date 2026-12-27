@@ -23,7 +23,7 @@ from core.landscape_tools import walkable_grid
 
 import numpy as np
 
-from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QItemSelection, QItemSelectionModel,
+from PySide6.QtCore import (QAbstractListModel, QByteArray, QEvent, QItemSelection, QItemSelectionModel, QSignalBlocker,
                             QModelIndex, QObject, QPointF, QRect, QRectF, QRunnable, QSize, Qt, Signal, QSettings, QThreadPool, QTime, QTimer, Slot)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QImage, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPalette, QPolygonF
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QKeySequenceEdit,
@@ -37,6 +37,7 @@ from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtSvg import QSvgRenderer
 
 from core.mpq import MPQ, imported_minimaps
+from core.scenario import slot_limit
 from core.terrain import (FILES, PATH_BUILD, PATH_FLY, PATH_WALK, TILE_SIZE,
                           Pathing, Placement, Placements, Terrain, read_tile_catalog,
                           update_player_positions, update_start_locations)
@@ -52,7 +53,28 @@ from core.terrain_texture_cache import decode_terrain_texture
 TILE_RULES = "evialTerrainRules.json"
 PLAYER_COLORS = ("#ff1616", "#3264ff", "#20dbce", "#a642d1", "#ffed19",
                  "#ff8b21", "#36dc30", "#ed79b5", "#a5a5a5", "#9bcbff",
-                 "#208941", "#95542e")
+                 "#208941", "#95542e", "#9b0000", "#0000c3", "#00eaff",
+                 "#be00fe", "#ebcd87", "#f8a48b", "#bfff80", "#dcb9eb",
+                 "#282828", "#ebf0ff", "#00781e", "#a46f33")
+
+START_RADIUS = 235 / TILE_SIZE
+
+
+def start_marker_path(x, y):
+    path = QPainterPath()
+    for i in range(8):
+        angle = i * math.pi / 4
+        c, s = math.cos(angle), math.sin(angle)
+        for j, (r, w) in enumerate(((1., 0), (1.48, -.43), (1.48, -.22),
+                                    (START_RADIUS, -.22), (START_RADIUS, .22),
+                                    (1.48, .22), (1.48, .43))):
+            point = QPointF(x + c*r - s*w, y + s*r + c*w)
+            if j:
+                path.lineTo(point)
+            else:
+                path.moveTo(point)
+        path.closeSubpath()
+    return path
 
 
 LAYER_FILE = "war3map.editorLayers.json"
@@ -1461,32 +1483,16 @@ class TerrainEditorDialog(QDialog):
         definition.clicked.connect(self.focus_object_definition)
         object_form.addRow(definition)
         self.owner = QComboBox()
-        try:
-            player_rows = self.db._db.execute(
-                "SELECT internal, name FROM map_player ORDER BY player_index").fetchall()
-            player_names = {int(internal): (name or "").strip()
-                            for internal, name in player_rows}
-        except Exception:
-            player_names = {}
-        for i in range(12):
-            name = player_names.get(i) or f"Игрок {i+1}"
-            self.owner.addItem(f"{i+1} — {name}", i)
-        self.owner.addItem("Нейтральный враждебный", 12)
-        self.owner.addItem("Нейтральный пассивный", 15)
         owner_label = QLabel("Владелец")
         owner_label.setBuddy(self.owner)
         object_form.addRow(owner_label)
         object_form.addRow(self.owner)
         self.start_menu = QMenu("Начальная позиция игрока", self)
-        for player in player_names:
-            if 0 <= player < 12:
-                label = self.owner.itemText(self.owner.findData(player))
-                self.start_menu.addAction(label, lambda _=False, p=player: self.begin_start(p))
-        start_button = QPushButton("Начальная позиция игрока")
-        start_button.setMenu(self.start_menu)
-        start_button.setEnabled(bool(self.start_menu.actions()))
-        start_button.setToolTip("Выберите игрока и щёлкните по карте. Существующая точка переместится.")
-        object_form.addRow(start_button)
+        self.start_button = QPushButton("Начальная позиция игрока")
+        self.start_button.setMenu(self.start_menu)
+        self.start_button.setToolTip("Выберите игрока и щёлкните по карте. Существующая точка переместится.")
+        object_form.addRow(self.start_button)
+        self.refresh_players(initial=True)
         self._update_owner_editability()
         self.object_x = QDoubleSpinBox(); self.object_y = QDoubleSpinBox(); self.object_z = QDoubleSpinBox()
         for coordinate in (self.object_x, self.object_y, self.object_z):
@@ -3049,7 +3055,8 @@ class TerrainEditorDialog(QDialog):
                     continue
                 if entry.rawcode == "sloc":
                     team_color = PLAYER_COLORS[entry.owner] if 0 <= entry.owner < len(PLAYER_COLORS) else color
-                    marker = scene.addEllipse(x-.67, y-.67, 1.34, 1.34, QPen(QColor(team_color), .19))
+                    marker = scene.addPath(start_marker_path(x, y), QPen(QColor("#282020"), .035),
+                                           QColor(team_color))
                     marker.setToolTip(f"Исходная позиция · игрок {entry.owner+1}")
                     marker.setZValue(1)
                 else:
@@ -3058,7 +3065,8 @@ class TerrainEditorDialog(QDialog):
         for entry in self.selection:
             x,y = self.scene_point(*entry.xy)
             active = entry is self.selected
-            marker = scene.addEllipse(x-.8,y-.8,1.6,1.6,
+            radius = START_RADIUS + .2 if entry.rawcode == "sloc" else .8
+            marker = scene.addEllipse(x-radius,y-radius,2*radius,2*radius,
                 QPen(QColor("#fff0a6" if active else "#65d5ff"),.25 if active else .18))
             marker.setZValue(2)
             if self.path_overlay.isChecked() and (radius := self.collision_radius(entry)/TILE_SIZE):
@@ -3831,6 +3839,29 @@ class TerrainEditorDialog(QDialog):
         self._placement_error = ""
         return True
 
+    def refresh_players(self, *, initial=False):
+        limit = slot_limit(self.db.get_map_info())
+        players = self.db._db.execute(
+            "SELECT internal, name, race FROM map_player ORDER BY player_index").fetchall()
+        self.player_races = {slot: race for slot, _, race in players}
+        names = {slot: (name or "").strip() for slot, name, _ in players}
+        current = self.owner.currentData()
+        with QSignalBlocker(self.owner):
+            self.owner.clear()
+            for slot in range(limit):
+                name = names.get(slot) or f"Игрок {slot + 1}"
+                self.owner.addItem(f"{slot + 1} — {name}", slot)
+            self.owner.addItem("Нейтральный враждебный", limit)
+            self.owner.addItem("Нейтральный пассивный", limit + 3)
+            self.owner.setCurrentIndex(max(0, self.owner.findData(current)))
+        self.start_menu.clear()
+        for slot in names:
+            if 0 <= slot < limit:
+                self.start_menu.addAction(self.owner.itemText(slot), lambda _=False, p=slot: self.begin_start(p))
+        self.start_button.setEnabled(bool(self.start_menu.actions()))
+        if not initial:
+            self.viewport3d.invalidate(objects=True)
+
     def begin_start(self, player):
         if self.apply_selection() is False:
             return
@@ -3956,6 +3987,10 @@ class TerrainEditorDialog(QDialog):
             return (screen-click).manhattanLength()
 
         closest = min(self._visible_selectable_entries(all_types), key=distance, default=None)
+        if closest is not None and closest.rawcode == "sloc":
+            x, y = self.scene_point(*closest.xy)
+            if math.hypot(point.x()-x, point.y()-y) <= START_RADIUS:
+                return closest
         return closest if closest is not None and distance(closest) <= 16 else None
 
     def _visible_selectable_entries(self, all_types=False):

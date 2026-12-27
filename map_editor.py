@@ -73,7 +73,7 @@ from ui.field_editors import (
     populate_choices, DropdownPickerDialog, FlagsPopupDialog,
     StringListDialog,
 )
-from utils.mdx_tools import process_mdx_extraction
+from utils.mdx_tools import process_mdx_extraction, texture_directory, texture_rules
 from utils.spellcheck import attach_spellchecker
 
 from core import portals
@@ -1249,16 +1249,19 @@ class _MdxSignals(QObject):
 
 
 class _MdxTask(QRunnable):
-    def __init__(self, source, destination):
+    def __init__(self, source, destination, texture_dir="Textures", rules_text=""):
         super().__init__()
         self.source = source
         self.destination = destination
+        self.texture_dir = texture_dir
+        self.rules_text = rules_text
         self.signals = _MdxSignals()
 
     def run(self):
         try:
             process_mdx_extraction(
-                self.source, self.destination, self.signals.log.emit)
+                self.source, self.destination, self.signals.log.emit,
+                texture_dir=self.texture_dir, rules_text=self.rules_text)
             self.signals.finished.emit(None)
         except Exception as exc:
             self.signals.finished.emit(exc)
@@ -4047,8 +4050,8 @@ class MainWindow(QMainWindow):
         class MdxDialog(QDialog):
             def __init__(self, parent=None):
                 super().__init__(parent)
-                self.setWindowTitle("Распаковка MDX и фикс текстур")
-                self.resize(650, 480)
+                self.setWindowTitle("Распаковка MDX и настройка текстур")
+                self.resize(720, 540)
                 layout = QVBoxLayout(self)
                 
                 self.src_edit = QLineEdit()
@@ -4078,6 +4081,21 @@ class MainWindow(QMainWindow):
                 
                 layout.addLayout(row1)
                 layout.addLayout(row2)
+                self.settings = QSettings("wc3tools", "map_editor")
+                self.texture_edit = QLineEdit(self.settings.value("mdx/texture_dir", "Textures", type=str))
+                self.texture_edit.setPlaceholderText(r"Например, Models\Units\Skins")
+                folders = QHBoxLayout()
+                folders.addWidget(QLabel("Папка текстур внутри карты"))
+                folders.addWidget(self.texture_edit, 1)
+                layout.addLayout(folders)
+                layout.addWidget(QLabel("Путь задаётся от папки распаковки. Точка означает корень. "
+                                        "Иконки сохраняются в ReplaceableTextures."))
+                self.rules_edit = QPlainTextEdit()
+                self.rules_edit.setMaximumHeight(82)
+                self.rules_edit.setPlaceholderText("Orc*.blp = Units\\Orcs\\Skins\nHuman*.blp = Units\\Human\\Skins")
+                self.rules_edit.setPlainText(self.settings.value("mdx/texture_rules", "", type=str))
+                layout.addWidget(QLabel("Дополнительные папки по имени BLP (необязательно, по одному правилу в строке)"))
+                layout.addWidget(self.rules_edit)
                 layout.addWidget(self.log, 1)
                 layout.addWidget(self.btn_run)
                 
@@ -4111,10 +4129,18 @@ class MainWindow(QMainWindow):
                 if not os.path.isdir(src):
                     QMessageBox.warning(self, tr("Ошибка"), "Исходная папка не найдена")
                     return
-                os.makedirs(dst, exist_ok=True)
+                rules = self.rules_edit.toPlainText()
+                try:
+                    folder = texture_directory(self.texture_edit.text())
+                    texture_rules(rules)
+                except ValueError as exc:
+                    QMessageBox.warning(self, "Папки текстур", str(exc))
+                    return
+                self.settings.setValue("mdx/texture_dir", folder)
+                self.settings.setValue("mdx/texture_rules", rules)
                 self.btn_run.setEnabled(False)
                 self.log.clear()
-                self.job = _MdxTask(src, dst)
+                self.job = _MdxTask(src, dst, folder, rules)
                 self.job.signals.log.connect(self._log)
                 self.job.signals.finished.connect(self._finished)
                 self.pool.start(self.job)
@@ -4546,9 +4572,16 @@ class MainWindow(QMainWindow):
         if self.db is None or self.session is None or self._raise_tool("scenario"):
             return
         from ui.scenario_editor import ScenarioEditor
+
+        def can_apply():
+            trigger = self._tool_windows.get("triggers")
+            return (self._save_task is None and self._open_task is None and not self._file_import_busy()
+                    and not (trigger and trigger.is_compiling))
+
         try:
             dialog = ScenarioEditor(self.db, self.session.extracted_dir, self,
-                                    can_apply=lambda: self._save_task is None)
+                                    can_apply=can_apply,
+                                    write_files=self.session.write_map_files)
         except (OSError, ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, tr("Свойства сценария"), str(error))
             return
@@ -4557,6 +4590,15 @@ class MainWindow(QMainWindow):
             if result == QDialog.Accepted:
                 self._dirty = True
                 self._update_title()
+
+                trigger = self._tool_windows.get("triggers")
+                if dialog.script_change and trigger is not None:
+                    trigger.refresh_scenario(*dialog.script_change)
+                terrain = self._tool_windows.get("terrain")
+                if terrain is not None:
+                    if dialog.script_change and terrain.script == dialog.script_change[0]:
+                        terrain.script = dialog.script_change[1]
+                    terrain.refresh_players()
 
         self._show_tool("scenario", dialog, finished)
 

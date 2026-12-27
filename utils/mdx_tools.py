@@ -1,11 +1,17 @@
 # mdx_tools.py
 from __future__ import annotations
 
+from collections import ChainMap, defaultdict
+from collections.abc import Mapping
+from fnmatch import fnmatchcase
+import filecmp
 import os
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+
+from utils.model_textures import ModelTextureData
 
 try:
     import mpyq
@@ -45,91 +51,57 @@ ICON_PREFIXES = [
     ("SSH",    os.path.join("ReplaceableTextures", "CommandButtons")),
     ("SSC",    os.path.join("ReplaceableTextures", "CommandButtons")),
 ]
-TEXTURE_FIELD_SIZE = 260
 
 
-def is_icon_filename(filename: str) -> bool:
-    name_upper = os.path.splitext(filename)[0].upper()
-    for prefix, _ in ICON_PREFIXES:
-        if name_upper.startswith(prefix):
-            return True
-    return False
+def texture_directory(value: str) -> str:
+    """Normalize a map-relative folder. A single dot means the archive root."""
+    path = PureWindowsPath(value.strip())
+    if (not value.strip() or path.anchor
+            or any(part == ".." or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+                   or any(ord(c) < 32 or c in ':*?"<>|' for c in part) for part in path.parts)):
+        raise ValueError(f"Недопустимая папка текстур «{value}». Укажите путь внутри карты.")
+    return str(path)
 
 
-def blp_target_dir(dest_dir: str, filename: str) -> str:
-    name_upper = os.path.splitext(filename)[0].upper()
+def texture_rules(text: str):
+    rules = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        mask, sep, folder = line.partition("=")
+        if not sep or not mask.strip() or any(c in mask for c in "/\\:"):
+            raise ValueError(f"Строка {number}. Укажите маску имени и папку, например Orc*.blp = Units\\Orcs")
+        rules.append((mask.strip().casefold(), texture_directory(folder)))
+    return rules
+
+
+def blp_target_dir(dest_dir, filename, texture_dir="Textures", rules=()):
+    name = Path(filename).stem.upper()
     for prefix, sub in ICON_PREFIXES:
-        if name_upper.startswith(prefix):
+        if name.startswith(prefix):
             return os.path.join(dest_dir, sub)
-    return os.path.join(dest_dir, "Textures")
+    folder = next((folder for mask, folder in rules if fnmatchcase(filename.casefold(), mask)), texture_dir)
+    return os.path.join(dest_dir, *PureWindowsPath(texture_directory(folder)).parts)
 
 
-def patch_texture_paths_in_bytes(data: bytes, available_textures: set[str]) -> tuple[bytes, int]:
-    buf = bytearray(data)
-    matches = []
-    pos = 0
-    marker = b".blp\x00"
-    while True:
-        idx = buf.find(marker, pos)
-        if idx == -1: break
-        end = idx + len(marker)
-        start = idx
-        while start > 0 and 32 <= buf[start - 1] < 127:
-            start -= 1
-        path_bytes = bytes(buf[start:idx + 4])
-        try:
-            path = path_bytes.decode("ascii")
-        except UnicodeDecodeError:
-            pos = end
-            continue
-        matches.append((start, end, path))
-        pos = end
-
-    changes = 0
-    for start, end, path in matches:
-        filename = path.replace("/", "\\").split("\\")[-1]
-        key = filename.lower()
-        if key not in available_textures:
-            continue
-        new_path = "Textures\\" + filename
-        new_bytes = new_path.encode("ascii") + b"\x00"
-        old_total = end - start
-        if len(new_bytes) <= old_total:
-            write_len = old_total
-        else:
-            write_len = len(new_bytes)
-            if write_len > TEXTURE_FIELD_SIZE:
-                continue
-            ok = True
-            for i in range(end, start + write_len):
-                if i >= len(buf) or buf[i] != 0:
-                    ok = False; break
-            if not ok: continue
-        buf[start:start + len(new_bytes)] = new_bytes
-        for i in range(start + len(new_bytes), start + write_len):
-            buf[i] = 0
-        changes += 1
-    return bytes(buf), changes
-
-
-def patch_all_mdx(dest_dir: str, available_textures: set[str], log_cb=print):
-    mdx_files = []
-    for root, _, files in os.walk(dest_dir):
-        for f in files:
-            if f.lower().endswith(".mdx"):
-                mdx_files.append(os.path.join(root, f))
-    total_paths = 0
-    for full in mdx_files:
-        try:
-            with open(full, "rb") as fp: data = fp.read()
-            new_data, cnt = patch_texture_paths_in_bytes(data, available_textures)
-            if cnt > 0:
-                with open(full, "wb") as fp: fp.write(new_data)
-                total_paths += cnt
-                log_cb(f"  [MDX] {os.path.basename(full)}: правок {cnt}")
-        except Exception as e:
-            log_cb(f"  [MDX] Ошибка {full}: {e}")
-    log_cb(f"Всего исправлено путей: {total_paths}")
+def patch_texture_paths_in_bytes(data, available_textures, texture_dir="Textures"):
+    """Patch only real TEXS entries, preserving flags, replaceables and unrelated chunks."""
+    model = ModelTextureData(data)
+    if not model.binary:
+        raise ValueError("Отсутствует заголовок MDLX.")
+    folder = PureWindowsPath(texture_directory(texture_dir))
+    paths = []
+    for slot in model.slots:
+        original = PureWindowsPath(slot.path)
+        key = original.name.casefold()
+        path = slot.path
+        if not slot.replaceable_id and key.endswith(".blp"):
+            if isinstance(available_textures, Mapping):
+                path = available_textures.get(str(original).casefold(), available_textures.get(key, path))
+            elif key in available_textures:
+                path = str(folder / original.name)
+        paths.append(path)
+    return model.render(paths), sum(path != slot.path for path, slot in zip(paths, model.slots))
 
 
 def extract_archive(p: str, tmp: str):
@@ -138,11 +110,15 @@ def extract_archive(p: str, tmp: str):
         try:
             archive = mpyq.MPQArchive(p)
             for name in archive.files:
+                if isinstance(name, bytes):
+                    name = name.decode("utf-8", errors="replace")
                 if name.startswith("(") and name.endswith(")"): continue
                 data = archive.read_file(name)
                 if data is None: continue
                 safe = name.replace("\\", "/").lstrip("/")
                 out = os.path.join(tmp, safe)
+                if not Path(out).resolve().is_relative_to(Path(tmp).resolve()):
+                    continue
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 with open(out, "wb") as f: f.write(data)
         except Exception as e:
@@ -166,78 +142,92 @@ def extract_archive(p: str, tmp: str):
         except Exception as e: print(f"[TAR] ошибка {p}: {e}")
 
 
-def collect_texture_names(source_dir: str) -> tuple[set[str], set[str]]:
-    all_names, mdx_target = set(), set()
-    for root, _, files in os.walk(source_dir):
-        for file in files:
-            ext = os.path.splitext(file)[1].lower()
-            if ext == ".blp":
-                low = file.lower()
-                all_names.add(low)
-                if not is_icon_filename(file):
-                    mdx_target.add(low)
-            elif ext in ARCHIVE_EXTS:
-                with tempfile.TemporaryDirectory() as tmp:
-                    extract_archive(os.path.join(root, file), tmp)
-                    sa, sm = collect_texture_names(tmp)
-                    all_names |= sa
-                    mdx_target |= sm
-    return all_names, mdx_target
+def _destination(source, folder, name):
+    """Return an unused path or reuse an identical existing file."""
+    candidate = folder / name
+    base = Path(name)
+    number = 0
+    while candidate.exists():
+        if candidate.is_file() and not candidate.is_symlink() and filecmp.cmp(source, candidate, shallow=False):
+            break
+        number += 1
+        candidate = folder / f"{base.stem}_{number}{base.suffix}"
+    return candidate
 
 
-def resolve_conflict(dst_path: str) -> str:
-    base, ext = os.path.splitext(dst_path)
-    i = 1
-    new_path = f"{base}_{i}{ext}"
-    while os.path.exists(new_path):
-        i += 1
-        new_path = f"{base}_{i}{ext}"
-    return new_path
+def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
+                           texture_dir="Textures", rules_text=""):
+    source, dest = Path(source_dir).resolve(), Path(dest_dir).resolve()
+    folder = texture_directory(texture_dir)
+    rules = texture_rules(rules_text)
+    if not source.is_dir() or source == dest:
+        raise ValueError("Укажите разные папки для исходников и результата.")
+    dest.mkdir(parents=True, exist_ok=True)
+    log_cb(f"Папка текстур по умолчанию: {folder}")
+    models = []
+    textures = defaultdict(dict)
+    errors = []
 
+    def scan(root, archive, stage):
+        for current, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if (Path(current) / d).resolve() != dest)
+            for name in sorted(files):
+                path = Path(current) / name
+                ext = path.suffix.casefold()
+                relative = path.relative_to(root)
+                scope = archive / relative.parent
+                if ext in ARCHIVE_EXTS:
+                    log_cb(f"Распаковка: {name}")
+                    with tempfile.TemporaryDirectory() as tmp:
+                        extract_archive(str(path), tmp)
+                        scan(Path(tmp), scope / name, stage)
+                elif ext == ".mdx":
+                    # Archive folders disappear before sibling archives have been scanned.
+                    if archive.parts:
+                        staged = stage / f"{len(models)}.mdx"
+                        shutil.copyfile(path, staged)
+                        path = staged
+                    models.append((path, name, scope))
+                elif ext == ".blp":
+                    target = Path(blp_target_dir(dest, name, folder, rules))
+                    if not target.resolve().is_relative_to(dest):
+                        raise ValueError(f"Папка текстур находится за пределами результата: {target}")
+                    target.mkdir(parents=True, exist_ok=True)
+                    out = _destination(path, target, name)
+                    internal = str(PureWindowsPath(out.relative_to(dest)))
+                    if len(internal.encode("utf-8")) >= 260:
+                        raise ValueError(f"Путь текстуры превышает 259 байт: {internal}")
+                    if not out.exists():
+                        shutil.copy2(path, out)
+                    # Prefer textures from the same source folder/archive in case
+                    # multiple packs contain a skin with the same basename.
+                    for parent in (scope, *scope.parents):
+                        textures[parent].setdefault(name.casefold(), internal)
+                        key = str(PureWindowsPath((scope / name).relative_to(parent))).casefold()
+                        textures[parent].setdefault(key, internal)
 
-def place_file(src: str, filename: str, dest_dir: str, log_cb=print):
-    low = filename.lower()
-    if low.endswith(".mdx"):
-        dst_dir = dest_dir
-    elif low.endswith(".blp"):
-        dst_dir = blp_target_dir(dest_dir, filename)
-    else:
-        return
-
-    os.makedirs(dst_dir, exist_ok=True)
-    dst = os.path.join(dst_dir, filename)
-
-    if os.path.exists(dst):
-        # Если файлы идентичны по размеру, просто пропускаем
-        if os.path.getsize(dst) == os.path.getsize(src):
-            return
-        dst = resolve_conflict(dst)
-
-    shutil.copy2(src, dst)
-
-
-def process_tree(source_dir: str, dest_dir: str, log_cb=print):
-    for root, _, files in os.walk(source_dir):
-        for file in files:
-            src = os.path.join(root, file)
-            ext = os.path.splitext(file)[1].lower()
-            if ext in ARCHIVE_EXTS:
-                log_cb(f"Распаковка: {file}")
-                with tempfile.TemporaryDirectory() as tmp:
-                    extract_archive(src, tmp)
-                    process_tree(tmp, dest_dir, log_cb)
-            else:
-                place_file(src, file, dest_dir, log_cb)
-
-
-def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print):
-    log_cb(f"Сканирую {source_dir} на наличие текстур (BLP)...")
-    avail, mdx_target = collect_texture_names(source_dir)
-    log_cb(f"  .blp всего: {len(avail)}, для MDX: {len(mdx_target)}")
-    
-    log_cb("Распаковка архивов и копирование...")
-    process_tree(source_dir, dest_dir, log_cb)
-    
-    log_cb("Правка путей к текстурам в .mdx...")
-    patch_all_mdx(dest_dir, mdx_target, log_cb)
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        scan(source, Path(), stage)
+        log_cb(f"Моделей: {len(models)}. Обновление путей к текстурам…")
+        total = 0
+        for path, name, scope in models:
+            available = ChainMap(*(textures[parent] for parent in (scope, *scope.parents)))
+            try:
+                content, count = patch_texture_paths_in_bytes(path.read_bytes(), available)
+            except ValueError as exc:
+                errors.append(name)
+                log_cb(f"  [MDX] {name}: {exc}")
+                content, count = path.read_bytes(), 0
+            patched = stage / "result.mdx"
+            patched.write_bytes(content)
+            out = _destination(patched, dest, name)
+            if not out.exists():
+                shutil.copyfile(patched, out)
+            if count:
+                log_cb(f"  [MDX] {out.name}: правок {count}")
+                total += count
+        log_cb(f"Всего исправлено путей: {total}")
+    if errors:
+        raise ValueError(f"Не удалось обновить модели: {len(errors)}. Они скопированы без правок. См. журнал.")
     log_cb("\n--- УСПЕШНО ЗАВЕРШЕНО ---")

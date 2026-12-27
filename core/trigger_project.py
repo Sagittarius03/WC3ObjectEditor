@@ -113,6 +113,10 @@ def read_wtg(data, signatures):
         nodes = [Block.read(reader, signatures) for _ in range(reader.count())]
         if not custom and not comment:
             blocks[len(triggers) - 1] = nodes
+            # Classic WE writes the run flag for custom text, but GUI startup
+            # events can be present with a zero flag in an untouched WTG.
+            if any(b.enabled and b.kind == 0 and b.name == "MapInitializationEvent" for b in nodes):
+                triggers[-1] = replace(triggers[-1], run_on_init=True)
         trigger_records.append(data[start:reader.pos])
     reader.finish()
     return folders, triggers, folder_records, trigger_records, data[end_folders:trigger_count_offset], blocks, variables
@@ -233,7 +237,12 @@ class TriggerProject:
                 self.triggers[i] = replace(t, name=symbol)
                 self.changed.add(i)
             legacy = re.sub("[^a-zA-Z0-9_]", "_", t.name)
-            for old in (legacy, t.name):
+            # JNGP sanitizes each UTF-8 byte and appends 'u'. Match the whole
+            # symbol before rewriting Trig_* callbacks with a shorter prefix.
+            aliases = [legacy, t.name]
+            if not t.name.isascii():
+                aliases.append(re.sub(rb"[^a-zA-Z0-9_]", b"_", t.name.encode()).decode() + "u")
+            for old in aliases:
                 if old != symbol and old not in used:
                     triggers.setdefault(old, symbol)
         used.clear()
@@ -679,10 +688,16 @@ class TriggerProject:
         if not start < names.index("main") < stop:
             raise ValueError(tr("Неверный порядок функций World Editor."))
         edits = dict(edits)
-        for i in self.changed - self.deleted_triggers:
+        # A previous incomplete build may already have lost the initializer.
+        # Recover it from the enabled GUI blocks without inventing melee rules.
+        existing_functions = set(names)
+        missing = {i for i in self.blocks if self.triggers[i].run_on_init
+                   and "InitTrig_" + self.triggers[i].symbol not in existing_functions}
+        regenerate = (self.changed | missing) - self.deleted_triggers
+        for i in regenerate:
             if i in self.blocks and self.triggers[i].enabled:
                 edits[i] = self.generate(i)
-        managed = {self.triggers[i].symbol for i in self.changed if not self.triggers[i].comment}
+        managed = {self.triggers[i].symbol for i in regenerate if not self.triggers[i].comment}
         deleted = {self.triggers[index].symbol for index in self.deleted_triggers
                    if not self.triggers[index].comment}
         custom = {trigger.symbol for trigger in self.triggers if trigger.custom and not trigger.comment}

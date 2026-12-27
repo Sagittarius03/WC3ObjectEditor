@@ -1,14 +1,17 @@
 """Edit the player and rules sections of war3map.w3i."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-    QHeaderView, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+    QGroupBox, QHeaderView, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from core.db_to_map import build_w3i
+from core.map_to_db import parse_w3i, WtsResolver
+from core.scenario import slot_limit, update_scenario_script
+from core.terrain import Placements
 
 RACES = ("Любая", "Альянс", "Орда", "Нежить", "Ночные эльфы")
 CONTROLLERS = ("Нет", "Игрок", "Компьютер", "Нейтральный", "Спасаемый")
@@ -151,32 +154,38 @@ class _RuleTable(QWidget):
 
 
 class ScenarioEditor(QDialog):
-    def __init__(self, db, root, parent=None, *, can_apply=lambda: True):
+    def __init__(self, db, root, parent=None, *, can_apply=lambda: True, write_files=None):
         super().__init__(parent)
         self.db = db
         self._can_apply = can_apply
+        self._write_files = write_files
+        self.script_change = None
         self.w3i = root / "war3map.w3i"
         self.setWindowTitle("Свойства сценария")
-        self.resize(900, 610)
+        self.resize(1080, 710)
         connection = db._db
-        self.flags = int(db.get_map_info().get("flags") or 0)
+        info = db.get_map_info()
+        self.flags = int(info.get("flags") or 0)
+        self.limit = slot_limit(info)
         players = connection.execute(
             "SELECT player_index, internal, name, race, player_type, fixed_start, ally_low, ally_high "
             "FROM map_player ORDER BY player_index").fetchall()
         self.players = players
+        self.original_count = len(players)
         self.slot_mask = sum(1 << player[1] for player in players)
         self.priorities = {slot: [low or 0, high or 0] for _, slot, _, _, _, _, low, high in players}
 
         layout = QVBoxLayout(self)
-        if any((root / name).is_file() for name in ("war3map.j", "war3map.lua", "Scripts/war3map.j")):
-            note = QLabel("Настройки сохраняются в W3I. Если скрипт карты сам задаёт слоты, "
-                          "команды или ограничения, синхронизируйте их в редакторе триггеров.")
-            note.setWordWrap(True)
-            layout.addWidget(note)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._player_tab(), "Игроки")
-        self.tabs.addTab(self._ally_tab(), "Союзы")
-        self.tabs.addTab(self._team_tab(), "Команды")
+        panel = QWidget()
+        column = QVBoxLayout(panel)
+        upper = QHBoxLayout()
+        upper.addWidget(self._player_tab(), 2)
+        upper.addWidget(self._ally_tab(), 1)
+        column.addLayout(upper, 3)
+        column.addWidget(self._team_tab(), 2)
+        self.tabs.addTab(panel, "Игроки, кланы и союзы")
+        self.player_table.itemChanged.connect(self._name_changed)
         layout.addWidget(self.tabs, 1)
 
         self.tech_rows = connection.execute("SELECT player_mask, id FROM map_tech ORDER BY pk").fetchall()
@@ -193,6 +202,7 @@ class ScenarioEditor(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Применить")
+        buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
         buttons.accepted.connect(self._apply)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -215,25 +225,78 @@ class ScenarioEditor(QDialog):
         rule.load_catalog(self._catalog(rule.kind))
 
     def _player_tab(self):
-        tab = QWidget()
+        tab = QGroupBox("Игроки")
         body = QVBoxLayout(tab)
+        bar = QHBoxLayout()
+        self.free_slots = QComboBox()
+        self.add_player = QPushButton("Добавить игрока")
+        self.add_player.clicked.connect(self._add_player)
+        bar.addWidget(self.free_slots)
+        bar.addWidget(self.add_player)
+        bar.addStretch()
+        body.addLayout(bar)
+        self._refresh_free_slots()
         self.player_table = _table(["Слот", "Имя", "Раса", "Управляет", "Фикс. старт"])
         self.player_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         body.addWidget(self.player_table)
-        for row, (_, slot, name, race, controller, fixed, *_masks) in enumerate(self.players):
-            self.player_table.insertRow(row)
-            item = _readonly(slot + 1)
-            if slot < len(PLAYER_COLORS):
-                item.setForeground(QColor(PLAYER_COLORS[slot]))
-            self.player_table.setItem(row, 0, item)
-            self.player_table.setItem(row, 1, QTableWidgetItem(name or ""))
-            self.player_table.setCellWidget(row, 2, _choice(RACES, race or 0))
-            self.player_table.setCellWidget(row, 3, _choice(CONTROLLERS, controller or 0))
-            self.player_table.setItem(row, 4, _checkmark((fixed or 0) & 1))
+        for player in self.players:
+            self._insert_player(player)
+        hint = QLabel("После применения выберите «Начальная позиция игрока» в редакторе ландшафта.")
+        hint.setWordWrap(True)
+        body.addWidget(hint)
         return tab
 
+    def _refresh_free_slots(self):
+        self.free_slots.clear()
+        for slot in range(self.limit):
+            if not self.slot_mask & (1 << slot):
+                self.free_slots.addItem(f"Слот {slot + 1}", slot)
+        self.add_player.setEnabled(bool(self.free_slots.count()))
+        if not self.free_slots.count():
+            self.free_slots.addItem("Все слоты заняты")
+
+    def _insert_player(self, player):
+        _, slot, name, race, controller, fixed, *_ = player
+        row = self.player_table.rowCount()
+        self.player_table.insertRow(row)
+        item = _readonly(slot + 1)
+        if slot < len(PLAYER_COLORS):
+            item.setForeground(QColor(PLAYER_COLORS[slot]))
+        self.player_table.setItem(row, 0, item)
+        self.player_table.setItem(row, 1, QTableWidgetItem(name or ""))
+        self.player_table.setCellWidget(row, 2, _choice(RACES, race or 0))
+        self.player_table.setCellWidget(row, 3, _choice(CONTROLLERS, controller or 0))
+        self.player_table.setItem(row, 4, _checkmark((fixed or 0) & 1))
+
+    def _add_player(self):
+        slot = self.free_slots.currentData()
+        if slot is None:
+            return
+        index = max((p[0] for p in self.players), default=-1) + 1
+        player = (index, slot, f"Игрок {slot + 1}", 0, 1, 0, 0, 0)
+        self.players.append(player)
+        self.slot_mask |= 1 << slot
+        self.priorities[slot] = [0, 0]
+        with QSignalBlocker(self.player_table):
+            self._insert_player(player)
+        self._refresh_free_slots()
+        self.ally_source.addItem(f"{slot + 1} · {player[2]}", slot)
+        self._populate_allies()
+        for table in (self.teams, *(rule.table for rule in self._rules)):
+            for row in range(table.rowCount()):
+                button = table.cellWidget(row, 1)
+                button.setText(self._mask_label(button.property("playerMask")))
+        self.player_table.setCurrentCell(len(self.players) - 1, 1)
+        self.player_table.scrollToItem(self.player_table.currentItem())
+
+    def _name_changed(self, item):
+        if item.column() == 1:
+            slot = self.players[item.row()][1]
+            self.ally_source.setItemText(item.row(), f"{slot + 1} · {item.text()}")
+            self._populate_allies()
+
     def _ally_tab(self):
-        tab = QWidget()
+        tab = QGroupBox("Союзы")
         body = QVBoxLayout(tab)
         self.ally_enabled = QCheckBox("Задать приоритеты союзников")
         self.ally_enabled.setChecked(bool(self.flags & (1 << 1)))
@@ -318,25 +381,37 @@ class ScenarioEditor(QDialog):
                     chosen |= 1 << item.data(Qt.UserRole)
             button.setProperty("playerMask", chosen)
             button.setText(self._mask_label(chosen))
+            if self.teams.isAncestorOf(button):
+                self.custom_teams.setChecked(True)
+                for row in range(self.teams.rowCount()):
+                    other = self.teams.cellWidget(row, 1)
+                    if other is not button:
+                        remaining = int(other.property("playerMask")) & ~(chosen & self.slot_mask)
+                        other.setProperty("playerMask", remaining)
+                        other.setText(self._mask_label(remaining))
 
     def _team_tab(self):
-        tab = QWidget()
+        tab = QGroupBox("Кланы и команды")
         body = QVBoxLayout(tab)
         self.custom_teams = QCheckBox("Пользовательские команды")
         self.custom_teams.setChecked(bool(self.flags & (1 << 6)))
         self.fixed_settings = QCheckBox("Фиксированные настройки игроков")
         self.fixed_settings.setChecked(bool(self.flags & (1 << 5)))
-        body.addWidget(self.custom_teams)
-        body.addWidget(self.fixed_settings)
+        options = QHBoxLayout()
+        options.addWidget(self.custom_teams)
+        options.addWidget(self.fixed_settings)
+        options.addStretch()
+        body.addLayout(options)
         self.teams = _table(["Команда", "Игроки", *FORCE_FLAGS.values()])
         self.teams.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         body.addWidget(self.teams, 1)
         for flags, mask, name in self.db._db.execute(
                 "SELECT flags, player_mask, name FROM map_force ORDER BY force_index"):
             self._add_team(name or "", flags or 0, mask or 0)
+        self.teams.itemChanged.connect(lambda _: self.custom_teams.setChecked(True))
         bar = QHBoxLayout()
         add = QPushButton("Добавить команду")
-        add.clicked.connect(lambda: self._add_team(f"Команда {self.teams.rowCount() + 1}", 1, 0))
+        add.clicked.connect(self._new_team)
         remove = QPushButton("Убрать команду")
         remove.clicked.connect(self._remove_team)
         bar.addWidget(add)
@@ -344,6 +419,11 @@ class ScenarioEditor(QDialog):
         bar.addStretch()
         body.addLayout(bar)
         return tab
+
+    def _new_team(self):
+        self._add_team(f"Команда {self.teams.rowCount() + 1}", 1, 0)
+        self.custom_teams.setChecked(True)
+        self.teams.scrollToBottom()
 
     def _add_team(self, name, flags, mask):
         row = self.teams.rowCount()
@@ -359,6 +439,53 @@ class ScenarioEditor(QDialog):
         for row in sorted({index.row() for index in self.teams.selectedIndexes()}, reverse=True):
             self.teams.removeRow(row)
 
+    def _insert_new_slots(self, connection):
+        if self.original_count == len(self.players):
+            return
+        units = self.w3i.with_name("war3mapUnits.doo")
+        starts = {}
+        if units.is_file():
+            try:
+                starts = {p.owner: p.xy for p in Placements(units.read_bytes(), True).entries
+                          if p.rawcode == "sloc"}
+            except ValueError:
+                # Newer DOO formats are outside the Classic terrain reader.
+                # W3I slots are still editable independently.
+                pass
+        for index, slot, *_ in self.players[self.original_count:]:
+            connection.execute(
+                "INSERT INTO map_player (player_index, internal, start_x, start_y, enemy_low, enemy_high) "
+                "VALUES (?, ?, ?, ?, 0, 0)", (index, slot, *starts.get(slot, (0., 0.))))
+
+    def _save_scenario(self, connection, original, previous):
+        data = build_w3i(connection, original)
+        if not self._write_files or data == previous:
+            return
+        files = {"war3map.w3i": data}
+        before = parse_w3i(previous, WtsResolver())
+        after = parse_w3i(data, WtsResolver())
+        script = self.w3i.with_name("war3map.j")
+
+        def setup(scenario):
+            return (scenario["info"]["flags"] & 0x62,
+                    [{k: v for k, v in p.items() if k != "name"} for p in scenario["players"]],
+                    [(t["flags"], t["player_mask"]) for t in scenario["forces"]])
+
+        changed = setup(before) != setup(after)
+        custom = (script.parent / "war3map.lua").is_file() or (script.parent / "Scripts/war3map.j").is_file()
+        if changed and script.is_file() and not custom:
+            old = script.read_bytes()
+            updated = update_scenario_script(old, after)
+            custom = updated is None
+            if updated is not None and updated != old:
+                files[script.name] = updated
+                self.script_change = old, updated, after
+        if changed and custom:
+            QMessageBox.information(self, "Свойства сценария",
+                "В карте используется нестандартная настройка игроков. Изменения будут записаны в W3I. "
+                "Проверьте слоты и союзы в скрипте карты.")
+        self._write_files(files, update_db=connection.commit)
+
     def _apply(self):
         if not self._can_apply():
             QMessageBox.information(self, "Свойства сценария", "Дождитесь завершения сборки карты.")
@@ -369,8 +496,12 @@ class ScenarioEditor(QDialog):
                              *((rule.flag, rule.custom) for rule in self._rules)):
             flags = flags | bit if control.isChecked() else flags & ~bit
         connection = self.db._db
+        self.script_change = None
         try:
             with connection:
+                original = self.w3i.read_bytes()
+                previous = build_w3i(connection, original)
+                self._insert_new_slots(connection)
                 current = int(self.db.get_map_info().get("flags") or 0)
                 scenario_bits = sum((1 << pos) for pos in (1, 5, 6, 7, 8, 9))
                 connection.execute("UPDATE map_info SET flags=? WHERE pk=1",
@@ -410,7 +541,7 @@ class ScenarioEditor(QDialog):
                     connection.executemany(
                         "INSERT INTO map_upgrade (player_mask, id, level, available) VALUES (?,?,?,?)",
                         self.upgrades.values())
-                build_w3i(connection, self.w3i.read_bytes())
+                self._save_scenario(connection, original, previous)
         except Exception as error:
             QMessageBox.warning(self, "Свойства сценария", str(error))
             return

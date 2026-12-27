@@ -824,7 +824,7 @@ class ModelPreview(QWidget):
         self._layout.insertWidget(0, self._view, 1)
         self._view.load(url)
 
-    def load(self, value: str, *, animation="", snapshot=False):
+    def load(self, value: str, *, animation="", snapshot=False, model_data=None, source=None):
         self.clear()
         self._model_value = value.strip()
         self._snapshot = snapshot
@@ -839,6 +839,10 @@ class ModelPreview(QWidget):
                 self._finish_snapshot()
                 return
         self.status.setText(tr("Загрузка модели…"))
+        if model_data is not None:
+            self._loaded(self._generation, base64.b64encode(model_data).decode("ascii"),
+                         (*source, None, model_data), "")
+            return
         job = _ModelLoad(self._assets, value.strip(), self._generation, self._stop, with_path=True)
         job.result.model.connect(self._loaded)
         QThreadPool.globalInstance().start(job)

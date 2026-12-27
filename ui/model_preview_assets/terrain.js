@@ -8,8 +8,11 @@ let directOutput = false;
 const selectionBox = document.getElementById("selection-box");
 const teamColors = [
     [1,.03,.03], [.1,.32,1], [.1,.88,.76], [.55,.15,.8], [1,.92,.12], [1,.52,.08],
-    [.16,.87,.12], [1,.52,.75], [.65,.65,.65], [.56,.8,1], [.03,.52,.32], [.55,.29,.14]
+    [.16,.87,.12], [1,.52,.75], [.65,.65,.65], [.56,.8,1], [.03,.52,.32], [.55,.29,.14],
+    [.61,0,0], [0,0,.76], [0,.92,1], [.75,0,1], [.92,.8,.53], [.97,.64,.55],
+    [.75,1,.5], [.86,.73,.92], [.16,.16,.16], [.92,.94,1], [0,.47,.12], [.64,.44,.2]
 ];
+const startRadius=235/128;
 let gl, bridge, grid, camera, floor, points, editorBlocks, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
 let clipDistance = 640;
@@ -1115,7 +1118,7 @@ function drawObjects(interacting) {
         const model=models.get(key), shape=placementShape(entry,model);
         const block=editorBlockKind(entry,model);
         const proxy=block && editorBlockShape(entry,block);
-        const radius=proxy ? Math.hypot(...proxy.size)/2 : shape.radius;
+        const radius=entry[12] ? startRadius : proxy ? Math.hypot(...proxy.size)/2 : shape.radius;
         const dx=x+(proxy ? 0 : shape.x)-camera.eye[0], dy=y+(proxy ? 0 : shape.y)-camera.eye[1];
         const dz=(proxy ? proxy.z+proxy.size[2]/2 : z+shape.z)-camera.eye[2];
         const depth=-(dx*camera.back[0]+dy*camera.back[1]+dz*camera.back[2]);
@@ -1125,13 +1128,22 @@ function drawObjects(interacting) {
         if (Math.abs(horizontal)>depth*halfX+radius*boundX ||
             Math.abs(vertical)>depth*halfY+radius*boundY) continue;
         visible.push([entry,depth,entry===preview || selected,model,shape]);
+        // A translucent town hall is only a preview. It never enters places,
+        // the picking list, or the saved unit file.
+        if (entry[12]) {
+            const hall=models.get(entry[24]);
+            if (hall?.readySent && !hall.textureFailed && !hall.renderIssue) {
+                const ghost=[x,y,z,entry[24],null,"",entry[6],270,[.72,.72,.72],false,"startHall"];
+                visible.push([ghost,depth+.01,false,hall,placementShape(ghost,hall)]);
+            }
+        }
     }
     visible.sort((a,b)=>a[1]-b[1]);
     if (layers.shadows && layers.terrain && !(interacting && layers.windows)) {
         const shadows=[];
         for (const [entry,depth,,model,shape] of visible) {
             const [x,y]=entry;
-            if (!model?.readySent || editorBlockKind(entry,model) || depth<=0) continue;
+            if (entry[12] || entry[10]==="startHall" || !model?.readySent || editorBlockKind(entry,model) || depth<=0) continue;
             const radius=Math.min(2.7,shape.radius);
             const sx=x-radius*.45*sceneLight.direction[0], sy=y-radius*.45*sceneLight.direction[1];
             const height=groundHeight(sx,sy);
@@ -1179,9 +1191,9 @@ function drawObjects(interacting) {
         const [entry,,,model,shape] = visible[index];
         const [x,y,z,key,,,owner,,,selected,kind,rgb,startLocation] = entry;
         const color=rgb || teamColors[entry[17] ?? owner] || [.75,.77,.71];
-        if (startLocation) {
-            if (selected) markers.push(x,y,z+.12,1,.91,.48,-34);
-            markers.push(x,y,z+.15,...color,-28);
+        if (startLocation && (!model?.readySent || model.renderIssue)) {
+            const diameter=Math.max(34, startRadius*camera.f*renderCanvas.height/visible[index][1]);
+            markers.push(x,y,z+.15,...color,-diameter);
             continue;
         }
         if (kind==="mark" || kind==="region") {
@@ -1218,6 +1230,7 @@ function drawObjects(interacting) {
             try {
                 renderer.render(viewMatrix(x,y,z,axes),camera.projection,
                     {previewTint:tint, previewDirection:direction, previewDiffuse:unitLight.diffuse, previewGlow:.35,
+                        previewOpacity:kind==="startHall" ? .38 : 1,
                         previewAmbient:ambient, previewSun:sun});
             } finally {
                 if (mirrored) gl.frontFace(gl.CCW);
@@ -1228,7 +1241,7 @@ function drawObjects(interacting) {
             }
         } catch (error) {
             recordModelRenderFailure(key,model,error);
-            addEditorBlock(blocks,entry,"error");
+            if (!startLocation && kind!=="startHall") addEditorBlock(blocks,entry,"error");
         }
     }
     drawEditorBlocks(blocks);
@@ -1289,7 +1302,7 @@ function drawSelectionRings(selected) {
         const unit=kind==="unit";
         const modelRadius=bounds ? footprint(bounds,scales) : .45;
         // Weapon and effect geometry can extend far beyond a unit's base.
-        const radius=proxy ? Math.hypot(proxy.size[0],proxy.size[1])*.72
+        const radius=entry[12] ? startRadius+.2 : proxy ? Math.hypot(proxy.size[0],proxy.size[1])*.72
             : unit ? Math.max(.38,Math.min(1.25,modelRadius*.45)) : modelRadius;
         // Warcraft anchors the selectable footprint at the placement point.
         // Model bounds may have an asymmetric visual center (e.g. gates and
@@ -1724,12 +1737,12 @@ function pickObject(event, sample=false) {
                 bounds.min.map((value,i)=>value-margin[i]),
                 bounds.max.map((value,i)=>value+margin[i]));
         }
-        if (!bounds || ((selected || entry[19]) && !Number.isFinite(depth))) {
+        if (!bounds || ((startLocation || selected || entry[19]) && !Number.isFinite(depth))) {
             // Selected footprints and editor markers are interaction targets too.
             const gx=x+shape.x, gy=y+shape.y;
             const floor=(groundHeight(gx,gy) ?? z)+.06;
             const t=(floor-camera.eye[2])/ray[2];
-            const radius=bounds ? footprint(bounds,scales) : (startLocation ? .65 : .35);
+            const radius=startLocation ? startRadius : bounds ? footprint(bounds,scales) : .35;
             if (t>0 && Math.hypot(camera.eye[0]+ray[0]*t-gx,camera.eye[1]+ray[1]*t-gy)<=radius) {
                 depth=t;
             } else if (!bounds && kind==="mark") {

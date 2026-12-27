@@ -2647,6 +2647,22 @@ class TriggerEditorDialog(QDialog):
         return (self.loaded_draft is not None or self.project.structure_changed
                 or self._snapshot() != self.original)
 
+    def refresh_scenario(self, old, updated, scenario):
+        """Refresh generated setup without replacing any open WCT/GUI edits."""
+        from core.scenario import update_scenario_script
+
+        project = self.project
+        if project.error or project.script_bytes != old or not project.structured:
+            return
+        # In-memory identifiers may already be transliterated or renamed.
+        script = update_scenario_script(project.script.encode("utf-8"), scenario)
+        if script is None:
+            return
+        project.script_bytes = updated
+        project.script = script.decode("utf-8")
+        self.editors[project.GENERATED][1].setPlainText(project.script)
+        self._reschedule()
+
     def _mark_saved(self):
         self.original = self._snapshot()
         self._completion_source_cache = dict(self.original)
