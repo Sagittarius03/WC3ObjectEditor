@@ -111,7 +111,7 @@ class WtsResolver:
 
 
 # ─────────────────── w3i ───────────────────
-def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
+def parse_w3i(raw: bytes, resolver: WtsResolver, *, start_offsets=None) -> dict:
     def count(offset, minimum_record_size):
         value, next_offset = _u32(raw, offset)
         if value > (len(raw) - next_offset) // minimum_record_size:
@@ -215,6 +215,8 @@ def parse_w3i(raw: bytes, resolver: WtsResolver) -> dict:
         race, off = _u32(raw, off)
         fixed_start, off = _u32(raw, off)
         pname, off = _cstr(raw, off, 96)
+        if start_offsets is not None:
+            start_offsets[internal] = off
         sx, off = _f32(raw, off)
         sy, off = _f32(raw, off)
         ally_low, off = _u32(raw, off)

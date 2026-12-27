@@ -346,6 +346,32 @@ def _verify_loading_screen_assets(staging: Path) -> None:
             + ", ".join(not_imported[:8]))
 
 
+def _compile_release_script(staging, warnings):
+    """Rebuild in private staging before stripping WCT or transforming JASS."""
+    from utils.settings import AppSettings
+    from PySide6.QtCore import QSettings
+
+    settings = AppSettings()
+    compilers = {k: settings.trigger_compiler_path(k) for k in ("jass", "cjass")}
+    scripts = {k: settings.trigger_script_path(k) for k in ("common", "blizzard")}
+    script = staging / "war3map.j"
+    rebuilt = False
+    if (script.is_file() and (staging / "war3map.wct").is_file()
+            and (staging / "war3map.wtg").is_file()):
+        from ui.trigger_editor import compile_map_script
+        language = QSettings("wc3tools", "map_editor").value("trigger/language", "vjass", type=str)
+        args = {k: settings.trigger_compiler_args(k) for k in compilers}
+        compiled = compile_map_script(staging, language, compilers, args, scripts,
+                                      settings.trigger_data(staging.parent))
+        if compiled is not None and compiled != script.read_bytes():
+            script.write_bytes(compiled)
+            rebuilt = True
+    if script.is_file() and (not compilers["jass"] or not Path(compilers["jass"]).with_name("pjass.exe").is_file()
+                             or not all(Path(path).is_file() for path in scripts.values())):
+        warnings.append("pJass или игровые библиотеки недоступны. Проверена только структура JASS.")
+    return rebuilt, compilers["jass"], scripts
+
+
 def build_map_release(session, output_map: Path | str, options: dict, *,
                       mix_template: Path | str | None = None,
                       output_mix: Path | str | None = None
@@ -464,6 +490,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         else:
             raise RuntimeError("Не удалось прочитать список файлов снимка карты.")
 
+        rebuilt, helper, libraries = _compile_release_script(staging, warnings)
         protect_editor = bool(options.get("protect_editor_data"))
         include_listfile = not (protect_editor or options.get("protect_scripts_and_names"))
         changed_info = bool(info)
@@ -574,9 +601,9 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         if not scripts.intersection(expected):
             raise RuntimeError("В итоговой карте отсутствует скрипт Warcraft III.")
         if "war3map.j" in expected:
-            verify_game_script(staging, None, {})
+            verify_game_script(staging, helper, libraries)
         elif "scripts\\war3map.j" in expected:
-            verify_game_script(expected["scripts\\war3map.j"].parent, None, {})
+            verify_game_script(expected["scripts\\war3map.j"].parent, helper, libraries)
         if protect_editor:
             if "war3mapunits.doo" in expected:
                 warnings.append(
@@ -597,7 +624,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                              if options.get("optimize_map") else 4096),
                 use_source_names=False, include_listfile=include_listfile)
         else:
-            repack = (cleanup_files or cleanup_objects or should_transform or changed_info
+            repack = (rebuilt or cleanup_files or cleanup_objects or should_transform or changed_info
                       or image_path or repaired_loading_screen
                       or preview is not None or not source_names or options.get("optimize_map")
                       or options.get("add_attributes"))

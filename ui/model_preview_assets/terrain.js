@@ -211,6 +211,7 @@ function initGround() {
         uniform float radius;
         uniform bool square, waterLayer, lighting, gridLines, showBlight, showBoundary, showRamps, showPaths;
         out vec4 outputColor;
+        vec2 atlasDx, atlasDy;
         vec4 atlasColor(int layer, int mask, int variation, vec2 uv) {
             bool extended = (wideAtlases & (1 << layer)) != 0;
             int slot = mask;
@@ -222,7 +223,11 @@ function initGround() {
                 slot = 0;
             }
             vec2 atlasCell = vec2(float(slot % 4 + halfOffset), float(slot / 4));
-            return texture(art, vec3((atlasCell + mix(vec2(.017),vec2(.983),uv)) / vec2(8.,4.), float(layer)));
+            // fract(world.xy) jumps at every tile edge. Use continuous gradients
+            // and keep the footprint inside this 64 px cell, even on mip 3.
+            float inset = clamp(max(length(atlasDx),length(atlasDy)), 1./64., 4./64.);
+            vec2 coord = (atlasCell + clamp(uv, vec2(inset), vec2(1.-inset))) / vec2(8.,4.);
+            return textureGrad(art, vec3(coord, float(layer)), atlasDx/vec2(8.,4.), atlasDy/vec2(8.,4.));
         }
         uvec4 tileAt(ivec2 cell) {
             return texelFetch(tileData, clamp(cell, ivec2(0), dimensions-1), 0);
@@ -251,6 +256,9 @@ function initGround() {
         }
         void main() {
             vec2 p = world.xy - vec2(origin);
+            // Evaluate before the per-pixel layer loop diverges.
+            atlasDx = dFdx(world.xy) * vec2(1.,-1.);
+            atlasDy = dFdy(world.xy) * vec2(1.,-1.);
             ivec2 cell = ivec2(floor(p));
             vec3 color = waterLayer ? vec3(0.) : groundColor(cell,fract(p));
             vec3 normal = normalize(surfaceNormal);
@@ -859,7 +867,7 @@ function drawTerrain(waterLayer) {
     gl.uniform1i(u.wideAtlases,floor.wideAtlases);
     gl.uniform1i(u.missingAtlases,floor.missingAtlases);
     gl.uniform2f(u.pointer,...(hover || [-1000,-1000]));
-    const editable = hover && !["pan","select","move","place","mark"].includes(mode);
+    const editable = hover && !["pan","select","move","place","mark","start"].includes(mode);
     gl.uniform1f(u.radius,editable ? brushSize-.5 : 0);
     gl.uniform1i(u.square,square);
     gl.activeTexture(gl.TEXTURE0);
@@ -1945,12 +1953,12 @@ canvas.addEventListener("pointermove",event=>{
             if (point) bridge.editTerrain(...point,false);
         } else if (pointer.button!==0 || pointer.orbit || mode==="pan") {
             navigation(event);
-        } else if (!["select","place","move","mark"].includes(mode)) {
+        } else if (!["select","place","move","mark","start"].includes(mode)) {
             applyBrush(event,false);
         }
     } else if (!pointer) {
         const now=performance.now();
-        const brush=!["pan","select","place","move","mark"].includes(mode);
+        const brush=!["pan","select","place","move","mark","start"].includes(mode);
         if (brush || now-lastHoverUpdate>70) {
             hover=pickGround(event);
             if (now-lastHoverUpdate>70) {

@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 
 from core.map_db import MapSession
 from core.game_settings import MISC, SKIN
-from core.trigger_project import TriggerProject, verify_game_script
+from core.trigger_project import verify_game_script
 
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
@@ -54,6 +54,7 @@ from utils import asset_cache
 from ui.asset_warmup import AssetWarmup
 from ui.model_preview import invalidate_shared_assets, shared_assets
 from ui.model_picker import pick_model
+from ui.property_views import PropertyViews, VIEWS, category
 from ui.model_gallery import ModelGallery
 from ui.color_picker import edit_text_with_colors
 from ui.file_browser import FileBrowserDialog
@@ -65,7 +66,7 @@ from ui.map_release_dialog import MapReleaseDialog
 from ui.folder_manager import FolderManagerDialog
 from ui.object_list_picker import ObjectListPickerDialog
 from ui.relationship_graph import RelationshipGraphDialog
-from ui.trigger_editor import TriggerEditorDialog, _CompileTask
+from ui.trigger_editor import TriggerEditorDialog, compile_map_script
 from core.api_inventory import audit, LibraryReport
 from ui.field_editors import (
     _guess_editor_kind, configure_int_spin, configure_real_spin,
@@ -988,20 +989,11 @@ class _TestMapTask(QRunnable):
             root = self.session.extracted_dir
             script = root / "war3map.j"
             previous = script.read_bytes() if script.is_file() else b""
-            project = TriggerProject(root, script, self.trigger_data)
-            compiled = None
-            if project.structured and not project.error:
-                try:
-                    source, _spans = project.assemble(project.source)
-                    task = _CompileTask(source, self.language, self.compilers,
-                                        self.args, self.scripts, root)
-                    compiled = task._run()
-                    if not compiled:
-                        raise RuntimeError(tr("Компилятор не вернул игровой JASS."))
-                except Exception as exc:
-                    raise _TestMapCompileError(str(exc)) from exc
-            elif project.error:
-                raise _TestMapCompileError(project.error)
+            try:
+                compiled = compile_map_script(root, self.language, self.compilers,
+                                              self.args, self.scripts, self.trigger_data)
+            except Exception as exc:
+                raise _TestMapCompileError(str(exc)) from exc
             if compiled is not None:
                 script.write_bytes(compiled)
             try:
@@ -1859,6 +1851,37 @@ class FieldTreeModel(QAbstractItemModel):
 
 
 class FieldSortProxy(QSortFilterProxyModel):
+    _category = ""
+    compact_ids = False
+
+    def data(self, index, role=Qt.DisplayRole):
+        if self.compact_ids and role == Qt.DisplayRole and index.column() == COL_FIELD:
+            field = super().data(index, Qt.UserRole)
+            if field:
+                return field.field_id
+        return super().data(index, role)
+
+    def set_category(self, value):
+        if self._category == value:
+            return False
+        if hasattr(self, "endFilterChange"):
+            self.beginFilterChange()
+            self._category = value
+            self.endFilterChange(QSortFilterProxyModel.Direction.Rows)
+        else:
+            self._category = value
+            self.invalidateFilter()
+        return True
+
+    def filterAcceptsRow(self, row, parent):
+        if self._category:
+            model = self.sourceModel()
+            field = model.index(row, 0, parent).data(Qt.UserRole)
+            # Recursive filtering keeps only levels with matching children.
+            if not field or category(field) != self._category:
+                return False
+        return super().filterAcceptsRow(row, parent)
+
     def lessThan(self, left, right):
         src = self.sourceModel()
         if not isinstance(src, FieldTreeModel):
@@ -2928,6 +2951,14 @@ class MainWindow(QMainWindow):
         self.act_object_explorer = QAction(tr("Проводник объектов"), self)
         self.act_object_explorer.setCheckable(True)
         self.act_object_explorer.setChecked(True)
+        self.property_actions = {}
+        self.property_group = QActionGroup(self)
+        for key, label in VIEWS.items():
+            action = QAction(tr("Свойства объекта") + " · " + tr(label), self)
+            action.setCheckable(True)
+            self.property_group.addAction(action)
+            action.triggered.connect(lambda _=False, mode=key: self.property_views.set_mode(mode))
+            self.property_actions[key] = action
 
         self._tree_mode_actions = {}
         for mode, label in (("tiny", "Очень компактный"),
@@ -3000,6 +3031,8 @@ class MainWindow(QMainWindow):
         ])
 
         self._add_workbench_menu(tr("Вид"), [
+            *self.property_actions.values(),
+            None,
             self.act_object_explorer,
             self.act_relationship_graph,
             *self._tree_mode_actions.values(),
@@ -3203,7 +3236,8 @@ class MainWindow(QMainWindow):
         property_header.addWidget(self._panel_heading(tr("Свойства объекта")))
         property_header.addWidget(self.field_filter_edit, 1)
         rl.addLayout(property_header)
-        rl.addWidget(self.field_table, 1)
+        self.property_views = PropertyViews(self)
+        rl.addWidget(self.property_views, 1)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(left)
@@ -3538,6 +3572,12 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self, tr("Сохранение"),
                 tr("Автосохранение уже выполняется. Повторите ручное сохранение после его завершения."))
+            return False
+
+        # As with F9 and release, take the current terrain only after the user
+        # accepts the save dialogs. Cancelling must leave the undo stack intact.
+        terrain_editor = self._tool_windows.get("terrain")
+        if terrain_editor is not None and not terrain_editor.save():
             return False
 
         self.status.showMessage(tr("Сохранение..."))
@@ -4866,12 +4906,6 @@ class MainWindow(QMainWindow):
         self.filter_widget.set_kind(obj.kind)
         if self.db is not None:
             self._set_field_object(obj.kind, obj.object_id)
-            hdr = self.field_table.header()
-            hdr.setSectionResizeMode(COL_MOD, QHeaderView.Fixed)
-            hdr.resizeSection(COL_MOD, 24)
-            hdr.setSectionResizeMode(COL_FIELD, QHeaderView.ResizeToContents)
-            hdr.setSectionResizeMode(COL_DISPLAY, QHeaderView.ResizeToContents)
-            hdr.setSectionResizeMode(COL_VALUE, QHeaderView.Stretch)
 
     def _on_tree_selection_changed(self, _selected, _deselected):
         self._selections = []
@@ -6833,6 +6867,8 @@ class MainWindow(QMainWindow):
     def _flush_icon_update(self):
         if self.icons:
             self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
+            if self.property_views.mode == "rpg":
+                self.property_views.card.refresh_icon()
         try:
             self.field_table.viewport().update()
             self.tree.viewport().update()
@@ -7199,6 +7235,7 @@ def main() -> None:
                     features.append("Vulkan")
                     flags[feature_flag] = "--enable-features=" + ",".join(features)
             os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(flags)
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     icon_path = Path(__file__).resolve().with_name("icon.ico")
     if icon_path.is_file():

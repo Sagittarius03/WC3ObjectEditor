@@ -19,7 +19,7 @@ from weakref import WeakValueDictionary
 
 from PIL import Image
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, Slot
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton,
                                 QVBoxLayout, QWidget, QListWidget, QListWidgetItem,
                                 QFileDialog, QMessageBox)
@@ -523,6 +523,7 @@ class _TextureLoad(QRunnable):
 
 
 class _Bridge(QObject):
+    appearance = Signal(float, list)
     sockets = Signal(int, list)
     accessory = Signal(int, int, int, str)
     accessory_texture = Signal(int, str, str)
@@ -625,11 +626,12 @@ class ModelPreview(QWidget):
     model_saved = Signal(object)
     model_copied = Signal(str, object)
 
-    def __init__(self, root, archives, parent=None, *, snapshot_only=False, orbit=False,
+    def __init__(self, root, archives, parent=None, *, snapshot_only=False, orbit=False, embedded=False,
                  edit_textures=False, can_edit_textures=lambda: True):
         super().__init__(parent)
         self._assets = shared_assets(root, archives)
         self._orbit = orbit
+        self._appearance = None
         self._generation = 0
         self._stop = Event()
         self._source = None
@@ -699,6 +701,15 @@ class ModelPreview(QWidget):
                 widget.hide()
             return
         self._layout.addLayout(tools)
+        if embedded:
+            for widget in (self.texture_list, self.assign_texture, self.reset_texture, self.edit_textures):
+                widget.setParent(self)
+                widget.hide()
+            self.reset.setText(tr("Камера"))
+            self.reset.setToolTip(tr("Сбросить камеру"))
+            self.animations.setMinimumContentsLength(5)
+            self._layout.addWidget(self.status)
+            return
         self._accessories = {}
         self._next_key = 0
         self.socket = QComboBox()
@@ -799,8 +810,15 @@ class ModelPreview(QWidget):
             self.unequip.setEnabled(bool(self._accessories))
             self._bridge.accessory.emit(self._generation, key, -1, "")
 
+    def set_appearance(self, scale, rgb):
+        """Change the live object preview without restarting the animation."""
+        self._appearance = (float(scale), [max(0, min(255, int(c))) / 255 for c in rgb])
+        if self._page_ready:
+            self._bridge.appearance.emit(*self._appearance)
+
     def _start_view(self):
         self._view, url = local_model_view(self, self._bridge, ("preview.html", "preview.js"))
+        self._view.page().setBackgroundColor(QColor("#141a25"))
         self._view.page().loadFinished.connect(self._page_loaded)
         self._layout.removeItem(self._layout.itemAt(0))
         self._layout.insertWidget(0, self._view, 1)
@@ -864,6 +882,8 @@ class ModelPreview(QWidget):
     @Slot()
     def _page_initialized(self):
         self._page_ready = True
+        if self._appearance:
+            self._bridge.appearance.emit(*self._appearance)
         if self._orbit:
             self._view.page().runJavaScript("window.orbitPreview=true")
         if self._pending:

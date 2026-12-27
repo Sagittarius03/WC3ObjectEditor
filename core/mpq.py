@@ -848,6 +848,17 @@ class MPQ:
 
 # ─────────────────────── _write_imp ───────────────────────
 
+def imported_minimaps(root: Path) -> set[str]:
+    """Respect custom full-path overrides, including legacy ANSI import tables."""
+    path = root / "war3map.imp"
+    if not path.is_file():
+        return set()
+    records = path.read_bytes()[8:].lower().split(b"\0")
+    return {name for name in ("war3mapmap.blp", "war3map.mmp")
+            if any(row[:1] in (b"\x0a", b"\x0d") and row[1:] == name.encode("ascii")
+                   for row in records)}
+
+
 def _write_imp(tmp_dir: Path, *, destination: Path | None = None) -> None:
     """
     Собирает war3map.imp: список ИМПОРТИРОВАННЫХ пользователем файлов.
@@ -868,7 +879,8 @@ def _write_imp(tmp_dir: Path, *, destination: Path | None = None) -> None:
         стандартных, ни в war3map.imp. war3map.db в хардкод не входит →
         без imp-записи БД теряется после сохранения в WE/JNGP.
     """
-    always_include = {"war3map.db"}  # см. docstring — принципиально!
+    # Keep explicit overrides distinguishable from generated minimaps after Save.
+    always_include = {"war3map.db"} | imported_minimaps(tmp_dir)
     skip_prefixes = ("war3map.",)
     skip_names_low = {s.lower() for s in SERVICE_FILES} | {"war3map.imp"}
     files: list[str] = []
@@ -880,10 +892,10 @@ def _write_imp(tmp_dir: Path, *, destination: Path | None = None) -> None:
         name_low = p.name.lower()
         if name_low in skip_names_low:
             continue
-        if name_low in _STANDARD_MAP_NAMES_LOWER:
-            continue
-        if name_low in always_include:
+        if rel_low in always_include:
             files.append(rel)
+            continue
+        if name_low in _STANDARD_MAP_NAMES_LOWER:
             continue
         if any(rel_low.startswith(pref) for pref in skip_prefixes):
             continue

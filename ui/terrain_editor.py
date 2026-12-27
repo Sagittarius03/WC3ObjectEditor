@@ -9,6 +9,7 @@ from time import monotonic
 import hashlib
 import json
 import math
+import sqlite3
 import re
 import sys
 import struct
@@ -35,12 +36,12 @@ from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QStylePainter, 
 from PySide6.QtWidgets import QAbstractItemView
 from PySide6.QtSvg import QSvgRenderer
 
-from core.mpq import MPQ
-from core.terrain import (FILES, PATH_BUILD, PATH_FLY, PATH_WALK, RUNTIME_CALL, RUNTIME_ID, RUNTIME_ORIGIN,
-                          RUNTIME_MARK, TILE_SIZE,
+from core.mpq import MPQ, imported_minimaps
+from core.terrain import (FILES, PATH_BUILD, PATH_FLY, PATH_WALK, TILE_SIZE,
                           Pathing, Placement, Placements, Terrain, read_tile_catalog,
-                          update_placement_scripts, update_start_locations)
-from core.trigger_project import decode, read_wct
+                          update_player_positions, update_start_locations)
+from core.placement_script import synchronize_placements
+from core.terrain_minimap import decoration_color, decoration_overlay, minimap_blp, minimap_icons
 from importers.assemble_slk import parse_slk
 from ui.model_preview import shared_assets
 from ui.terrain_viewport import TerrainViewport, tile_heights
@@ -208,8 +209,8 @@ class TerrainCanvas(QGraphicsView):
             self.previous_move_cell = None
             mode = self.editor.mode.currentData()
             locked = (self.editor.lock_terrain_action.isChecked() and
-                      mode not in ("select", "place", "move", "pan", "mark"))
-            if mode not in ("select", "mark", "place", "workshop") and not locked:
+                      mode not in ("select", "place", "move", "pan", "mark", "start"))
+            if mode not in ("select", "mark", "place", "workshop", "start") and not locked:
                 self.editor.checkpoint()
             self.use_brush(event)
             return
@@ -231,7 +232,7 @@ class TerrainCanvas(QGraphicsView):
                 return
             self.rubber_band.setGeometry(QRect(start, event.position().toPoint()).normalized())
             return
-        if self.stroke and self.editor.mode.currentData() not in ("select", "place", "mark"):
+        if self.stroke and self.editor.mode.currentData() not in ("select", "place", "mark", "start"):
             self.use_brush(event)
             return
         super().mouseMoveEvent(event)
@@ -625,10 +626,10 @@ class _OverviewSignals(QObject):
 
 class _OverviewJob(QRunnable):
     def __init__(self, width, height, points, palette, water_offset, lighting,
-                 water, terrain_visible, path_data):
+                 water, terrain_visible, path_data, blight=True):
         super().__init__()
         self.args = (width, height, points, palette, water_offset, lighting,
-                     water, terrain_visible, path_data)
+                     water, terrain_visible, path_data, blight)
         self.signals = _OverviewSignals()
 
     def run(self):
@@ -641,10 +642,13 @@ class _OverviewJob(QRunnable):
 
     @staticmethod
     def make_image(width, height, points_data, palette, water_offset, lighting,
-                   water, terrain_visible, path_data):
+                   water, terrain_visible, path_data, blight=True):
         points = np.frombuffer(points_data,dtype=np.uint8).reshape(height,width,7)
         ids = points[:-1,:-1,4] & 15
         picture = palette[ids].astype(np.float32)
+        if blight:
+            mask = (points[:-1, :-1, 4] & 32) != 0
+            picture[mask] = picture[mask] * .28 + np.array([46, 31, 49])
         levels = (points[:,:,0].astype(np.int32) + points[:,:,1].astype(np.int32)*256
                   + (points[:,:,6] & 15).astype(np.int32)*512)
         relief = (levels[1:,:-1]-levels[:-1,:-1] + levels[:-1,:-1]-levels[:-1,1:]) / 900.
@@ -701,10 +705,17 @@ class MiniMap(QWidget):
             target.setSize(source_size * scale)
             target.moveCenter(QPointF(bounds.center()))
             painter.drawPixmap(target, pixmap, source)
+            overlay = self.editor.minimap_overlay()
+            painter.drawImage(target, overlay, QRectF(overlay.rect()))
             sx, sy = target.width()/source.width(), target.height()/source.height()
             editor = self.editor
             painter.setClipRect(target)
             painter.setPen(Qt.PenStyle.NoPen)
+            for entry in editor.units.entries:
+                if entry.rawcode == "sloc" and 0 <= entry.owner < len(PLAYER_COLORS):
+                    x, y = editor.scene_point(*entry.xy)
+                    painter.setBrush(QColor(PLAYER_COLORS[entry.owner]))
+                    painter.drawRect(QRectF(target.left()+x*sx-3, target.top()+y*sy-3, 6, 6))
             if editor.marks_visible:
                 for mark in editor.marks.values():
                     x, y = editor.scene_point(mark["x"], mark["y"])
@@ -884,34 +895,14 @@ class TerrainEditorDialog(QDialog):
             self.water_offset = None
             self._preloaded_tile_decodes = {}
             self._preloaded_state = None
-        baseline = getattr(session, "_terrain_unit_runtime_baseline", None)
-        if baseline is None:
-            baseline = Placements(self.original[FILES[3]], True)
-            session._terrain_unit_runtime_baseline = baseline
-        self._unit_runtime_baseline = baseline
+        self.terrain.recover_missing_blight(self.pathing)
+        self.start_player = None
         self.script = self.read_optional("war3map.j")
         self.wct = self.read_optional("war3map.wct")
         self.wtg = self.read_optional("war3map.wtg")
         self.portals = portals.read_config(self.read_optional(portals.FILE))
         self.portal_pick = None
-        self.refresh_managed()
-        runtime_origins = getattr(session, "_terrain_unit_runtime_origins", None)
-        if runtime_origins is None:
-            runtime_origins = {}
-            texts = [decode(self.script or b"")]
-            if self.wct:
-                try:
-                    texts.append(decode(read_wct(self.wct)[2]))
-                except (ValueError, IndexError):
-                    pass
-            for text in texts:
-                for match in RUNTIME_ORIGIN.finditer(text):
-                    ident, rawcode, x, y, z, angle, scale, owner = match.groups()
-                    runtime_origins[int(ident)] = (
-                        rawcode, float(x), float(y), float(z), float(angle),
-                        float(scale), int(owner))
-            session._terrain_unit_runtime_origins = runtime_origins
-        self._unit_runtime_origins = runtime_origins
+        self.managed = {}  # New placements since the last Apply, including reused IDs.
         self.archives = [Path(path) for path in game_archives]
         if not self.archives:
             game = Path(r"D:\Games\Warcraft III")
@@ -936,7 +927,9 @@ class TerrainEditorDialog(QDialog):
         self._clipboard_grouped = False
         self.last_location = ((self.terrain.width-1)/2, (self.terrain.height-1)/2)
         self._stroke_height = None
+        self._flatten_tiles = {}
         self.modified = False
+        self._minimap_objects = None
         self._overview_dirty = False
         self._overview_running = False
         self._overview_ready = False
@@ -1096,12 +1089,6 @@ class TerrainEditorDialog(QDialog):
             self.minimap_scroll.show()
             self._minimap_hidden_for_width = False
 
-    def refresh_managed(self):
-        markers = RUNTIME_ID.findall(decode(self.script or b""))
-        if self.wct and self.wct.startswith(b"\x01\x00\x00\x00"):
-            markers.extend(RUNTIME_ID.findall(decode(read_wct(self.wct)[2])))
-        self.managed = {int(index): kind for index, kind in markers}
-
     def load_catalog(self):
         catalog = {}
         with TemporaryDirectory(prefix="terrain_catalog_", dir=self.session.work_dir) as tmp:
@@ -1169,6 +1156,7 @@ class TerrainEditorDialog(QDialog):
                            ("Граница", "boundary"), ("Убрать границу", "clear_boundary"),
                            ("Блокировать проход", "block"), ("Снять блокировку", "unblock"),
                            ("Разместить объект", "place"), ("Выбрать объект", "select"),
+                           ("Начальная позиция игрока", "start"),
                            ("Мастер расстановки", "workshop"), ("Переместить выбранный", "move"), ("Поставить метку", "mark")):
             self.mode.addItem(label, key)
         self.mode.currentIndexChanged.connect(
@@ -1489,6 +1477,16 @@ class TerrainEditorDialog(QDialog):
         owner_label.setBuddy(self.owner)
         object_form.addRow(owner_label)
         object_form.addRow(self.owner)
+        self.start_menu = QMenu("Начальная позиция игрока", self)
+        for player in player_names:
+            if 0 <= player < 12:
+                label = self.owner.itemText(self.owner.findData(player))
+                self.start_menu.addAction(label, lambda _=False, p=player: self.begin_start(p))
+        start_button = QPushButton("Начальная позиция игрока")
+        start_button.setMenu(self.start_menu)
+        start_button.setEnabled(bool(self.start_menu.actions()))
+        start_button.setToolTip("Выберите игрока и щёлкните по карте. Существующая точка переместится.")
+        object_form.addRow(start_button)
         self._update_owner_editability()
         self.object_x = QDoubleSpinBox(); self.object_y = QDoubleSpinBox(); self.object_z = QDoubleSpinBox()
         for coordinate in (self.object_x, self.object_y, self.object_z):
@@ -1644,6 +1642,8 @@ class TerrainEditorDialog(QDialog):
         self.workshop = Workshop(self)
         self.library.workshop = self.workshop
         tools = QMenu("Инструменты", self)
+        tools.addMenu(self.start_menu)
+        tools.addSeparator()
         for index, name in enumerate(Workshop.pages):
             tools.addAction(name + "…", lambda _=False, i=index: self.workshop.open_page(i))
         tools.addSeparator()
@@ -2536,10 +2536,10 @@ class TerrainEditorDialog(QDialog):
         cancel.setShortcut(QKeySequence(Qt.Key.Key_Escape))
         cancel.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         cancel.setAutoRepeat(False)
-        cancel.setEnabled(self.mode.currentData() in ("place","workshop"))
+        cancel.setEnabled(self.mode.currentData() in ("place","workshop","start"))
         cancel.triggered.connect(lambda: self.set_tool("select"))
         self.mode.currentIndexChanged.connect(
-            lambda: cancel.setEnabled(self.mode.currentData() in ("place","workshop")))
+            lambda: cancel.setEnabled(self.mode.currentData() in ("place","workshop","start")))
         self.addAction(cancel)
 
     def update_dock_tabs(self):
@@ -2619,7 +2619,10 @@ class TerrainEditorDialog(QDialog):
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             button.setMinimumHeight(23)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            button.setToolTip(description)
+            button.setToolTip(
+                "Начните на нужной высоте и проведите кистью по уступу. "
+                "Выравнивает также уровни обрывов и убирает пандусы."
+                if key == "flatten" else description)
             button.setAccessibleName(description)
             button.setCheckable(True)
             button.clicked.connect(lambda _=False, target=button, tool=key: self.set_tool(tool, target))
@@ -2742,6 +2745,7 @@ class TerrainEditorDialog(QDialog):
 
     def checkpoint(self):
         self._stroke_height = None
+        self._flatten_tiles.clear()
         self.past.append(self.snapshot())
         del self.past[:-12]
         self.future.clear()
@@ -2752,6 +2756,8 @@ class TerrainEditorDialog(QDialog):
         return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups), json.dumps(self.portals), json.dumps([self.layers,self.layer_members])
 
     def restore(self, state):
+        self._stroke_height = None
+        self._flatten_tiles.clear()
         files, self.managed, self.pending_assets, self.groups, config, layers = state
         self.layers,self.layer_members = json.loads(layers)
         self.workshop.reset()
@@ -2948,18 +2954,44 @@ class TerrainEditorDialog(QDialog):
         if not self._overview_running and not self._overview_timer.isActive():
             self._overview_timer.start(90 if patch else 25)
 
-    def _start_overview(self):
-        self._overview_dirty = False
-        self._overview_running = True
+    def minimap_overlay(self):
+        if self._minimap_objects is None:
+            def color(entry):
+                return decoration_color(self.db, self._placement_kind(entry), entry.rawcode)
+            objects = decoration_overlay(self.terrain, self.decoration.entries, color)
+            self._minimap_objects = objects, QImage(
+                objects.tobytes(), objects.width, objects.height, objects.width*4,
+                QImage.Format.Format_RGBA8888).copy()
+        return self._minimap_objects[1]
+
+    def _game_minimap(self):
+        # Do not use the last asynchronous QPixmap: it can predate the final
+        # stroke and may include a pathing overlay or hidden terrain/water.
+        t = self.terrain
+        image = _OverviewJob.make_image(t.width, t.height, bytes(t.points),
+                                        self._overview_palette(), self.water_offset,
+                                        True, True, True, None)
+        pixels = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+            image.height(), image.bytesPerLine())[:, :image.width()*3]
+        self.minimap_overlay()
+        return minimap_blp(t, self.playable_margins, pixels.tobytes(), self._minimap_objects[0])
+
+    def _overview_palette(self):
         palette = np.zeros((16,3),dtype=np.uint8)
         for i, raw in enumerate(self.terrain.tiles):
             color = self.get_tile_color(raw)
             palette[i] = color.red(), color.green(), color.blue()
+        return palette
+
+    def _start_overview(self):
+        self._overview_dirty = False
+        self._overview_running = True
         job = _OverviewJob(
-            self.terrain.width, self.terrain.height, bytes(self.terrain.points), palette,
+            self.terrain.width, self.terrain.height, bytes(self.terrain.points), self._overview_palette(),
             self.water_offset, self.visibility["lighting"].isChecked(),
             self.visibility["water"].isChecked(), self.visibility["terrain"].isChecked(),
-            self.display_pathing() if self.path_overlay.isChecked() else None)
+            self.display_pathing() if self.path_overlay.isChecked() else None,
+            self.visibility["blight"].isChecked())
         job.signals.finished.connect(self._overview_finished)
         QThreadPool.globalInstance().start(job)
 
@@ -2987,6 +3019,10 @@ class TerrainEditorDialog(QDialog):
         self.viewport3d.invalidate(objects=True, geometry=geometry, selection_only=selection_only, moving=moving)
         if not geometry and not selection_only:
             self._schedule_placed_list_refresh()
+        if not selection_only:
+            self._minimap_objects = None
+            if update_minimap:
+                self.minimap.update()
         self.placements_2d_dirty = self.views.currentIndex() != 1
         if self.placements_2d_dirty:
             return
@@ -3116,6 +3152,8 @@ class TerrainEditorDialog(QDialog):
                 self._placed_icons[name_key] = obj.icon_path if obj else ""
                 self._placed_name_cache[name_key] = obj.display_name if obj else entry.rawcode
             name = self._placed_name_cache[name_key]
+            if entry.rawcode == "sloc":
+                name = f"Начальная позиция · игрок {entry.owner + 1}"
             if not query or query in f"{name} {entry.rawcode} {kind} {entry.id}".casefold().replace("ё", "е"):
                 rows.append((kind, name, entry))
         state["index"] = end
@@ -3365,6 +3403,9 @@ class TerrainEditorDialog(QDialog):
         if not self.canvas.sceneRect().contains(point):
             return
         mode = self.mode.currentData()
+        if mode == "start":
+            self.place_start(point)
+            return
         if self.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan", "mark"):
             self.status.setText("Рельеф защищён от правок; отключите защиту в меню «Вид»")
             return
@@ -3408,13 +3449,14 @@ class TerrainEditorDialog(QDialog):
                 self.selection_label.setText(f"Выбрано: {len(entries)} · сдвинуто на {dx:.0f}, {dy:.0f}")
                 self.refresh_placements()
             return
-        x,y = math.floor(point.x()), t.height - 2 - math.floor(point.y())
+        x = min(t.width-1, math.floor(point.x()))
+        y = max(0, t.height - 2 - math.floor(point.y()))
         r = self.radius.value()-1
         square = self.brush_shape.currentData() == "square"
         left, right = max(0, x-r), min(t.width, x+r+1)
         bottom, top = max(0, y-r), min(t.height, y+r+1)
         if mode == "flatten" and self._stroke_height is None:
-            self._stroke_height = t.height_at(t.x+x*TILE_SIZE, t.y+y*TILE_SIZE)
+            self._stroke_height = t.elevation(x, y)
         heights = None
         if mode == "smooth":
             sample_x, sample_y = max(0, left-1), max(0, bottom-1)
@@ -3422,7 +3464,7 @@ class TerrainEditorDialog(QDialog):
             heights = tile_heights(points[sample_y:top+1, sample_x:right+1])
         flags = self.flags()
         raw = self.palette.currentData()
-        rules = self.tile_rules() if mode in ("tile", "dry") else {}
+        rules = self.tile_rules() if mode in ("tile", "dry", "flatten") else {}
         block, clear = rules.get(raw, (0, 0))
         block |= self.catalog.get(raw, ("", "", 0))[2] & ~clear
         anchored = []
@@ -3433,10 +3475,17 @@ class TerrainEditorDialog(QDialog):
                 px, py = e.xy
                 if left-1 <= (px-t.x)/TILE_SIZE <= right and bottom-1 <= (py-t.y)/TILE_SIZE <= top:
                     anchored.append((e, e.z - self.object_surface(e, px, py)))
-        for cy in range(bottom, top):
-            for cx in range(left, right):
-                if not square and (cx-x)**2+(cy-y)**2>r*r:
-                    continue
+        vertices = ((cx, cy) for cy in range(bottom, top) for cx in range(left, right)
+                    if square or (cx-x)**2 + (cy-y)**2 <= r*r)
+        if mode == "flatten":
+            tile_flags = []
+            for tile in t.tiles:
+                deny, allow = rules.get(tile, (0, 0))
+                tile_flags.append(deny | (self.catalog.get(tile, ("", "", 0))[2] & ~allow))
+            t.flatten(vertices, self._stroke_height, self.pathing, water_offset=self.water_offset,
+                      tile_flags=tile_flags, margins=self.playable_margins, stroke=self._flatten_tiles)
+        else:
+            for cx, cy in vertices:
                 if mode == "tile":
                     old = t.tiles[t.tile(cx, cy)] if t.tile(cx, cy) < len(t.tiles) else None
                     old_block = self.catalog.get(old, ("", "", 0))[2] | rules.get(old, (0, 0))[0]
@@ -3449,13 +3498,11 @@ class TerrainEditorDialog(QDialog):
                         self.pathing.set_tile(cx, cy, clear, False)
                 elif mode in ("raise","lower"):
                     t.set_height(cx,cy,self.step.value()*(4 if mode=="raise" else -4))
-                elif mode in ("flatten","smooth"):
+                elif mode == "smooth":
                     current = t.height_at(t.x+cx*TILE_SIZE, t.y+cy*TILE_SIZE)
-                    goal = self._stroke_height
-                    if heights is not None:
-                        row, column = cy-sample_y, cx-sample_x
-                        neighbors = heights[max(0, row-1):row+2, max(0, column-1):column+2]
-                        goal = (current + float(neighbors.mean()) * TILE_SIZE) / 2
+                    row, column = cy-sample_y, cx-sample_x
+                    neighbors = heights[max(0, row-1):row+2, max(0, column-1):column+2]
+                    goal = (current + float(neighbors.mean()) * TILE_SIZE) / 2
                     t.set_height(cx,cy,round((goal-current)*4))
                 elif mode in ("water","dry"):
                     wet = t.points[t.offset(cx, cy)+4] & 64
@@ -3470,7 +3517,7 @@ class TerrainEditorDialog(QDialog):
                         self.pathing.set_tile(cx,cy,PATH_WALK|PATH_BUILD,False)
                         self.pathing.set_tile(cx,cy,64|deny,True)
                 elif mode in ("blight", "clear_blight"):
-                    t.set_flag(cx, cy, 32, mode == "blight")
+                    t.paint_blight(self.pathing, cx, cy, mode == "blight")
                 elif mode in ("boundary", "clear_boundary"):
                     t.set_flag(cx, cy, 128, mode == "boundary")
                 elif flags:
@@ -3484,7 +3531,9 @@ class TerrainEditorDialog(QDialog):
 
     def _update_hint(self):
         self.hint.setToolTip(self.CAMERA_HINT)
-        if self.mode.currentData() == "place":
+        if self.mode.currentData() == "start" and self.start_player is not None:
+            self.hint.setText(f"Старт игрока {self.start_player+1} · ЛКМ — поставить · Esc — отмена")
+        elif self.mode.currentData() == "place":
             self.hint.setText("ЛКМ — разместить · Esc — отмена")
         elif self.views.currentIndex() == 1:
             self.hint.setText("Двойной щелчок — к точке в 3D")
@@ -3781,6 +3830,45 @@ class TerrainEditorDialog(QDialog):
             return False
         self._placement_error = ""
         return True
+
+    def begin_start(self, player):
+        if self.apply_selection() is False:
+            return
+        self.kind.setCurrentIndex(self.kind.findData("unit"))
+        self.start_player = player
+        self.set_tool("start")
+        self._update_hint()
+
+    def place_start(self, point):
+        player = self.start_player
+        if player is None:
+            return
+        x, y = self.world_point(point)
+        if self.snap_grid.isChecked():
+            step = self.grid_size.value()
+            x, y = round(x/step)*step, round(y/step)*step
+        t = self.terrain
+        gx, gy = math.floor((x-t.x)/TILE_SIZE), math.floor((y-t.y)/TILE_SIZE)
+        l, r, b, top = self.playable_margins
+        if not (l <= gx < t.width-1-r and b <= gy < t.height-1-top) or t.points[t.offset(gx, gy)+4] & 128:
+            self.status.setText("Выберите начальную позицию внутри игровой области")
+            return
+        starts = [e for e in self.units.entries if e.rawcode == "sloc" and e.owner == player]
+        self.checkpoint()
+        z = t.height_at(x, y)
+        if starts:
+            entry = starts[0]
+            entry.set_transform(x, y, z, entry.angle)
+            for extra in starts[1:]:
+                self.units.entries.remove(extra)
+                self.layer_members.pop(layer_key(extra), None)
+                self.groups = [g-{group_key(extra)} for g in self.groups if len(g-{group_key(extra)})>1]
+        else:
+            entry = self.units.add("sloc", x, y, z, 0, 1, player)
+        self.set_tool("select")
+        self.select_entry(entry)
+        self.refresh_placements()
+        self.status.setText(f"Начальная позиция игрока {player+1} · X {x:.0f} · Y {y:.0f}")
 
     def place_at(self,point):
         raw = self.rawcode.text().strip()
@@ -4125,73 +4213,47 @@ class TerrainEditorDialog(QDialog):
             return False
         payloads = dict(zip(FILES,(self.terrain.encode(),self.pathing.encode(),
                                    self.decoration.encode(),self.units.encode())))
-        baseline_by_id = {entry.id: entry for entry in self._unit_runtime_baseline.entries
-                          if entry.rawcode != "sloc"}
-        runtime_updates = []
-        origins_to_save = {}
-        for entry in self.units.entries:
-            if entry.id in self.managed:
-                continue
-            kind = self._placement_kind(entry)
-            if kind != "unit" or entry.rawcode == "sloc":
-                continue
-            origin = self._unit_runtime_origins.get(entry.id)
-            had_runtime_origin = origin is not None
-            if origin is None:
-                baseline = baseline_by_id.get(entry.id)
-                if baseline is None:
-                    continue
-                origin = (baseline.rawcode, *baseline.xy, baseline.z,
-                          baseline.angle, baseline.scale, baseline.owner)
-            (rawcode, origin_x, origin_y, origin_z,
-             origin_angle, origin_scale, origin_owner) = origin
-            # Rebuild the runtime source placement from the persistent origin
-            # marker. The live DOO entry may already contain a previous save.
-            source_raw = bytearray(entry.raw)
-            source_raw[:4] = rawcode.encode("ascii", errors="replace")
-            struct.pack_into("<7f", source_raw, 8, origin_x, origin_y, origin_z,
-                             math.radians(origin_angle), origin_scale,
-                             origin_scale, origin_scale)
-            struct.pack_into("<i", source_raw, 37, origin_owner)
-            before = Placement(source_raw, True)
-            old_x, old_y = origin_x, origin_y
-            new_x, new_y = entry.xy
-            changed = (entry.owner != origin_owner
-                       or not math.isclose(entry.scale, origin_scale, abs_tol=.0001)
-                       or not math.isclose(entry.angle, origin_angle, abs_tol=.001)
-                       or not math.isclose(entry.z, origin_z, abs_tol=.001)
-                       or not math.isclose(old_x, new_x, abs_tol=.001)
-                       or not math.isclose(old_y, new_y, abs_tol=.001))
-            if changed or had_runtime_origin:
-                runtime_updates.append((before, entry))
-                origins_to_save[entry.id] = origin
-        has_editor_placement_script = (
-            bool(self.managed)
-            or bool(runtime_updates)
-            or RUNTIME_ID.search(decode(self.script or b"")) is not None
-            or RUNTIME_MARK in decode(self.script or b"")
-            or RUNTIME_CALL in decode(self.script or b"")
-            or b"EvialTerrainPlacements" in (self.wct or b"")
-        )
-        if ((payloads[FILES[3]] != self.original[FILES[3]] or runtime_updates)
-                and has_editor_placement_script):
+        units_changed = payloads[FILES[3]] != self.original[FILES[3]]
+        decorations_changed = payloads[FILES[2]] != self.original[FILES[2]]
+        try:
+            terrain_changed = decorations_changed or payloads[FILES[0]] != self.original[FILES[0]]
+            if not terrain_changed and payloads[FILES[1]] != self.original[FILES[1]]:
+                old = np.frombuffer(self.original[FILES[1]], np.uint8, offset=16)
+                current = np.frombuffer(self.pathing.cells, np.uint8)
+                terrain_changed = bool(np.any((old ^ current) & 32))
+            if terrain_changed or units_changed:
+                overrides = imported_minimaps(self.root)
+                if terrain_changed and "war3mapmap.blp" not in overrides:
+                    if decorations_changed:
+                        self._minimap_objects = None
+                    payloads["war3mapMap.blp"] = self._game_minimap()
+                if "war3map.mmp" not in overrides:
+                    payloads["war3map.mmp"] = minimap_icons(
+                        self.terrain, self.playable_margins, self.units.entries, self.db)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Сохранение миникарты", str(exc))
+            return False
+        if units_changed or decorations_changed:
+            previous = Placements(self.original[FILES[3]], True).entries
+            decorations = None
+            if decorations_changed and b"CreateAllDestructables" in (self.script or b""):
+                decorations = (Placements(self.original[FILES[2]], False).entries, self.decoration.entries)
             try:
-                script,wct = update_placement_scripts(
-                    self.script or b"", self.wct, self.units.entries, self.managed,
-                    runtime_updates=runtime_updates, surface=self.object_surface,
-                    previous_positions={entry.id: entry.xy for entry in Placements(self.original[FILES[3]], True).entries
-                                        if entry.rawcode != "sloc"})
+                script, wct = synchronize_placements(
+                    self.script, self.wct, previous, self.units.entries, added=self.managed,
+                    surface=self.object_surface, decorations=decorations)
             except ValueError as exc:
-                QMessageBox.critical(self,"Сохранение ландшафта",str(exc))
+                QMessageBox.critical(self, "Сохранение ландшафта", str(exc))
                 return False
-            payloads["war3map.j"] = script
-            if wct is not None:
+            if script != self.script:
+                payloads["war3map.j"] = script
+            if wct != self.wct:
                 payloads["war3map.wct"] = wct
-        if payloads[FILES[3]] != self.original[FILES[3]]:
+        changed_starts = {}
+        if units_changed:
             original_starts = Counter((entry.owner, *entry.xy)
-                                      for entry in Placements(self.original[FILES[3]], True).entries
-                                      if entry.rawcode == "sloc")
-            changed_starts = {}
+                                      for entry in previous if entry.rawcode == "sloc")
+            counts = Counter(e.owner for e in self.units.entries if e.rawcode == "sloc")
             for entry in self.units.entries:
                 if entry.rawcode != "sloc":
                     continue
@@ -4199,6 +4261,11 @@ class TerrainEditorDialog(QDialog):
                 if original_starts[placement]:
                     original_starts[placement] -= 1
                 else:
+                    if counts[entry.owner] > 1:
+                        QMessageBox.warning(self, "Начальная позиция",
+                            f"У игрока {entry.owner+1} несколько стартов. Выберите его в меню "
+                            "«Начальная позиция игрока» и укажите одну точку.")
+                        return False
                     changed_starts.setdefault(entry.owner, entry.xy)
             script = payloads.get("war3map.j", self.script)
             updated = update_start_locations(script, changed_starts)
@@ -4233,20 +4300,30 @@ class TerrainEditorDialog(QDialog):
             if ("war3map.j" in changes or "war3map.wct" in changes) and (self.read_optional("war3map.j")!=self.script
                     or self.read_optional("war3map.wct")!=self.wct):
                 raise ValueError("Скрипт карты изменился с момента открытия редактора.")
-            self.session.write_terrain_files(changes)
-        except (OSError,ValueError) as exc:
+            if changed_starts:
+                changes["war3map.w3i"] = update_player_positions(
+                    self.read_optional("war3map.w3i"), changed_starts)
+
+                def save_starts():
+                    with self.db._db as conn:
+                        for player, (x, y) in changed_starts.items():
+                            cursor = conn.execute("UPDATE map_player SET start_x=?, start_y=? WHERE internal=?",
+                                                  (x, y, player))
+                            if cursor.rowcount != 1:
+                                raise ValueError(f"Не найден игрок {player+1} в сценарии карты.")
+                self.session.write_map_files(changes, update_db=save_starts)
+            else:
+                self.session.write_terrain_files(changes)
+        except (OSError,ValueError,sqlite3.Error) as exc:
             QMessageBox.critical(self,"Сохранение ландшафта",str(exc))
             return False
-        self._unit_runtime_origins.clear()
-        self._unit_runtime_origins.update(origins_to_save)
-        self.session._terrain_unit_runtime_origins = self._unit_runtime_origins
         self.original = {name: payloads[name] for name in FILES}
         self.script = payloads.get("war3map.j", self.script)
         self.wct = payloads.get("war3map.wct", self.wct)
         self.wtg = payloads.get("war3map.wtg", self.wtg)
         if portals.FILE in payloads:
             self.portals = json.loads(payloads[portals.FILE])
-        self.refresh_managed()
+        self.managed.clear()
         self.pending_assets.clear()
         self.past.clear()
         self.future.clear()

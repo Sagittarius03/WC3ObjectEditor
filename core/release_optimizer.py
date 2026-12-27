@@ -448,7 +448,7 @@ def _declared_type_names(tokens: list[_JassToken]) -> set[bytes]:
     return names
 
 
-def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | None]:
+def compress_jass_symbols(root: Path, *, keep_editor_names=False) -> tuple[set[str], dict[str, int], str | None]:
     """Shorten statically declared JASS symbols when reflection is absent.
 
     Any preprocessor directive disables this transformation. Functions are
@@ -547,7 +547,11 @@ def compress_jass_symbols(root: Path) -> tuple[set[str], dict[str, int], str | N
     function_names -= external_identifiers | {b"main", b"config"}
     global_names -= external_identifiers
 
-    if has_execute_func:
+    # WCT/WTG are recompiled against the generated World Editor functions,
+    # regions, placed objects and GUI variables on the next F9 or release.
+    if keep_editor_names:
+        global_names = {name for name in global_names if not name.startswith((b"gg_", b"udg_"))}
+    if has_execute_func or keep_editor_names:
         function_names.clear()
     if has_variable_event:
         global_names.clear()
@@ -1224,7 +1228,8 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         changed.update(rawcode_changed)
     strip_placements = protect_editor_data and _classic_placements_are_scripted(root)
     if compress_names:
-        renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(root)
+        renamed_scripts, symbol_counts, skipped_reason = compress_jass_symbols(
+            root, keep_editor_names=not protect_editor_data and (root / "war3map.wct").is_file())
         changed.update(renamed_scripts)
         logger.info("JASS symbol compression: functions=%d globals=%d locals=%d skipped=%s",
                     symbol_counts.get("functions", 0), symbol_counts.get("globals", 0),

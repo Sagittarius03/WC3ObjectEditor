@@ -909,7 +909,12 @@ def verify_game_script(root, helper, scripts):
     if not path.is_file():
         return
     text = decode(path.read_bytes())
-    if not {"main", "config"}.issubset(match[1] for match in FUNCTION.finditer(text)):
+    names = set()
+    for match in FUNCTION.finditer(text):
+        if match[1] in names:
+            raise ValueError(tr("В war3map.j функция {name} определена дважды.", name=match[1]))
+        names.add(match[1])
+    if not {"main", "config"}.issubset(names):
         raise ValueError(tr("В war3map.j отсутствует main или config."))
     if re.search(r"(?mi)^\s*//!\s*import\b", text):
         raise ValueError(tr("В war3map.j есть необработанный импорт. Скомпилируйте скрипт карты."))

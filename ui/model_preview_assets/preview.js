@@ -14,6 +14,17 @@ let azimuth;
 let elevation;
 let zoom;
 let textureUploads = [];
+let objectScale = 1;
+let objectTint = [1, 1, 1];
+let characterView = false;
+
+function setAppearance(scale, tint) {
+    characterView = true;
+    document.body.classList.add("character");
+    objectScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    objectTint = tint;
+    schedule();
+}
 
 const equipment = new Map();
 
@@ -129,7 +140,7 @@ function draw(time, snapshot = false) {
         ]);
         const near = Math.max(radius * 0.002, distance - radius * 2.5);
         const far = distance + radius * 8;
-        const f = 1 / Math.tan(Math.PI / 8);
+        const f = (characterView ? 1.5 : 1) * objectScale / Math.tan(Math.PI / 8);
         const projection = new Float32Array([
             f / aspect, 0, 0, 0, 0, f, 0, 0,
             0, 0, (far + near) / (near - far), -1,
@@ -148,7 +159,7 @@ function draw(time, snapshot = false) {
         gl.viewport(0, 0, width, height);
         gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        renderer.render(view, projection, {});
+        renderer.render(view, projection, characterView ? {previewTint:objectTint} : {});
         renderEquipment(view, projection, eye, rotation, delta);
         if (playing || window.orbitPreview) schedule();
     } catch (error) {
@@ -167,7 +178,8 @@ function loadModel(id, encoded) {
         gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
         if (!gl) throw new Error("WebGL is unavailable");
         canvas.addEventListener("webglcontextlost", contextLost);
-        gl.clearColor(20 / 255, 26 / 255, 37 / 255, 1);
+        if (characterView) gl.clearColor(0, 0, 0, 0);
+        else gl.clearColor(20 / 255, 26 / 255, 37 / 255, 1);
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
 
@@ -269,6 +281,7 @@ window.addEventListener("resize", schedule);
 
 new QWebChannel(qt.webChannelTransport, channel => {
     bridge = channel.objects.preview;
+    bridge.appearance.connect(setAppearance);
     bridge.model.connect(loadModel);
     bridge.texture.connect(loadTexture);
     bridge.accessory.connect(changeAccessory);

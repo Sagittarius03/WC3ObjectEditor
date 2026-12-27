@@ -282,6 +282,27 @@ class MapSession:
         if cache_key is not None and not cached:
             self._save_open_cache(cache_key)
 
+        # Normalize only the extracted copy, before trigger/terrain editors
+        # capture their baselines. The source MPQ stays untouched until Save.
+        from .placement_script import repair_legacy_placements
+        embedded_db = not self.created_db
+        if embedded_db and extracted_files is None:
+            # Cached and reused workspaces also contain locally generated DBs.
+            # Only infer old deletions if the archive itself was saved here.
+            try:
+                with open_mpyq_archive(self._source_snapshot) as archive:
+                    embedded_db = archive.get_hash_table_entry(DB_IN_MAP) is not None
+            except (OSError, ValueError, RuntimeError):
+                embedded_db = False
+        try:
+            repaired = repair_legacy_placements(self.extracted_dir, prune=embedded_db)
+        except ValueError as exc:
+            self.log(f"Автоматическое восстановление расстановки пропущено: {exc}")
+        else:
+            if repaired:
+                self.write_terrain_files(repaired)
+                self.log("Синхронизирована расстановка старой версии редактора с игровым JASS.")
+
     def _open_cache_key(self):
         with self.map_path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -774,9 +795,6 @@ class MapSession:
             self.log("  (listfile) отсутствует — исходный war3map.imp "
                      "оставлен без изменений")
         else:
-            imp = self.extracted_dir / "war3map.imp"
-            if imp.exists():
-                imp.unlink()
             _write_imp(self.extracted_dir)
             self.log("  war3map.imp пересобран")
 

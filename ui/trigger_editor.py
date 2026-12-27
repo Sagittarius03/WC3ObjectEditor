@@ -1076,6 +1076,20 @@ class CompilerError(RuntimeError):
         self.translated = translated
 
 
+def compile_map_script(root, language, compilers, args, scripts, trigger_data):
+    """Compile the same saved trigger sources for F9 and release packaging."""
+    project = TriggerProject(root, root / "war3map.j", trigger_data)
+    if project.error:
+        raise CompilerError(project.error)
+    if not project.structured:
+        return None
+    source, _spans = project.assemble(project.source)
+    compiled = _CompileTask(source, language, compilers, args, scripts, root)._run()
+    if not compiled:
+        raise CompilerError(tr("Компилятор не вернул игровой JASS."))
+    return compiled
+
+
 class _CompileTask(QRunnable):
     def __init__(self, text, language, compilers, args, scripts, map_root, *, runtime=False):
         super().__init__()

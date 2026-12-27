@@ -350,6 +350,10 @@ class TerrainBridge(QObject):
         if mode == "workshop":
             editor.workshop.point(editor.world_point(point),begin)
             return
+        if mode == "start":
+            if begin:
+                editor.click_map(point)
+            return
         if editor.lock_terrain_action.isChecked() and mode not in ("select", "place", "move", "pan", "mark"):
             return
         if mode == "mark":
@@ -896,7 +900,10 @@ class TerrainViewport(QWidget):
         editor = self.editor
         terrain = editor.terrain
         pathing = editor.pathing
-        self.ground_token += 1
+        # Patches are delivered in order by the single-worker ground pool.
+        # Only a new complete grid supersedes earlier, possibly disjoint strokes.
+        if full:
+            self.ground_token += 1
         job = _GroundPayload(
             self.ground_token, bytes(terrain.points),
             editor.display_pathing() if editor.path_overlay.isChecked() else None,

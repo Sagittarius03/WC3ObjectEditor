@@ -6,18 +6,13 @@ import math
 import re
 import struct
 
-from core.trigger_project import FUNCTION, TERRAIN_CALL, decode, read_wct
+from core.trigger_project import FUNCTION, decode
 
 TILE_SIZE = 128
 PATH_WALK, PATH_FLY, PATH_BUILD = 2, 4, 8
+PATH_FLOAT, PATH_AMPHIBIOUS = 64, 128
+RAMP, BLIGHT, WATER = 0x10, 0x20, 0x40
 FILES = ("war3map.w3e", "war3map.wpm", "war3map.doo", "war3mapUnits.doo")
-RUNTIME_MARK = "EvialTerrainPlacements"
-RUNTIME_CALL = f"call {RUNTIME_MARK}()"
-RUNTIME_ID = re.compile(r"(?m)^// EvialPlacement (\d+) (unit|item)$")
-RUNTIME_ORIGIN = re.compile(
-    r"(?m)^// EvialRuntimeOrigin (\d+) ([A-Za-z0-9_]{4}) "
-    r"(-?[0-9.eE+]+) (-?[0-9.eE+]+) (-?[0-9.eE+]+) "
-    r"(-?[0-9.eE+]+) (-?[0-9.eE+]+) (-?\d+)$")
 
 
 class _Reader:
@@ -101,6 +96,76 @@ class Terrain:
         height = struct.unpack_from("<h", self.points, p)[0]
         struct.pack_into("<h", self.points, p, max(0, min(16383, height + delta)))
 
+    def paint_blight(self, pathing, x, y, enabled):
+        """W3E stores vertices. Warcraft loads blight from the finer WPM grid."""
+        self.set_flag(x, y, BLIGHT, enabled)
+        # Each vertex owns the nearest two pathing cells on each side.
+        for row in range(max(0, 4*y-2), min(pathing.height, 4*y+2)):
+            start = row * pathing.width
+            for col in range(max(0, 4*x-2), min(pathing.width, 4*x+2)):
+                i = start + col
+                if enabled:
+                    pathing.cells[i] |= BLIGHT
+                else:
+                    pathing.cells[i] &= ~BLIGHT
+
+    def recover_missing_blight(self, pathing):
+        """Repair the legacy vertex-only brush. Leave custom WPM masks alone."""
+        if any(cell & BLIGHT for cell in pathing.cells):
+            return
+        for i, flags in enumerate(self.points[4::7]):
+            if flags & BLIGHT:
+                self.paint_blight(pathing, i % self.width, i // self.width, True)
+
+    def elevation(self, x, y):
+        """Return both W3E height components, without folding a cliff into Z."""
+        p = self.offset(x, y)
+        return struct.unpack_from("<H", self.points, p)[0], self.points[p+6] & 15
+
+    def _tile_relief(self, x, y):
+        p = self.offset(x, y)
+        north = p + self.width * 7
+        corners = (p, p+7, north, north+7)
+        cliff = any((self.points[v+6] & 15) != (self.points[p+6] & 15) for v in corners[1:])
+        flags = self.points[p+4] | self.points[p+11] | self.points[north+4] | self.points[north+11]
+        return cliff, bool(flags & RAMP), bool(flags & WATER)
+
+    def flatten(self, vertices, target, pathing, *, water_offset, tile_flags, margins, stroke=None):
+        """Level a brush dab to the original stroke's raw height and cliff layer."""
+        height, layer = target
+        absolute = height + (layer - 2) * 512
+        if stroke is None:
+            stroke = {}
+        affected = set()
+        left, right, bottom, top = margins
+        for x, y in vertices:
+            p = self.offset(x, y)
+            flags = self.points[p+4] & ~RAMP
+            if flags & WATER:
+                water = struct.unpack_from("<H", self.points, p+2)[0] & 0x3fff
+                if water + water_offset * 4 * TILE_SIZE <= absolute:
+                    flags &= ~WATER
+            if self.elevation(x, y) == target and self.points[p+4] == flags:
+                continue
+            # Each vertex belongs to up to four tiles. Capture their original
+            # state before changing any corner, even for a single-vertex dab.
+            for ty in (y-1, y):
+                for tx in (x-1, x):
+                    if left <= tx < self.width-1-right and bottom <= ty < self.height-1-top:
+                        if (tx, ty) not in stroke:
+                            stroke[tx, ty] = self._tile_relief(tx, ty), pathing.tile_bytes(tx, ty)
+                        affected.add((tx, ty))
+            struct.pack_into("<H", self.points, p, height)
+            self.points[p+6] = (self.points[p+6] & 0xf0) | layer
+            self.points[p+4] = flags
+
+        for x, y in affected:
+            old, original = stroke[x, y]
+            new = self._tile_relief(x, y)
+            texture = self.tile(x, y)
+            restrictions = tile_flags[texture] if texture < len(tile_flags) else 0
+            pathing.update_relief(x, y, old, new, restrictions, original)
+
     def height_at(self, x, y):
         """Sample the same two triangles per tile that the viewport renders."""
         gx = max(0., min(self.width - 1., (x - self.x) / TILE_SIZE))
@@ -164,6 +229,32 @@ class Pathing:
 
     def encode(self):
         return struct.pack("<4sIII", b"MP3W", 0, self.width, self.height) + self.cells
+
+    def tile_bytes(self, x, y):
+        return b"".join(self.cells[row*self.width+4*x:row*self.width+4*x+4]
+                        for row in range(4*y, 4*y+4))
+
+    def update_relief(self, x, y, old, new, restrictions, original):
+        """Update terrain-owned WPM masks only, leaving other painted cells alone."""
+        was_cliff, was_ramp, was_water = old
+        cliff, ramp, water = new
+        wall = PATH_WALK | PATH_BUILD | PATH_FLOAT | PATH_AMPHIBIOUS
+        # Re-evaluate from the start of the stroke. A transient cliff at the
+        # leading edge of the brush must not overwrite hand-painted pathing.
+        result = bytearray(original)
+        if cliff and not ramp and (not was_cliff or was_ramp):
+            for i, value in enumerate(original):
+                result[i] = value | wall
+        elif not (cliff or ramp or water):
+            for i, value in enumerate(original):
+                mask = value & ~(PATH_FLY | BLIGHT)
+                bank = (was_cliff or was_ramp) and mask == wall
+                pond = was_water and mask in (PATH_BUILD, PATH_WALK | PATH_BUILD)
+                if bank or pond:
+                    result[i] = (value & (PATH_FLY | BLIGHT)) | PATH_FLOAT | restrictions
+        for row in range(4):
+            start = (4*y+row)*self.width + 4*x
+            self.cells[start:start+4] = result[4*row:4*row+4]
 
     def set_tile(self, x, y, flags, blocked):
         if not 0 <= x < self.width // 4 or not 0 <= y < self.height // 4:
@@ -396,6 +487,21 @@ def read_tile_catalog(raw):
     return result
 
 
+def update_player_positions(raw, positions):
+    """Patch only the two floats per player, preserving WTS references and extensions."""
+    from core.map_to_db import parse_w3i, WtsResolver
+    if not raw:
+        raise ValueError("Для установки старта требуются настройки игроков war3map.w3i.")
+    offsets = {}
+    parse_w3i(raw, WtsResolver({}), start_offsets=offsets)
+    result = bytearray(raw)
+    for player, xy in positions.items():
+        if player not in offsets:
+            raise ValueError(f"В сценарии нет игрока {player + 1}.")
+        struct.pack_into("<ff", result, offsets[player], *xy)
+    return bytes(result)
+
+
 def update_start_locations(script, positions):
     """Synchronize numeric start locations in the map's generated JASS config."""
     if not script or not positions:
@@ -404,10 +510,15 @@ def update_start_locations(script, positions):
     config = next((function for function in FUNCTION.finditer(text) if function[1] == "config"), None)
     if config is None:
         return script
-    mappings = re.findall(r"\bSetPlayerStartLocation\s*\(\s*Player\s*\(\s*(\d+)\s*\)\s*,\s*(\d+)\s*\)",
+    mappings = re.findall(r"(?m)^[ \t]*call\s+(?:Set|Force)PlayerStartLocation\s*\(\s*Player\s*\(\s*(\d+)\s*\)\s*,\s*(\d+)\s*\)",
                           text)
     by_slot = {int(slot): positions[int(player)] for player, slot in mappings if int(player) in positions}
-    numbers = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
+    claimed = {int(slot) for _, slot in mappings}
+    mapped = {int(player) for player, _ in mappings}
+    for player, xy in positions.items():
+        if player not in mapped and player not in claimed:
+            by_slot[player] = xy
+    numbers = r"[+-]?[ \t]*(?:\d+(?:\.\d*)?|\.\d+)"
 
     def replace(match):
         position = by_slot.get(int(match[2]))
@@ -416,244 +527,20 @@ def update_start_locations(script, positions):
         x, y = position
         return f"{match[1]}{match[2]}, {x:.4f}, {y:.4f})"
 
-    updated = re.sub(rf"(\bcall[ \t]+DefineStartLocation[ \t]*\([ \t]*)(\d+)[ \t]*,"
+    updated = re.sub(rf"(?m)^([ \t]*call[ \t]+DefineStartLocation[ \t]*\([ \t]*)(\d+)[ \t]*,"
                      rf"[ \t]*{numbers}[ \t]*,[ \t]*{numbers}[ \t]*\)", replace, config[0])
+    # A registered player may have no placed start yet. Restore missing
+    # definitions only in generated configs with a known slot assignment.
+    defined = set(map(int, re.findall(
+        r"(?m)^[ \t]*call\s+DefineStartLocation\s*\(\s*(\d+)\s*,", updated)))
+    missing = (set(by_slot) & claimed) - defined
+    if missing and not re.search(r"(?m)^[ \t]*call\s+DefineStartLocation\s*\(\s*(?![\d\s])", updated):
+        anchor = re.search(r"(?m)^[ \t]*call[ \t]+(?:DefineStartLocation|InitCustomPlayerSlots|"
+                           r"(?:Set|Force)PlayerStartLocation)[ \t]*\(", updated)
+        if anchor:
+            lines = "".join(f"    call DefineStartLocation({i}, {by_slot[i][0]:.4f}, {by_slot[i][1]:.4f})\n"
+                            for i in sorted(missing))
+            updated = updated[:anchor.start()] + lines + updated[anchor.start():]
     if updated == config[0]:
         return script
     return (text[:config.start()] + updated + text[config.end():]).encode("utf-8")
-
-
-_JASS_REAL = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
-_UNIT_CREATION = re.compile(
-    rf"(?m)^(?P<prefix>[ \t]*(?:set[ \t]+(?P<handle>\w+)[ \t]*=|call[ \t]+)"
-    rf"[ \t]*CreateUnit[ \t]*\([ \t]*[^,\r\n]+,[ \t]*"
-    rf"(?P<raw>'[^'\r\n]{{4}}'|0[xX][0-9A-Fa-f]{{8}})[ \t]*,[ \t]*)"
-    rf"(?P<x>{_JASS_REAL})[ \t]*,[ \t]*(?P<y>{_JASS_REAL})[ \t]*,[ \t]*"
-    rf"(?P<angle>{_JASS_REAL})(?P<end>[ \t]*\)(?:[ \t]*//[^\r\n]*)?)[ \t]*$")
-_UNIT_CREATION_ID = re.compile(r" // EvialUnitCreation (\d+)$")
-_UNIT_CREATION_TRANSFORM = re.compile(
-    r"(?m)^[ \t]*call SetUnit(?:X|Y|Facing)\([^\r\n]*\) // EvialUnitTransform (\d+)\n")
-
-
-def synchronize_unit_creation(text, updates, previous_positions):
-    """Patch literal editor-generated CreateUnit calls while retaining trigger logic."""
-    edited_ids = {after.id for _, after in updates}
-    text = _UNIT_CREATION_TRANSFORM.sub(
-        lambda match: "" if int(match[1]) in edited_ids else match[0], text)
-    calls = {}
-    tagged = {}
-    for match in _UNIT_CREATION.finditer(text):
-        marker = _UNIT_CREATION_ID.search(match["end"])
-        if marker:
-            tagged.setdefault(int(marker[1]), []).append(match)
-        raw = match["raw"]
-        raw = raw[1:-1] if raw.startswith("'") else bytes.fromhex(raw[2:]).decode("latin1")
-        calls.setdefault(raw, []).append(match)
-
-    edits = {}
-    patched = {}
-    for before, after in updates:
-        matches = tagged.get(before.id, [])
-        if not matches:
-            for x, y in dict.fromkeys((before.xy, previous_positions.get(before.id, before.xy))):
-                matches = [match for match in calls.get(before.rawcode, [])
-                           if not _UNIT_CREATION_ID.search(match["end"])
-                           and math.hypot(float(match["x"])-x, float(match["y"])-y) <= .12]
-                if matches:
-                    break
-        if len(matches) != 1:
-            continue
-        match = matches[0]
-        if match.start() in edits:
-            continue
-        x, y = after.xy
-        angle = after.angle % 360
-        tail = _UNIT_CREATION_ID.sub("", match["end"])
-        replacement = (f'{match["prefix"]}{x:.6f}, {y:.6f}, {angle:.6f}{tail}'
-                       f" // EvialUnitCreation {after.id}")
-        handle = match["handle"]
-        if handle:
-            marker = f" // EvialUnitTransform {after.id}"
-            if before.xy != after.xy:
-                replacement += (f"\ncall SetUnitX({handle}, {x:.6f}){marker}"
-                                f"\ncall SetUnitY({handle}, {y:.6f}){marker}")
-            if not math.isclose(before.angle, after.angle, abs_tol=.001):
-                replacement += f"\ncall SetUnitFacing({handle}, {angle:.6f}){marker}"
-        edits[match.start()] = (match.end(), replacement)
-        patched[after.id] = after.xy
-
-    pieces = []
-    cursor = 0
-    for start, (end, replacement) in sorted(edits.items()):
-        pieces.extend((text[cursor:start], replacement))
-        cursor = end
-    pieces.append(text[cursor:])
-    return "".join(pieces), patched
-
-
-def update_placement_scripts(script, wct, entries, managed, runtime_updates=(), *, previous_positions=None, surface=None):
-    """Update editor placements and synchronize changed map-created units."""
-    if not managed and not runtime_updates:
-        original_text = decode(script)
-        if (RUNTIME_MARK not in original_text and RUNTIME_CALL not in original_text
-                and b"EvialTerrainPlacements" not in (wct or b"")):
-            return script, wct
-    text = decode(script).replace("\r\n", "\n")
-    match = next((m for m in FUNCTION.finditer(text) if m[1] == "main"), None)
-    if not match:
-        raise ValueError("В игровом JASS отсутствует main. Размещение нельзя опубликовать.")
-    text, manually_generated = re.subn(
-        r"(?ms)^// BEGIN EvialTerrainPlacements\n.*?^// END EvialTerrainPlacements\n", "", text)
-    compiled_placement = None if manually_generated else next(
-        (function for function in FUNCTION.finditer(text) if function[1] == RUNTIME_MARK), None)
-    if manually_generated:
-        text = TERRAIN_CALL.sub("", text)
-    text, patched = synchronize_unit_creation(text, runtime_updates, previous_positions or {})
-    if compiled_placement:
-        compiled_placement = next(
-            (function for function in FUNCTION.finditer(text) if function[1] == RUNTIME_MARK), None)
-    lines = []
-    runtime_lines = []
-    if runtime_updates:
-        # The game builds original placements from its generated JASS, so
-        # changing war3mapUnits.doo alone does not reliably update live units.
-        # Match each changed original placement to the closest still-unmatched
-        # unit of the same type at its original location, then apply the saved
-        # properties after normal map initialization has completed.
-        runtime_lines.extend((
-            "set candidates = CreateGroup()",
-            "set scan = CreateGroup()",
-            "call GroupEnumUnitsInRect(candidates, GetWorldBounds(), null)",
-        ))
-        for before, after in runtime_updates:
-            origin_x, origin_y = before.xy
-            x, y = patched.get(after.id, before.xy)
-            runtime_lines.append(
-                f"// EvialRuntimeOrigin {before.id} {before.rawcode} "
-                f"{origin_x:.6f} {origin_y:.6f} {before.z:.6f} {before.angle:.6f} "
-                f"{before.scale:.6f} {before.owner}")
-            runtime_lines.extend((
-                "call GroupClear(scan)",
-                "call GroupAddGroup(candidates, scan)",
-                "set best = null",
-                "set bestDistance = 999999999.",
-                "loop",
-                "set candidate = FirstOfGroup(scan)",
-                "exitwhen candidate == null",
-                "call GroupRemoveUnit(scan, candidate)",
-                f"if GetUnitTypeId(candidate) == '{before.rawcode}' then",
-                f"set dx = GetUnitX(candidate) - ({x:.4f})",
-                f"set dy = GetUnitY(candidate) - ({y:.4f})",
-                "set distance = dx*dx + dy*dy",
-                "if distance < bestDistance then",
-                "set bestDistance = distance",
-                "set best = candidate",
-                "endif",
-                "endif",
-                "endloop",
-                "if best != null and bestDistance <= 4096. then",
-                "call GroupRemoveUnit(candidates, best)",
-            ))
-            new_x, new_y = after.xy
-            old_x, old_y = before.xy
-            if (new_x, new_y) != (old_x, old_y):
-                runtime_lines.extend((
-                    f"call SetUnitX(best, {new_x:.4f})",
-                    f"call SetUnitY(best, {new_y:.4f})",
-                ))
-            if after.z != before.z:
-                offset = after.z - surface(after, *after.xy) if surface and after.z else after.z
-                if abs(offset) > .001 or after.xy == before.xy:
-                    runtime_lines.append(f"call SetUnitFlyHeight(best, {offset:.4f}, 0.)")
-            if after.angle != before.angle:
-                runtime_lines.append(f"call SetUnitFacing(best, {after.angle % 360:.4f})")
-            if after.scale != before.scale:
-                runtime_lines.append(
-                    f"call SetUnitScale(best, {after.scale:.4f}, {after.scale:.4f}, {after.scale:.4f})")
-            if after.owner != before.owner:
-                runtime_lines.append(
-                    f"call SetUnitOwner(best, Player({after.owner}), true)")
-            runtime_lines.append("endif")
-        runtime_lines.extend(("call DestroyGroup(scan)", "call DestroyGroup(candidates)"))
-
-    by_id = {entry.id: entry for entry in entries}
-    for idx, kind in sorted(managed.items()):
-        entry = by_id.get(idx)
-        if not entry:
-            continue
-        x, y = entry.xy
-        lines.append(f"// EvialPlacement {idx} {kind}")
-        if kind == "item":
-            lines.append(f"call CreateItem('{entry.rawcode}', {x:.4f}, {y:.4f})")
-        else:
-            lines.append(f"set placed = CreateUnit(Player({entry.owner}), '{entry.rawcode}', {x:.4f}, {y:.4f}, {entry.angle % 360:.4f})")
-            offset = entry.z - surface(entry, x, y) if surface and entry.z else 0
-            if abs(offset) > .001:
-                lines.append(f"call SetUnitFlyHeight(placed, {offset:.4f}, 0.)")
-            if entry.scale != 1:
-                lines.append(f"call SetUnitScale(placed, {entry.scale:.4f}, {entry.scale:.4f}, {entry.scale:.4f})")
-    locals_ = ["local unit placed = null"]
-    if runtime_updates:
-        locals_.extend(("local group candidates = null",
-                        "local group scan = null",
-                        "local unit candidate = null", "local unit best = null",
-                        "local real dx = 0.", "local real dy = 0.",
-                        "local real distance = 0.", "local real bestDistance = 0."))
-    body = "\n".join(locals_) + "\n" + "\n".join(runtime_lines + lines) + "\nset placed = null"
-    generated = f"function {RUNTIME_MARK} takes nothing returns nothing\n{body}\nendfunction"
-    run_inline = None
-    if (lines or runtime_lines) and wct is None:
-        run_inline = (
-            "function EvialRunTerrainPlacements takes nothing returns nothing\n"
-            "call DestroyTimer(GetExpiredTimer())\n"
-            f"call {RUNTIME_MARK}()\n"
-            "endfunction")
-    if compiled_placement:
-        # Keep JassHelper's initializer and timer chain around the updated function.
-        replacement = "\n" + generated
-        if run_inline:
-            replacement += "\n" + run_inline
-        text = text[:compiled_placement.start()] + replacement + text[compiled_placement.end():]
-        if runtime_updates and wct is None:
-            main = next((m for m in FUNCTION.finditer(text) if m[1] == "main"), None)
-            if main:
-                updated_main = main[0].replace(
-                    RUNTIME_CALL,
-                    # Run after GUI and custom trigger initialization. Some maps
-                    # create/transfer their placed units in delayed init triggers.
-                    "call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)",
-                    1)
-                text = text[:main.start()] + updated_main + text[main.end():]
-    elif lines or runtime_lines:
-        match = next(m for m in FUNCTION.finditer(text) if m[1] == "main")
-        end = re.search(r"(?m)^[ \t]*endfunction\b", match[0])
-        p = match.start() + end.start()
-        call = ("call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)"
-                if runtime_updates and wct is None else RUNTIME_CALL)
-        text = text[:p] + call + "\n" + text[p:]
-        p = re.search(r"(?m)^[ \t]*function\s+main\b", text).start()
-        section = "// BEGIN EvialTerrainPlacements\n" + generated
-        if run_inline:
-            section += "\n" + run_inline
-        section += "\n// END EvialTerrainPlacements\n"
-        text = text[:p] + section + text[p:]
-    if wct is None:
-        return text.encode("utf-8"), None
-    version, comment, header, bodies = read_wct(wct)
-    if version != 1:
-        raise ValueError("Исходники размещения требуют WCT версии 1.")
-    # Preserve original bytes, including legacy encoding, outside our own marked section.
-    header = re.sub(rb"(?ms)^// BEGIN EvialTerrainPlacements\r?\n.*?^// END EvialTerrainPlacements\r?\n?", b"", header.removesuffix(b"\0"))
-    if lines or runtime_lines or compiled_placement:
-        fragment = ("// BEGIN EvialTerrainPlacements\n"
-                    "library EvialTerrainPlacementsSource initializer EvialScheduleTerrainPlacements\n"
-                    + generated + "\nfunction EvialRunTerrainPlacements takes nothing returns nothing\n"
-                    "call DestroyTimer(GetExpiredTimer())\ncall EvialTerrainPlacements()\nendfunction\n"
-                    "function EvialScheduleTerrainPlacements takes nothing returns nothing\n"
-                    "call TimerStart(CreateTimer(), 0.50, false, function EvialRunTerrainPlacements)\n"
-                    "endfunction\nendlibrary\n// END EvialTerrainPlacements\n")
-        header = header + (b"\n" if header and not header.endswith(b"\n") else b"") + fragment.encode()
-    header = header + b"\0" if header else b""
-    return text.encode("utf-8"), b"".join((struct.pack("<I", version), comment, b"\0",
-        struct.pack("<I", len(header)), header, struct.pack("<I", len(bodies)),
-        *(struct.pack("<I", len(raw)) + raw for raw in bodies)))
