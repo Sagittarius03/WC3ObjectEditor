@@ -12,12 +12,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from core.pronunciation import combined_rules
-from core.voice_reference import MAX_SECONDS, RATE, store_sample
+from core.voice_reference import MAX_UNIT_SECONDS, RATE, store_sample
 from core.voice_studio import CUSTOM_SPEAKERS, SPEAKERS, read_profiles
 
 MAX_MANIFEST = 2 * 1024**2
 MAX_PACK = 64 * 1024**2
-MAX_SAMPLE = RATE * MAX_SECONDS * 2 + 44
+MAX_SAMPLE = RATE * MAX_UNIT_SECONDS * 2 + 44
 
 
 def _profiles(raw):
@@ -56,7 +56,7 @@ def _sample(key, data):
         frames = src.getnframes()
         if (
             (src.getnchannels(), src.getsampwidth(), src.getframerate()) != (1, 2, RATE)
-            or not RATE <= frames <= RATE * MAX_SECONDS
+            or not RATE <= frames <= RATE * MAX_UNIT_SECONDS
             or len(src.readframes(frames)) != frames * 2
         ):
             raise ValueError("Неверный формат записи в наборе.")

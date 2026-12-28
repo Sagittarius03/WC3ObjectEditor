@@ -175,7 +175,7 @@ def read_reference(root, key):
     if not re.fullmatch("[a-f0-9]{64}", key):
         raise ValueError("Некорректный идентификатор образца.")
     path = root / "references" / (key + ".wav")
-    if path.stat().st_size > RATE * 2 * 25 + 128:
+    if path.stat().st_size > RATE * 2 * CONFIG["max_reference_seconds"] + 128:
         raise ValueError("Образец слишком большой.")
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != key:
@@ -192,6 +192,21 @@ def read_reference(root, key):
     return audio, RATE
 
 
+def clone_prompt(model,recording,transcript):
+    audio,rate=recording
+    if len(audio)<=25*rate:
+        return model.create_voice_clone_prompt(ref_audio=recording,ref_text=transcript or None,x_vector_only_mode=not transcript)
+    # Pool all segments instead of fitting only the beginning into the context.
+    import torch
+    total=None
+    for part in np.array_split(audio, int(np.ceil(len(audio)/(10*rate)))):
+        prompt=model.create_voice_clone_prompt(ref_audio=(part,rate),ref_text=None,x_vector_only_mode=True)
+        embedding=prompt[0].ref_spk_embedding
+        total=embedding.float() if total is None else total+embedding.float()
+    prompt[0].ref_spk_embedding=torch.nn.functional.normalize(total,dim=-1).to(embedding.dtype)
+    return prompt
+
+
 def synthesize_qwen(model, task, root, prompts):
     import torch
 
@@ -201,11 +216,7 @@ def synthesize_qwen(model, task, root, prompts):
             key = (task["reference"], task["prompt"])
             if key not in prompts:
                 recording = read_reference(root, key[0])
-                prompts[key] = model.create_voice_clone_prompt(
-                    ref_audio=recording,
-                    ref_text=key[1] or None,
-                    x_vector_only_mode=not key[1],
-                )
+                prompts[key]=clone_prompt(model,recording,key[1])
             torch.manual_seed(42)
             waves, rate = model.generate_voice_clone(
                 **args, voice_clone_prompt=prompts[key]

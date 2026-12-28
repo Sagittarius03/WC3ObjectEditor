@@ -14,6 +14,7 @@ from core.mpq import MPQ
 
 RATE = 24000
 MAX_SECONDS = 25
+MAX_UNIT_SECONDS=300
 PRIORITY = ("war3xlocal.mpq", "war3local.mpq", "war3patch.mpq", "war3x.mpq", "war3.mpq")
 LINE = re.compile(
     r"(?:what(?:sthis|ever)?|yes(?:attack)?|warcry|pissed|ready|attack|death|morph|move|attackready|birthday|weakened|funny|taunt|greeting|acknowledge|response|build|research|propernames?)\d*\.(?:wav|mp3)$",
@@ -47,19 +48,34 @@ def game_clips(archives):
 
 
 def extract_clips(rows, folder):
-    paths = []
-    for i, (_, name, archive) in enumerate(rows):
-        dest = folder / str(i)
-        path = MPQ(archive).extract(name, dest, verbose=False)
-        if path is None:
-            path = dest.joinpath(*name.split("\\"))
-        if not path.is_file():
-            raise ValueError(f"Не удалось прочитать реплику {name}.")
-        paths.append(path)
+    # Batch the exact paths in one editor process per MPQ, especially under Wine.
+    groups={}
+    paths=[]
+    for i,(_,name,archive) in enumerate(rows):
+        dest=folder/str(i)
+        dest.mkdir(parents=True,exist_ok=True)
+        paths.append(dest/name.split(chr(92))[-1])
+        groups.setdefault(archive,[]).append((i,name,dest))
+    for archive,entries in groups.items():
+        mpq=MPQ(archive)
+        def quote_path(path):
+            return mpq._script_quote(mpq._convert(str(path)))
+        commands=[]
+        for i,name,dest in entries:
+            if mpq._extract_via_mpyq(name,dest,verbose=False):continue
+            commands.append(f"extract {quote_path(archive)} {mpq._script_quote(name)} {quote_path(dest)}")
+        if commands:mpq.run_script(commands)
+        for i,name,dest in entries:
+            if paths[i].is_file():continue
+            nested=dest.joinpath(*name.split(chr(92)))
+            path=nested if nested.is_file() else mpq.extract(name,dest,verbose=False)
+            if not path or not path.is_file():
+                raise ValueError(f"Не удалось прочитать реплику {name}.")
+            paths[i]=path
     return paths
 
 
-def prepare_sample(parts):
+def prepare_sample(parts,*,unit=False):
     """Prepared clips are mono signed 16-bit PCM at 24 kHz."""
     pieces = []
     warnings = []
@@ -67,6 +83,9 @@ def prepare_sample(parts):
     for raw in parts:
         x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
         if not x.size or np.max(np.abs(x)) < 0.008:
+            if unit:
+                warnings.append("Пропущены пустые записи.")
+                continue
             raise ValueError("В записи слишком мало звука.")
         if len(x) > RATE * MAX_SECONDS:
             raise ValueError("Выберите фрагмент до 25 секунд.")
@@ -88,7 +107,9 @@ def prepare_sample(parts):
         raise ValueError("Слишком мало речи. Добавьте ещё одну реплику.")
     data = np.concatenate(pieces)
     seconds = len(data) / RATE
-    if not 1 <= seconds <= MAX_SECONDS:
+    if unit and not 1<=seconds<=MAX_UNIT_SECONDS:
+        raise ValueError("Выберите от 1 секунды до 5 минут реплик.")
+    if not unit and not 1 <= seconds <= MAX_SECONDS:
         raise ValueError(
             "Нужна запись от 1 до 25 секунд. Можно объединить несколько реплик."
         )

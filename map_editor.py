@@ -4254,6 +4254,8 @@ class MainWindow(QMainWindow):
             return name
 
         dialog = VoiceStudio(self, add_to_map if self.session else None)
+        dialog.game_icons = self.icons or IconCache(
+            dialog.root / "game-icons", self.app_settings.discovered_game_mpqs())
         self._show_tool("voice", dialog)
 
     def _open_files(self):
