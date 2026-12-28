@@ -19,10 +19,16 @@ class Stamp:
     scales: tuple = (1., 1., 1.)
     owner: int = 0
     variation: int = 0
+    tilt: tuple[float, float] | None = None
 
     @classmethod
     def parse(cls, data):
         stamp = cls(**data)
+        if stamp.tilt is not None:
+            if (stamp.kind not in ("doodad", "destructable") or len(stamp.tilt)!=2
+                    or not all(type(v) in (float,int) and abs(v)<=180 for v in stamp.tilt)):
+                raise ValueError("Некорректный наклон декорации")
+            stamp = replace(stamp, tilt=tuple(stamp.tilt))
         if (stamp.kind not in ("unit", "item", "doodad", "destructable")
                 or not re.fullmatch("[a-zA-Z0-9_]{4}", stamp.raw)
                 or len(stamp.scales) != 3
@@ -165,3 +171,37 @@ def route(grid, start, end, budget=180000):
             a, b = abs(nx-end[0]), abs(ny-end[1])
             heappush(queue, (new+10*max(a,b)+4*min(a,b), new, target))
     return []
+
+
+def starter_presets(objects):
+    """Use only definitions present in this map, including their local overrides."""
+    arrangements = {
+        "Привал": [("NOfp",0,0,0), ("YObw",-170,0,90), ("YObw",170,0,270),
+                   ("YOec",120,160,25), ("AOlg",-90,175,10)],
+        "Лесная поляна": [("ATtr",-195,115,40), ("ATtr",0,210,15), ("ATtr",190,105,115),
+                          ("APbs",-135,-40,0), ("APms",80,-90,60), ("ARrk",215,-75,15)],
+        "Каменная гряда": [("LRrk",-195,-60,10), ("ARrk",-60,0,125), ("LRrk",75,50,60),
+                           ("APbs",132,-54,90), ("ARrk",202,77,230)],
+        "Пост снабжения": [("YOec",-105,45,15), ("YOec",70,105,80),
+                           ("YOec",108,-65,30), ("LOth",-125,-115,0)],
+    }
+    mixes = {
+        # Radius, attempts, spacing, minimum and maximum size (%), slope (degrees).
+        "Смешанный лес": ([("ATtr",55), ("APbs",25), ("ARrk",12), ("APms",8)], [410,19,156,85,122,32]),
+        "Цветущий луг": ([("ZPfw",65), ("YPbs",20), ("ZPsh",15)], [250,17,74,65,108,22]),
+        "Каменистый склон": ([("LRrk",55), ("ARrk",35), ("APbs",10)], [315,11,110,75,155,68]),
+        "Грибная поляна": ([("APms",50), ("ZPms",35), ("APbs",15)], [195,14,70,70,117,30]),
+    }
+    def kind(raw):
+        return "destructable" if raw == "ATtr" else "doodad"
+
+    compositions, brushes = {}, {}
+    for name, parts in arrangements.items():
+        if all(f"{kind(raw)}:{raw}" in objects for raw, *_ in parts):
+            compositions[name] = [asdict(Stamp(kind(raw), raw, x, y, angle=angle, owner=15))
+                                  for raw,x,y,angle in parts]
+    for name, (mix, values) in mixes.items():
+        items = [(f"{kind(raw)}:{raw}", weight) for raw,weight in mix if f"{kind(raw)}:{raw}" in objects]
+        if len(items) >= 2:
+            brushes[name] = dict(items=items, values=values, tile=None, flags=[True,True,True])
+    return compositions, brushes

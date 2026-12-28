@@ -269,6 +269,7 @@ class Pathing:
 class Placement:
     raw: bytearray
     unit_file: bool
+    tilt: tuple[float, float] | None = None  # staged degrees until map apply
 
     @property
     def rawcode(self):

@@ -42,7 +42,7 @@ class Objects(QAbstractListModel):
 
     def flags(self, index):
         flags = super().flags(index)
-        if index.isValid() and self.keys[index.row()] in self.library.objects:
+        if index.isValid() and self.library.can_assign(self.keys[index.row()]):
             flags |= Qt.ItemIsDragEnabled
         return flags
 
@@ -53,11 +53,13 @@ class Objects(QAbstractListModel):
         obj = self.library.objects.get(key)
         if role == Qt.UserRole:
             return key
-        if self.library.is_composition(key):
+        if self.library.is_preset(key):
             name = key.split(":",1)[1]
             if role == Qt.DecorationRole:
-                return self.library.workshop.icon(name)
-            if role in (Qt.ToolTipRole, Qt.DisplayRole):
+                return self.library.workshop.preset_icon(key)
+            if role == Qt.ToolTipRole:
+                return ("Кисть · " if key.startswith("brush:") else "Композиция · ") + name
+            if role == Qt.DisplayRole:
                 return name
         if role == Qt.ToolTipRole:
             if obj:
@@ -85,7 +87,8 @@ class ObjectDelegate(QStyledItemDelegate):
         quick = index.model() is lib.quick.model()
         tile = quick or lib.tiles
         rect = option.rect.adjusted(2, 2, -2, -2)
-        selected = bool(key and key == lib.active)
+        direct = lib.workshop.direct if lib.workshop else None
+        selected = bool(key and key == (direct or lib.active))
         hover = bool(option.state & QStyle.State_MouseOver)
         painter.save()
         painter.setClipRect(rect)
@@ -202,7 +205,7 @@ class ObjectView(QListView):
     def choose(self, index):
         key = index.data(Qt.UserRole)
         if key:
-            self.lib.choose(key)
+            self.lib.choose(key, quick=self.is_quick)
         elif self.is_quick:
             if self.lib.active:
                 self.lib.assign(index.row(), self.lib.active)
@@ -211,7 +214,7 @@ class ObjectView(QListView):
 
     def startDrag(self, actions):
         index = self.currentIndex()
-        if index.data(Qt.UserRole) not in self.lib.objects:
+        if not self.lib.can_assign(index.data(Qt.UserRole)):
             return
         drag = QDrag(self)
         mime = QMimeData()
@@ -394,6 +397,7 @@ def button(layout, text, tip, callback):
 
 class TerrainLibrary(QWidget):
     picked = Signal(str, str)
+    quickPicked = Signal(str, str)
 
     def __init__(self, db, cache, icons, settings, setting_key, *, terrain=None):
         super().__init__()
@@ -514,9 +518,15 @@ class TerrainLibrary(QWidget):
         self.recursive.setText("С подпапками" if self.width() >= 980 else "Влож.")
         self.kind.setMaximumWidth(95 if self.width() < 850 else 170)
 
-    def is_composition(self,key):
-        return bool(self.workshop and key and key.startswith("composition:")
-                    and key[12:] in self.workshop.compositions)
+    def is_preset(self, key):
+        if not key or not self.workshop:
+            return False
+        prefix, _, name = key.partition(":")
+        return ((prefix == "composition" and name in self.workshop.compositions)
+                or (prefix == "brush" and name in self.workshop.brushes))
+
+    def can_assign(self, key):
+        return key in self.objects or self.is_preset(key)
 
     def toggle_models(self, enabled):
         self.thumbs.reset(enabled)
@@ -630,9 +640,9 @@ class TerrainLibrary(QWidget):
         if self.results.model().keys:
             self.choose(self.results.model().keys[0])
 
-    def choose(self, key):
-        if self.is_composition(key):
-            self.workshop.activate(key[12:])
+    def choose(self, key, *, quick=False):
+        if self.is_preset(key):
+            self.workshop.activate(key)
             return
         obj = self.objects.get(key)
         if obj:
@@ -643,7 +653,8 @@ class TerrainLibrary(QWidget):
             self.save()
             self.results.viewport().update()
             self.quick.viewport().update()
-            self.picked.emit(obj.kind, obj.object_id)
+            signal = self.quickPicked if quick and self.terrain else self.picked
+            signal.emit(obj.kind, obj.object_id)
 
     def slots(self):
         return self.sets[self.combo.currentText()]
@@ -653,7 +664,7 @@ class TerrainLibrary(QWidget):
         self.save()
 
     def assign(self, row, key, source=None):
-        if key is not None and key not in self.objects and not self.is_composition(key):
+        if key is not None and not self.can_assign(key):
             return
         slots = self.slots()
         if source is not None:

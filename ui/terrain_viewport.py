@@ -1143,6 +1143,9 @@ class TerrainViewport(QWidget):
                       for identity, selected in keep.items()}
         manifest = []
         for px, py, key, entry, (path, name, scale, replacement, animation, tint, team, tilt), helper in visible:
+            if entry.tilt is not None:
+                from core.decoration_tilt import radians
+                tilt = radians(entry.tilt)
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
             identity = path.casefold(), replacement, animation

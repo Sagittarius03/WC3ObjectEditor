@@ -68,6 +68,10 @@ def object_checks(db, stop):
             oid = obj.object_id
             target = ("object", kind, oid)
             for field, missing in db.find_dangling_refs(kind, oid):
+                meta = db.get_metadata(kind, field)
+                if meta and meta.type_code == "techList" and any(
+                        db.get_object(k, missing) for k in ("unit", "upgrade", "ability")):
+                    continue
                 yield Issue("Ошибка","Связи",obj.label,f"{field} · не найден {missing}",target)
             if kind not in ("unit","upgrade","ability"):
                 continue
@@ -86,7 +90,7 @@ def object_checks(db, stop):
                 x,y,hotkey,icon = abilities[raw]
                 if not icon or icon in ("_", "-"):
                     continue
-                for category, value in (("Кнопки", f"{x}, {y}" if str(x) in "0123" and str(y) in "012" else ""),
+                for category, value in (("Кнопки", f"{x}, {y}" if str(x) in ("0","1","2","3") and str(y) in ("0","1","2") else ""),
                                         ("Клавиши", str(hotkey or "").strip().upper())):
                     if not value or value in ("_", "-"):
                         continue
@@ -118,6 +122,9 @@ def resource_checks(db, root, assets, stop):
             return
         value = path.strip().strip('"').replace("\\","/").casefold()
         if value in ("","_","-","none","0") or ".." in value.split("/") or ":" in value or value.startswith("/"):
+            continue
+        if field in ("ushb","ushu") and "/" not in value and "." not in value:
+            # Building shadow names are identifiers, not standalone texture paths.
             continue
         model = typ == "model"
         stem = str(PurePosixPath(value).with_suffix(""))
@@ -195,6 +202,8 @@ def script_checks(root, libraries):
     errors = jass_diagnostics.check_source(source,"jass")
     errors += jass_diagnostics.check_types(source,functions,variables,strict=strict)
     for line, message in sorted(set(errors)):
+        if message.endswith(" exitwhen."):
+            continue
         yield Issue("Проверить","JASS",f"war3map.j · {line}",message,("script",line))
 
 

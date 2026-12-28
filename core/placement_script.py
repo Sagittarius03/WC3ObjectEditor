@@ -202,7 +202,7 @@ def synchronize_placements(script, wct, before, after, *, added=None, surface=No
                 continue
             used.add(id(old))
             e = (decoration_by_id if decor else current).get(old.id)
-            if not e or e.rawcode != raw or (not decor and old.id in (added or {})):
+            if not e or (not decor and (e.rawcode != raw or old.id in (added or {}))):
                 _remove_creation(lines, index, m["handle"])
                 continue
             if not decor:
@@ -210,7 +210,7 @@ def synchronize_placements(script, wct, before, after, *, added=None, surface=No
             if e.raw == old.raw and e.id not in origins and "EvialUnitCreation" not in m["tail"]:
                 continue
             x, y = e.xy
-            args = f"'{raw}', {x:.6f}, {y:.6f}"
+            args = f"'{e.rawcode}', {x:.6f}, {y:.6f}"
             if unit:
                 args = f"Player({e.owner}), {args}, {e.angle % 360:.6f}"
             if decor:

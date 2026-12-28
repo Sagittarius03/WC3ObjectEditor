@@ -16,9 +16,10 @@ import struct
 import zlib
 from uuid import uuid4
 from core import portals
+from core.decoration_tilt import TiltPlan, angles_for, variants
 from ui.portal_settings import PortalSettings
 from ui.terrain_library import TerrainLibrary
-from ui.terrain_workshop import Workshop, layer_key
+from ui.terrain_workshop import Workshop, layer_key, PAGE_ICONS, ui_icon
 from core.landscape_tools import walkable_grid
 
 import numpy as np
@@ -865,6 +866,7 @@ class PlacedObjectListModel(QAbstractListModel):
 
 class TerrainEditorDialog(QDialog):
     changesApplied = Signal()
+    variantsCreated = Signal()
     CAMERA_HINT = "Alt — игнорировать проходимость · ЛКМ — инструмент · Shift+ЛКМ — добавить к выделению · Ctrl+ЛКМ — повернуть объекты · ПКМ — сдвиг камеры · Ctrl+ПКМ — поворот камеры · колесо — масштаб · Ctrl+колесо — радиус метки (или дальность камеры) · Home/End — масштаб X/Y · PgUp/PgDown — масштаб Z · Ctrl+PgUp/PgDown — высота декораций"
 
     def __init__(self, session, db, game_archives, parent=None, *, icon_cache=None):
@@ -1502,6 +1504,27 @@ class TerrainEditorDialog(QDialog):
         self.angle = QDoubleSpinBox()
         self.angle.setRange(0,360)
         object_form.addRow("Угол",self.angle)
+        self.tilt_panel = QWidget()
+        tilt_form = QFormLayout(self.tilt_panel)
+        tilt_form.setContentsMargins(0, 0, 0, 0)
+        self.tilt_controls = []
+        self._tilt_edit = None
+        for axis, label in enumerate(("Наклон", "Крен")):
+            spin = QDoubleSpinBox()
+            spin.setRange(-180, 180)
+            spin.setDecimals(1)
+            spin.setSuffix("°")
+            spin.setKeyboardTracking(False)
+            spin.setToolTip("Для выбранных декораций. Одинаковые углы одного типа используют общий вариант.")
+            spin.valueChanged.connect(lambda value, i=axis: self._edit_tilt(i, value))
+            spin.editingFinished.connect(lambda: setattr(self, "_tilt_edit", None))
+            tilt_form.addRow(label, spin)
+            self.tilt_controls.append(spin)
+        reset_tilt = QPushButton(ui_icon("undo"), "Вернуть наклон типа")
+        reset_tilt.clicked.connect(self._reset_tilt)
+        tilt_form.addRow(reset_tilt)
+        self.tilt_panel.hide()
+        object_form.addRow(self.tilt_panel)
         self.scale_values = tuple(placement_scale_control() for _ in "xyz")
         for axis, control in zip("XYZ", self.scale_values):
             control.editingFinished.connect(self.apply_scale_fields)
@@ -1647,11 +1670,18 @@ class TerrainEditorDialog(QDialog):
         self.library.picked.connect(self._choose_library_object)
         self.workshop = Workshop(self)
         self.library.workshop = self.workshop
+        self.library.quickPicked.connect(lambda kind, raw: self._choose_library_object(kind, raw, quick=True))
+        self.workshop.install_defaults()
+        self.library.tools_button.setText("")
+        self.library.tools_button.setIcon(ui_icon("settings"))
         tools = QMenu("Инструменты", self)
         tools.addMenu(self.start_menu)
         tools.addSeparator()
         for index, name in enumerate(Workshop.pages):
-            tools.addAction(name + "…", lambda _=False, i=index: self.workshop.open_page(i))
+            tools.addAction(ui_icon(PAGE_ICONS[index]), name + "…",
+                            lambda _=False, i=index: self.workshop.open_page(i))
+        tools.addAction(ui_icon("undo"), "Восстановить стартовые наборы",
+                        lambda: self.workshop.install_defaults(restore=True))
         tools.addSeparator()
         for keys, title, full in (("I","Пипетка",False), ("Shift+I","Пипетка с параметрами",True)):
             action = tools.addAction(title)
@@ -1910,7 +1940,7 @@ class TerrainEditorDialog(QDialog):
         self._clipboard_grouped = self.grouped()
         self._object_clipboard = [
             (bytearray(entry.raw), entry.unit_file,
-             self._placement_kind(entry) if entry.unit_file else None)
+             self._placement_kind(entry) if entry.unit_file else None, entry.tilt)
             for entry in entries]
         self.status.setText(f"Скопировано объектов: {len(self._object_clipboard)}")
 
@@ -1922,10 +1952,10 @@ class TerrainEditorDialog(QDialog):
         for files, unit_file in ((self.units, True), (self.decoration, False)):
             copied = [record for record in self._object_clipboard if record[1] == unit_file]
             next_id = max((entry.id for entry in files.entries), default=-1) + 1
-            for raw, _, kind in copied:
+            for raw, _, kind, tilt in copied:
                 clone_raw = bytearray(raw)
                 struct.pack_into("<I", clone_raw, len(clone_raw)-4, next_id)
-                clone = Placement(clone_raw, unit_file)
+                clone = Placement(clone_raw, unit_file, tilt)
                 entries.append(clone)
                 if unit_file and kind and clone.rawcode != "sloc":
                     new_managed[next_id] = kind
@@ -2604,6 +2634,8 @@ class TerrainEditorDialog(QDialog):
             self.axis_buttons["scale"].setEnabled(not self.selection or scale_allowed)
             if self.selection and self.axis_mode=="scale" and not scale_allowed:
                 self.set_axis("")
+        if hasattr(self, "tilt_panel"):
+            self._show_tilt()
         if hasattr(self, "scale_values"):
             for i,control in enumerate(self.scale_values):
                 control.setEnabled(not self.grouped() and (not i or not supported))
@@ -2637,8 +2669,45 @@ class TerrainEditorDialog(QDialog):
             grid.addWidget(button, index, 0)
         form.addRow(box)
 
+    def toggle_scene_preview(self, key, enabled):
+        if enabled:
+            self.views.setCurrentIndex(0)
+            self.visibility["heat" if key == "player" else "player"].setChecked(False)
+            if key == "player":
+                self._previous_tool = self.mode.currentData()
+                self.set_tool("pan")
+                self._preview_shortcuts = [action for action in self.actions()+self.views.actions()
+                                           if action.isEnabled() and not action.shortcut().isEmpty()
+                                           and action.shortcut() != QKeySequence("F11")]
+                for action in self._preview_shortcuts:
+                    action.setEnabled(False)
+            self.views.currentWidget().setFocus()
+        elif key == "player":
+            for action in self._preview_shortcuts:
+                action.setEnabled(True)
+            if self.mode.currentData() == "pan":
+                previous = self._previous_tool
+                self.set_tool("select" if previous == "workshop" else previous)
+        self.exit_player_view.setEnabled(self.visibility["player"].isChecked())
+        self.viewport3d.send_controls()
+        self._update_hint()
+
     def install_view_options(self):
         self.visibility = {}
+        self.exit_player_view = QAction(self)
+        self.exit_player_view.setEnabled(False)
+        self.exit_player_view.setShortcut(QKeySequence(Qt.Key.Key_Escape))
+        self.exit_player_view.setAutoRepeat(False)
+        self.exit_player_view.triggered.connect(lambda: self.visibility["player"].setChecked(False))
+        self.addAction(self.exit_player_view)
+        for key, text in (("player", "Глазами игрока"), ("heat", "Тепловая карта производительности")):
+            action = self.view_menu.addAction(text)
+            action.setCheckable(True)
+            action.toggled.connect(lambda enabled, k=key: self.toggle_scene_preview(k, enabled))
+            self.visibility[key] = action
+        self.mode.currentIndexChanged.connect(
+            lambda: self.visibility["player"].setChecked(False) if self.mode.currentData() != "pan" else None)
+        self.view_menu.addSeparator()
         for key, label, checked, shortcut in (
             ("terrain", "Рельеф", True, "Ctrl+T"),
             ("doodads", "Декорации", True, "Ctrl+D"),
@@ -2729,11 +2798,16 @@ class TerrainEditorDialog(QDialog):
         self.select_entry(None)
         self._schedule_placed_list_refresh()
         self.viewport3d.send_controls()
-        dock = self.tool_docks["Объекты"]
-        dock.show()
-        dock.raise_()
+        if not getattr(self, "_quick_pick", False):
+            dock = self.tool_docks["Объекты"]
+            dock.show()
+            dock.raise_()
 
     def change_view(self, index):
+        if index and hasattr(self, "visibility"):
+            for key in ("player","heat"):
+                self.visibility[key].setChecked(False)
+                self.visibility[key].setEnabled(self.views.isTabEnabled(0))
         self.minimap.update()
         self.viewport3d.activate(index == 0)
         self._update_hint()
@@ -2747,9 +2821,12 @@ class TerrainEditorDialog(QDialog):
         self.status.setText(reason)
         self.views.setCurrentIndex(1)
         self.views.setTabEnabled(0, False)
+        for key in ("player","heat"):
+            self.visibility[key].setEnabled(False)
         self._scene_finished()
 
     def checkpoint(self):
+        self._tilt_edit = None
         self._stroke_height = None
         self._flatten_tiles.clear()
         self.past.append(self.snapshot())
@@ -2759,12 +2836,14 @@ class TerrainEditorDialog(QDialog):
 
     def snapshot(self):
         files = self.terrain.encode(), self.pathing.encode(), self.decoration.encode(), self.units.encode()
-        return tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets), list(self.groups), json.dumps(self.portals), json.dumps([self.layers,self.layer_members])
+        tilts = {i:e.tilt for i,e in enumerate(self.decoration.entries) if e.tilt is not None}
+        return (tuple(zlib.compress(raw, 1) for raw in files), dict(self.managed), dict(self.pending_assets),
+                list(self.groups), json.dumps(self.portals), json.dumps([self.layers,self.layer_members]), tilts)
 
     def restore(self, state):
         self._stroke_height = None
         self._flatten_tiles.clear()
-        files, self.managed, self.pending_assets, self.groups, config, layers = state
+        files, self.managed, self.pending_assets, self.groups, config, layers, tilts = state
         self.layers,self.layer_members = json.loads(layers)
         self.workshop.reset()
         self.workshop.refresh_layers()
@@ -2774,6 +2853,8 @@ class TerrainEditorDialog(QDialog):
         self.terrain = Terrain(terrain)
         self.pathing = Pathing(path, self.terrain)
         self.decoration = Placements(decoration, False)
+        for i, angles in tilts.items():
+            self.decoration.entries[i].tilt = angles
         self.units = Placements(units, True)
         self.selected = None
         self.selection = []
@@ -3346,6 +3427,8 @@ class TerrainEditorDialog(QDialog):
         self.last_location = point.x(), point.y()
         x,y = self.world_point(point)
         t = self.terrain
+        if self.mode.currentData() == "workshop":
+            self.workshop.hover(x,y)
         position = f"X {x:.0f} · Y {y:.0f} · высота {t.height_at(x,y):.0f}"
         if self.path_overlay.isChecked():
             cell = math.floor((x-t.x)/32), math.floor((y-t.y)/32)
@@ -3539,8 +3622,17 @@ class TerrainEditorDialog(QDialog):
 
     def _update_hint(self):
         self.hint.setToolTip(self.CAMERA_HINT)
+        if self.visibility["player"].isChecked():
+            self.hint.setText("Глазами игрока · перетаскивание или стрелки · Esc — выход")
+            return
+        if self.visibility["heat"].isChecked():
+            self.hint.setText("Наведите курсор на цветную ячейку для оценки нагрузки")
+            return
         if self.mode.currentData() == "start" and self.start_player is not None:
             self.hint.setText(f"Старт игрока {self.start_player+1} · ЛКМ — поставить · Esc — отмена")
+        elif self.mode.currentData() == "workshop" and self.workshop.direct:
+            name = self.workshop.direct.split(":",1)[1]
+            self.hint.setText(f"{name} · ЛКМ · Esc — отмена")
         elif self.mode.currentData() == "place":
             self.hint.setText("ЛКМ — разместить · Esc — отмена")
         elif self.views.currentIndex() == 1:
@@ -3565,14 +3657,22 @@ class TerrainEditorDialog(QDialog):
         self.library.results.viewport().update()
         self.library.quick.viewport().update()
 
-    def _choose_library_object(self, kind, raw):
+    def _choose_library_object(self, kind, raw, *, quick=False):
         if kind == "destructable":
             entry = Placement(bytearray(64), False)
             entry.raw[:4] = raw.encode("latin1", errors="replace")
             kind = self.selection_kind(entry)
         if self.selection:
             self.select_entry(None)
-        self._activate_object_layer(kind)
+        if quick:
+            self.workshop.hide()
+            self._quick_pick = True
+            try:
+                self.kind.setCurrentIndex(self.kind.findData(kind))
+            finally:
+                self._quick_pick = False
+        else:
+            self._activate_object_layer(kind)
         if self.rawcode.text() != raw:
             self.variation_value.setValue(0)
         self.rawcode.setText(raw)
@@ -4099,6 +4199,53 @@ class TerrainEditorDialog(QDialog):
         if sync_list:
             self._sync_placed_list_selection()
 
+    def _tilt_selection(self):
+        return [e for e in self._editable_group() if not e.unit_file]
+
+    def _angles(self, entry):
+        if entry.tilt is not None:
+            return entry.tilt
+        return angles_for(self.db, self._placement_kind(entry), entry.rawcode)
+
+    def _show_tilt(self):
+        self._tilt_edit = None
+        entries = self._tilt_selection()
+        self.tilt_panel.setVisible(bool(entries))
+        if entries:
+            for spin, value in zip(self.tilt_controls, self._angles(entries[-1])):
+                with QSignalBlocker(spin):
+                    spin.setValue(value)
+
+    def _edit_tilt(self, axis, value):
+        entries = self._tilt_selection()
+        if not entries:
+            return
+        if self._tilt_edit != axis:
+            self.checkpoint()
+            self._tilt_edit = axis
+        for entry in entries:
+            angles = list(self._angles(entry))
+            angles[axis] = value
+            entry.tilt = tuple(angles)
+        self.refresh_placements(geometry=True, update_minimap=False)
+
+    def _reset_tilt(self):
+        entries = self._tilt_selection()
+        parents = {(kind,raw):source for kind,raw,source,_ in variants(self.db)}
+        changes = []
+        for entry in entries:
+            kind = self._placement_kind(entry)
+            source = parents.get((kind,entry.rawcode),entry.rawcode)
+            angles = angles_for(self.db,kind,source)
+            if angles != self._angles(entry):
+                changes.append((entry,angles))
+        if changes:
+            self.checkpoint()
+            for entry,angles in changes:
+                entry.tilt = angles
+            self._show_tilt()
+            self.refresh_placements(geometry=True, update_minimap=False)
+
     def _show_placement_scales(self, entry):
         for control, value in zip(self.scale_values, entry.scales):
             control.setValue(value * 100 if math.isfinite(value) else 100.)
@@ -4246,8 +4393,13 @@ class TerrainEditorDialog(QDialog):
         # starting a test, so scale/owner changes cannot be silently skipped.
         if self.apply_selection() is False:
             return False
+        try:
+            plan = TiltPlan(self.db, self.decoration, self._placement_kind)
+        except (ValueError, sqlite3.Error) as exc:
+            QMessageBox.critical(self, "Наклон декораций", str(exc))
+            return False
         payloads = dict(zip(FILES,(self.terrain.encode(),self.pathing.encode(),
-                                   self.decoration.encode(),self.units.encode())))
+                                   plan.decorations.encode(),self.units.encode())))
         units_changed = payloads[FILES[3]] != self.original[FILES[3]]
         decorations_changed = payloads[FILES[2]] != self.original[FILES[2]]
         try:
@@ -4272,7 +4424,7 @@ class TerrainEditorDialog(QDialog):
             previous = Placements(self.original[FILES[3]], True).entries
             decorations = None
             if decorations_changed and b"CreateAllDestructables" in (self.script or b""):
-                decorations = (Placements(self.original[FILES[2]], False).entries, self.decoration.entries)
+                decorations = (Placements(self.original[FILES[2]], False).entries, plan.decorations.entries)
             try:
                 script, wct = synchronize_placements(
                     self.script, self.wct, previous, self.units.entries, added=self.managed,
@@ -4306,10 +4458,13 @@ class TerrainEditorDialog(QDialog):
             updated = update_start_locations(script, changed_starts)
             if updated != script:
                 payloads["war3map.j"] = updated
+        remap = lambda key: plan.replaced.get(key,key)
+        groups = [frozenset(map(remap,group)) for group in self.groups]
+        members = {remap(k):v for k,v in self.layer_members.items()}
         if self.layers or self.read_optional(LAYER_FILE):
-            payloads[LAYER_FILE] = json.dumps(dict(layers=self.layers, members=self.layer_members)).encode()
+            payloads[LAYER_FILE] = json.dumps(dict(layers=self.layers, members=members)).encode()
         if self.groups or self.read_optional(GROUP_FILE):
-            payloads[GROUP_FILE] = json.dumps([sorted(g) for g in self.groups]).encode()
+            payloads[GROUP_FILE] = json.dumps([sorted(g) for g in groups]).encode()
         if self.portals["rules"] or not self.portals["auto"] or self.read_optional(portals.FILE):
             from utils.settings import AppSettings
             try:
@@ -4339,19 +4494,33 @@ class TerrainEditorDialog(QDialog):
                 changes["war3map.w3i"] = update_player_positions(
                     self.read_optional("war3map.w3i"), changed_starts)
 
-                def save_starts():
+            if changed_starts or plan.created:
+                def save_definitions():
                     with self.db._db as conn:
+                        plan.write()
                         for player, (x, y) in changed_starts.items():
                             cursor = conn.execute("UPDATE map_player SET start_x=?, start_y=? WHERE internal=?",
                                                   (x, y, player))
                             if cursor.rowcount != 1:
                                 raise ValueError(f"Не найден игрок {player+1} в сценарии карты.")
-                self.session.write_map_files(changes, update_db=save_starts)
+                self.session.write_map_files(changes, update_db=save_definitions)
             else:
                 self.session.write_terrain_files(changes)
         except (OSError,ValueError,sqlite3.Error) as exc:
             QMessageBox.critical(self,"Сохранение ландшафта",str(exc))
             return False
+        if plan.decorations is not self.decoration:
+            self.groups, self.layer_members = groups, members
+            for entry, saved in zip(self.decoration.entries, plan.decorations.entries):
+                entry.raw[:4] = saved.raw[:4]
+                entry.tilt = None
+            self._refresh_object_definitions()
+            self._show_tilt()
+            if self.selected:
+                self.selection_label.setText(f"Выбрано: {len(self.selection)} · {self.selected.rawcode} · запись {self.selected.id}")
+            self.refresh_placements()
+            if plan.created:
+                self.variantsCreated.emit()
         self.original = {name: payloads[name] for name in FILES}
         self.script = payloads.get("war3map.j", self.script)
         self.wct = payloads.get("war3map.wct", self.wct)

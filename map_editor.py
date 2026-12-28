@@ -2832,6 +2832,9 @@ class MainWindow(QMainWindow):
         # ══════════════════════════════════════════════════
         #  Категория: Карта
         # ══════════════════════════════════════════════════
+        self.act_new_map = QAction(tr("Новая карта…"), self)
+        self.act_new_map.setShortcut(QKeySequence.New)
+        self.act_new_map.triggered.connect(self.new_map)
         self.act_open = QAction(tr("Открыть карту..."), self)
         self.act_open.setShortcut(QKeySequence.Open)
         self.act_open.triggered.connect(self.open_map)
@@ -2885,6 +2888,8 @@ class MainWindow(QMainWindow):
         self.act_mdx_extract = QAction(tr("Распаковать MDX..."), self)
         self.act_mdx_extract.triggered.connect(self._open_mdx_extractor)
 
+        self.act_diagnostics = QAction(tr("Центр диагностики карты…"), self)
+        self.act_diagnostics.triggered.connect(self._open_diagnostics)
         self.act_cleanup = QAction(tr("Очистка мусора..."), self)
         self.act_cleanup.triggered.connect(self._open_cleanup)
 
@@ -2998,7 +3003,7 @@ class MainWindow(QMainWindow):
         # ══════════════════════════════════════════════════
         self._workbench_commands = []
         self._add_workbench_menu(tr("Карта"), [
-            self.act_open,
+            self.act_new_map, self.act_open,
             self.act_save,
             self.act_save_as,
             self.act_split_map_mix,
@@ -3006,7 +3011,7 @@ class MainWindow(QMainWindow):
             self.act_map_info, self.act_scenario,
             self.act_item_tables, self.act_constants, self.act_interface,
             None,
-            self.act_terrain, self.act_regions,
+            self.act_terrain, self.act_regions, self.act_diagnostics,
             self.act_folders,
             None,
             self.act_settings,
@@ -3462,6 +3467,55 @@ class MainWindow(QMainWindow):
             if dialog.isVisible():
                 return False
         return True
+
+    def new_map(self):
+        from PySide6.QtWidgets import QFormLayout
+        from core.new_map import LANDSCAPES, SIZES, create_map
+        from core.map_db import work_dir_for
+        if self._save_task is not None or self._open_task is not None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Новая карта")
+        dialog.setMinimumWidth(410)
+        form = QFormLayout(dialog)
+        title = QLineEdit("Новая карта")
+        form.addRow("Название", title)
+        theme = QComboBox()
+        for key, (label, *_) in LANDSCAPES.items():
+            theme.addItem(label, key)
+        form.addRow("Ландшафт", theme)
+        width, height = QComboBox(), QComboBox()
+        for label, box in (("Ширина", width), ("Высота", height)):
+            for size in SIZES:
+                box.addItem(str(size), size)
+            box.setCurrentText("128")
+            form.addRow(label, box)
+        form.addRow(QLabel("Ровная карта • один игрок • старт в центре"))
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("Создать…")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        last = self.settings.value("last_path", "", type=str)
+        folder = Path(last).parent if last else Path.home()
+        while dialog.exec():
+            filename, _ = QFileDialog.getSaveFileName(self, "Создать новую карту",
+                str(folder / "NewMap.w3x"),
+                "Warcraft III (*.w3x)", options=QFileDialog.DontConfirmOverwrite)
+            if not filename:
+                continue
+            path = Path(filename if filename.lower().endswith(".w3x") else filename + ".w3x")
+            if path.exists() or work_dir_for(path).exists():
+                QMessageBox.warning(self, "Новая карта", "Карта или её рабочая папка уже существует. Выберите другое имя.")
+                continue
+            try:
+                create_map(path, title.text(), theme.currentData(), width.currentData(), height.currentData())
+            except (ValueError, OSError) as exc:
+                QMessageBox.warning(self, "Новая карта", str(exc))
+                continue
+            if self._close_tool_windows() and self._maybe_save(lambda: self._open_path(str(path))):
+                self._open_path(str(path))
+            return
 
     def open_map(self):
         if self._save_task is not None or self._open_task is not None:
@@ -4498,6 +4552,7 @@ class MainWindow(QMainWindow):
             self._update_title()
 
         dialog.changesApplied.connect(applied)
+        dialog.variantsCreated.connect(self._safe_reload_tree)
         self._show_tool("terrain", dialog)
         if progress is not None:
             progress.close()
@@ -7126,6 +7181,15 @@ class MainWindow(QMainWindow):
         self.notes_edit.blockSignals(True)
         self.notes_edit.setPlainText(row[0] if row and row[0] else "")
         self.notes_edit.blockSignals(False)
+
+    def _open_diagnostics(self):
+        if self._raise_tool("diagnostics"):
+            return
+        if self.session is None or self.db is None:
+            QMessageBox.information(self, tr("Диагностика"), tr("Сначала откройте карту."))
+            return
+        from ui.map_diagnostics import DiagnosticsDialog
+        self._show_tool("diagnostics", DiagnosticsDialog(self))
 
     def _open_cleanup(self):
         if self.session is None or self.db is None or self._raise_tool("cleanup"):

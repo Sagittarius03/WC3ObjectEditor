@@ -565,7 +565,7 @@ class ObjectDB:
         self._db.commit()
         return len(edges)
 
-    def _rebuild_reference_edges_for_object(self, kind: str, object_id: str) -> None:
+    def _rebuild_reference_edges_for_object(self, kind: str, object_id: str, *, commit=True) -> None:
         if self._db is None:
             return
         self._db.execute(
@@ -573,7 +573,8 @@ class ObjectDB:
             (kind, object_id))
         refs = self._reference_metadata(kind, self.list_metadata(kind))
         if not refs or self.get_object(kind, object_id) is None:
-            self._db.commit()
+            if commit:
+                self._db.commit()
             return
         for meta, target_kind in refs:
             levels = max(1, int(meta.repeat_val or 1))
@@ -596,7 +597,8 @@ class ObjectDB:
                                 "VALUES (?,?,?,?,?,?,?)",
                                 (kind, object_id, meta.field_id, level, pointer,
                                  resolved_kind, target_id))
-        self._db.commit()
+        if commit:
+            self._db.commit()
 
     def incoming_references(self, target_kind: str, target_id: str) -> list[tuple]:
         if self._db is None:
@@ -734,7 +736,7 @@ class ObjectDB:
         self._db.commit()
         return len(edges)
 
-    def _rebuild_asset_edges_for_object(self, kind: str, object_id: str) -> None:
+    def _rebuild_asset_edges_for_object(self, kind: str, object_id: str, *, commit=True) -> None:
         if self._db is None:
             return
         self._db.execute(
@@ -742,7 +744,8 @@ class ObjectDB:
             (kind, object_id))
         assets = self._asset_metadata(self.list_metadata(kind))
         if not assets or self.get_object(kind, object_id) is None:
-            self._db.commit()
+            if commit:
+                self._db.commit()
             return
         for meta, asset_type in assets:
             for level in range(1, max(1, int(meta.repeat_val or 1)) + 1):
@@ -758,7 +761,8 @@ class ObjectDB:
                             "(source_kind,source_id,field_id,level,asset_type,asset_path,asset_key) "
                             "VALUES (?,?,?,?,?,?,?)",
                             (kind, object_id, meta.field_id, level, asset_type, path, key))
-        self._db.commit()
+        if commit:
+            self._db.commit()
 
     def objects_using_asset(self, path: str) -> list[tuple]:
         if self._db is None:

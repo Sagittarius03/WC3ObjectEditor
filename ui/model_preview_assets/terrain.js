@@ -15,6 +15,7 @@ const teamColors = [
 const startRadius=235/128;
 let gl, bridge, grid, camera, floor, points, editorBlocks, frame = 0;
 let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 35;
+let savedCamera;
 let clipDistance = 640;
 const maxRegionRadius=192, baseRegionRadius=64;
 let active = false, mode = "pan", brushSize = 1, square = false, hover;
@@ -624,7 +625,7 @@ function cameraFor(aspect) {
     const ce=Math.cos(elevation), se=Math.sin(elevation);
     const right=[-sa,ca,0], up=[-se*ca,-se*sa,ce], back=[ce*ca,ce*sa,se];
     const eye=[cx+distance*back[0],cy+distance*back[1],cz+distance*back[2]];
-    const f=1/Math.tan(Math.PI/7), near=.06, far=clipDistance;
+    const f=layers.player ? aspect/Math.tan(35*Math.PI/180) : 1/Math.tan(Math.PI/7), near=.06, far=clipDistance;
     const projection = new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,
         (far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
     const sh=Math.sin(azimuth/2), ch=Math.cos(azimuth/2), sv=Math.sin(elevation/2), cv=Math.cos(elevation/2);
@@ -803,7 +804,7 @@ function uploadDecal(path, encoded) {
 }
 
 function drawGroundDecals() {
-    if (!decalTextures.size || grid.paths) return;
+    if (!decalTextures.size || (grid.paths && !layers.player)) return;
     if (!decalProgram) decalProgram = program(`#version 300 es
         layout(location=0) in vec3 point;
         uniform mat4 view, projection;
@@ -885,7 +886,7 @@ function drawTerrain(waterLayer) {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D,floor.paths);
     gl.uniform1i(u.pathData,3);
-    gl.uniform1i(u.showPaths,!!grid.paths);
+    gl.uniform1i(u.showPaths,!!grid.paths && !layers.player);
     gl.uniform3fv(u.sceneTint,sceneLight.tint);
     gl.uniform3fv(u.sunDirection,sceneLight.direction);
     gl.uniform1f(u.daylight,sceneLight.exposure);
@@ -939,7 +940,8 @@ function loadModel(key,encoded,replacementId,replacementPath) {
         const lightDistance = Math.max(1, bounds.radius) * 3;
         renderer.setLightPosition([bounds.center[0]+lightDistance, bounds.center[1]-lightDistance, bounds.center[2]+lightDistance*2]);
         const paths=[...new Set(model.Textures.map(texture=>texture.Image).filter(Boolean))];
-        const instance={renderer,bounds,blockMesh:constructionBlock(model,bounds),loading:new Set(paths),readySent:false,sequenceTags:""};
+        const instance={renderer,bounds,cost:modelCost(model,paths.length),blockMesh:constructionBlock(model,bounds),loading:new Set(paths),readySent:false,sequenceTags:""};
+        heatCache=null;
         models.set(key,instance);
         if (paths.length) bridge.texturesNeeded(key,paths);
         else markModelReady(key,instance);
@@ -956,6 +958,7 @@ function retireModels(keys) {
         unavailableModels.delete(key);
         const model = models.get(key);
         if (!model) continue;
+        heatCache=null;
         models.delete(key);
         const renderer = model.renderer;
         for (const texture of Object.values(renderer.rendererData.textures)) gl.deleteTexture(texture);
@@ -1244,9 +1247,11 @@ function drawObjects(interacting) {
             if (!startLocation && kind!=="startHall") addEditorBlock(blocks,entry,"error");
         }
     }
-    drawEditorBlocks(blocks);
-    drawEditorBlocks(helpers,true);
-    drawPoints(markers);
+    if (!layers.player) {
+        drawEditorBlocks(blocks);
+        drawEditorBlocks(helpers,true);
+        drawPoints(markers);
+    }
     return visible.filter(([entry])=>entry[9] && !["mark","region"].includes(entry[10]));
 }
 
@@ -1332,6 +1337,87 @@ function drawSelectionRings(selected) {
     display.restore();
 }
 
+// Relative cost per 8x8 terrain tiles in the streamed region. Never a frame-time estimate.
+function modelCost(model, textures) {
+    const triangles=model.Geosets.reduce((n,g)=>n+(g.Faces?.length || 0)/3,0);
+    const effects=["ParticleEmitters","ParticleEmitters2","Ribbons"].reduce(
+        (n,key)=>n+(model[key]?.length || 0),0);
+    return {triangles,textures,effects,lights:model.Lights?.length || 0};
+}
+
+let heatCache;
+function heatCells() {
+    if (heatCache) return heatCache;
+    const cells=new Map();
+    for (const entry of places) {
+        if (entry[12] || entry[19] || ["region","mark"].includes(entry[10]) || !visibleObject(entry)) continue;
+        const x=Math.floor(entry[0]/8)*8, y=Math.floor(entry[1]/8)*8;
+        const key=x+","+y;
+        if (!cells.has(key)) cells.set(key,{x,y,count:0,triangles:0,textures:0,effects:0,lights:0,missing:0});
+        const cell=cells.get(key), cost=models.get(entry[3])?.cost;
+        cell.count++;
+        if (!cost) cell.missing++;
+        else for (const metric of Object.keys(cost)) cell[metric]+=cost[metric];
+    }
+    heatCache=cells;
+    return cells;
+}
+
+function drawHeatmap() {
+    const colors=["#46d79a","#f7d64e","#ff892e","#fa454f"];
+    let detail;
+    display.save();
+    for (const cell of heatCells().values()) {
+        const {x,y,count,triangles,textures,effects,lights}=cell;
+        const score=count+triangles/1200+textures*.2+effects*3+lights*5;
+        const color=colors[score>=80 ? 3 : score>=40 ? 2 : score>=16 ? 1 : 0];
+        const polygon=regionScreenPolygon({14:[x,y,Math.min(x+8,grid.bounds[0]),Math.min(y+8,grid.bounds[1])],2:0});
+        if (!polygon) continue;
+        display.beginPath();
+        for (const [px,py] of polygon) display.lineTo(px,py);
+        display.closePath();
+        display.fillStyle=color+"64";
+        display.strokeStyle=color;
+        display.fill();
+        display.stroke();
+        if (hover && hover[0]>=x && hover[0]<x+8 && hover[1]>=y && hover[1]<y+8) detail=cell;
+    }
+    const ratio=canvas.width/Math.max(canvas.clientWidth,1);
+    display.scale(ratio,ratio);
+    display.fillStyle="#11151df0";
+    display.fillRect(10,10,343,detail ? 87 : 49);
+    display.font="12px sans-serif";
+    display.fillStyle="white";
+    display.fillText("Оценка нагрузки · 8 × 8 клеток · без измерения FPS",20,28);
+    for (const [i,label] of ["Низкая","Средняя","Высокая","Пиковая"].entries()) {
+        display.fillStyle=colors[i];
+        display.fillText("■ "+label,20+82*i,48);
+    }
+    if (detail) {
+        const {count,triangles,textures,effects,lights,missing}=detail;
+        display.fillStyle="white";
+        display.fillText(`Объекты ${count} · треугольники ${Math.round(triangles)} · текстуры ${textures}`,20,68);
+        display.fillText(`Эмиттеры ${effects} · свет ${lights} · без модели ${missing}`,20,87);
+    }
+    display.restore();
+}
+
+function setViewLayers(next) {
+    if (next.player && !savedCamera) {
+        savedCamera={azimuth,elevation,distance,clipDistance};
+        azimuth=-Math.PI/2;
+        elevation=56*Math.PI/180;
+        distance=1650/128;
+        clipDistance=5000/128;
+    } else if (!next.player && savedCamera) {
+        ({azimuth,elevation,distance,clipDistance}=savedCamera);
+        savedCamera=null;
+    }
+    heatCache=null;
+    layers=next.player ? {...next,grid:false,marks:false,regions:false,boundary:false,
+        ramps:false,units:true,doodads:true,terrain:true,water:true,lighting:true} : next;
+}
+
 function regionScreenPolygon(entry) {
     const bounds=entry[14];
     if (!Array.isArray(bounds) || bounds.length!==4) return null;
@@ -1372,7 +1458,7 @@ function drawMarkOverlays() {
     display.lineJoin="round";
     display.lineCap="round";
     for (const entry of places) {
-        if (grid.paths && entry[9] && entry[23]) {
+        if (!layers.player && grid.paths && entry[9] && entry[23]) {
             display.beginPath();
             for (let i=0; i<=48; ++i) {
                 const a=i*Math.PI/24, r=entry[23];
@@ -1570,7 +1656,7 @@ function draw() {
         if (!navigating) drawGroundDecals();
     }
     const selected=drawObjects(interacting);
-    if (toolPreview?.[0].length) {
+    if (!layers.player && toolPreview?.[0].length) {
         const [points,r,g,b,line]=toolPreview, dots=[];
         for (const [x,y] of points) dots.push(x,y,groundHeight(x,y)+.22,r,g,b,line?5:14);
         gl.disable(gl.DEPTH_TEST);
@@ -1585,10 +1671,26 @@ function draw() {
     gl.disable(gl.BLEND);
     if (directOutput) display.clearRect(0,0,width,height);
     else display.drawImage(renderCanvas,0,0);
-    drawRegionOverlays();
-    drawMarkOverlays();
-    if (selected.length) drawSelectionRings(selected);
-    drawAxes();
+    if (!layers.player) {
+        if (layers.heat) drawHeatmap();
+        if (toolPreview?.[4]) {
+            const [points,r,g,b]=toolPreview;
+            display.save();
+            display.beginPath();
+            display.strokeStyle=`rgb(${255*r},${255*g},${255*b})`;
+            display.lineWidth=2;
+            for (const [x,y] of points) {
+                const pos=projectionPoint(x,y,(groundHeight(x,y) ?? 0)+.22);
+                if (pos) display.lineTo((1+pos[0])*width/2,(1-pos[1])*height/2);
+            }
+            display.stroke();
+            display.restore();
+        }
+        drawRegionOverlays();
+        drawMarkOverlays();
+        if (selected.length) drawSelectionRings(selected);
+        drawAxes();
+    }
     if (needsAnimationFrame) scheduleAnimation();
     if (initialRenderRequested) {
         initialRenderRequested=false;
@@ -1652,6 +1754,7 @@ function sendViewBounds() {
 }
 
 function visibleObject(entry) {
+    if (layers.player && (entry[12] || entry[19])) return false;
     if (entry[10]==="mark") return !!layers.marks;
     if (entry[10]==="region") return !!layers.regions;
     return layers[entry[4].startsWith("d") ? "doodads" : "units"];
@@ -1798,6 +1901,7 @@ function requestRegion() {
 }
 
 function zoomCamera(factor, event) {
+    if (layers.player) return;
     const anchor = event && pickGround(event);
     extendInteraction();
     const next = Math.max(4, Math.min(112, distance * factor));
@@ -1833,7 +1937,7 @@ function navigation(event) {
     const dx=event.clientX-pointer.x,dy=event.clientY-pointer.y;
     pointer.x=event.clientX;
     pointer.y=event.clientY;
-    if (pointer.orbit) {
+    if (pointer.orbit && !layers.player) {
         azimuth-=dx*.008;
         elevation=Math.max(.31,Math.min(1.50,elevation+dy*.008));
     } else {
@@ -1863,6 +1967,7 @@ function panCamera(right, forward) {
 canvas.tabIndex=0;
 canvas.addEventListener("keydown",event=>{
     if (!active || !camera) return;
+    if (layers.player && !event.key.startsWith("Arrow")) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code==="KeyG") {
         event.preventDefault();
         bridge.objectShortcut("Alt+G");
@@ -1900,6 +2005,7 @@ canvas.addEventListener("pointerdown",event=>{
     if (!active || !camera || pointer) return;
     canvas.focus({preventScroll:true});
     if (event.button===1) {
+        if (layers.player) return;
         event.preventDefault();
         azimuth=-Math.PI/2;
         elevation=.92;
@@ -1983,7 +2089,7 @@ canvas.addEventListener("pointermove",event=>{
                 lastHoverUpdate=now;
             }
         }
-        if (!brush) return;
+        if (!brush && !layers.heat) return;
     }
     schedule();
 });
@@ -2078,6 +2184,7 @@ canvas.addEventListener("pointerleave",()=>{
 canvas.addEventListener("wheel",event=>{
     if (!active || !camera) return;
     event.preventDefault();
+    if (layers.player) return;
     if (event.ctrlKey && layers.selectionKind==="mark") {
         bridge.scaleMarkWheel(event.deltaY);
     } else if (event.ctrlKey) {
@@ -2121,7 +2228,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
                     schedule();
                 },90);
             }
-            if (resetZoom) {
+            if (resetZoom && !layers.player) {
                 clearTimeout(requestTimer);
                 requestTimer=null;
                 distance=35;
@@ -2134,7 +2241,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         bridge.renderInitial.connect(()=>{initialRenderRequested=true;schedule();});
         bridge.zoom.connect(factor=>zoomCamera(factor));
         bridge.layers.connect(value=>{
-            layers=JSON.parse(value);
+            setViewLayers(JSON.parse(value));
             const direct=!!layers.windows && !layers.compatible3d;
             if (direct!==directOutput) {
                 directOutput=direct;
@@ -2147,6 +2254,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         bridge.groundDecal.connect(uploadDecal);
         bridge.waterArt.connect(uploadWater);
         bridge.placements.connect(json=>{
+            heatCache=null;
             places=JSON.parse(json);
             placesByKey=new Map(places.map(entry=>[entry[4],entry]));
             schedule();
@@ -2155,6 +2263,7 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             for (const [key,x,y,z,angle,scale] of JSON.parse(json)) {
                 const entry=placesByKey.get(key);
                 if (!entry) continue;
+                heatCache=null;
                 entry[0]=x; entry[1]=y; entry[2]=z; entry[7]=angle;
                 if (scale) entry[8]=scale;
                 entry[13]=null;

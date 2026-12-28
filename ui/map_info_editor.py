@@ -78,7 +78,7 @@ class MapInfoEditor(QDialog):
         self.db = db
         self.session = session
         self.setWindowTitle("Свойства карты (w3i)")
-        self.resize(860, 680)
+        self.resize(1040, 680)
         self.setMinimumSize(720, 560)
         self._info = db.get_map_info()
         self._widgets = {}
@@ -118,13 +118,20 @@ class MapInfoEditor(QDialog):
 
         tabs = QTabWidget()
         self.main_tabs = tabs
-        tabs.addTab(self._make_basic_tab(), "Описание")
-        tabs.addTab(self._make_env_tab(), "Параметры")
-        tabs.addTab(self._make_bounds_tab(), "Размер и границы карты")
-        tabs.addTab(self._make_loading_tab(), "Экран загрузки")
         self._lobby_preview = None
-        tabs.addTab(self._make_lobby_preview_tab(), "Превью в лобби")
-        tabs.addTab(self._make_advanced_tab(), "Дополнительно")
+        for label, left, right in (
+            ("Описание и лобби", self._make_basic_tab(), self._make_lobby_preview_tab()),
+            ("Параметры и границы", self._make_env_tab(), self._make_bounds_tab()),
+        ):
+            page = QWidget()
+            columns = QHBoxLayout(page)
+            columns.addWidget(left, 1)
+            columns.addWidget(right, 1)
+            tabs.addTab(page, label)
+        tabs.addTab(self._make_loading_tab(), "Экран загрузки")
+        self._advanced = self._make_advanced_tab()
+        self._advanced.setParent(self)
+        self._advanced.hide()
         self._initial_values = self._read_values()
 
         buttons = QDialogButtonBox(
@@ -229,7 +236,7 @@ class MapInfoEditor(QDialog):
             shortcut.activated.connect(callback)
 
     def _show_loading_preview(self):
-        self.main_tabs.setCurrentIndex(3)
+        self.main_tabs.setCurrentIndex(2)
         self.loading_subtabs.setCurrentIndex(1)
 
     def _wrap_scroll(self, widget: QWidget) -> QScrollArea:

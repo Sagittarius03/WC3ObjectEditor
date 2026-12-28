@@ -486,6 +486,11 @@ class MPQ:
         if HAS_MPYQ:
             try:
                 with open_mpyq_archive(self.archive) as archive:
+                    # Empty maps lack most optional members. Avoid starting Wine
+                    # for each exact ASCII name known to be absent.
+                    if (internal_name.isascii() and not any(c in internal_name for c in "*?[]")
+                            and archive.get_hash_table_entry(internal_name) is None):
+                        return None
                     data = archive.read_file(internal_name)
                 if data is not None:
                     flat.write_bytes(data)
