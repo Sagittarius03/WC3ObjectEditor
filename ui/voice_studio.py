@@ -504,7 +504,7 @@ class VoiceStudio(QDialog):
             except (ValueError, OSError, KeyError, TypeError):
                 continue
         if self.takes.count():
-            self.takes.setCurrentRow(0)
+            self.takes.setCurrentRow(0, QItemSelectionModel.ClearAndSelect)
 
     def refresh_library(self, *_):
         self.tree.blockSignals(True)
@@ -1020,7 +1020,7 @@ class VoiceStudio(QDialog):
         self.proc = None
         self.set_busy(False)
         if self.count and not self.audition:
-            self.takes.setCurrentRow(0)
+            self.takes.setCurrentRow(0, QItemSelectionModel.ClearAndSelect)
         if self.cancelled:
             message = "Генерация остановлена. Готовые записи сохранены."
         elif code or self.failures:
@@ -1215,7 +1215,7 @@ class VoiceStudio(QDialog):
                 self.clip,
             )
             self.add_take(meta, updated)
-            self.takes.setCurrentRow(0)
+            self.takes.setCurrentRow(0, QItemSelectionModel.ClearAndSelect)
             self.status.setText(
                 "Сохранён новый дубль. Для сравнения выделите две записи с Ctrl."
             )
@@ -1227,7 +1227,7 @@ class VoiceStudio(QDialog):
         for i in range(self.takes.count()):
             path = Path(self.takes.item(i).data(KEY)[0])
             if path.relative_to(self.root / "takes").as_posix() == source:
-                self.takes.setCurrentRow(i)
+                self.takes.setCurrentRow(i, QItemSelectionModel.ClearAndSelect)
                 return
         self.status.setText("Оригинала нет в списке. Проверьте корзину студии.")
 
@@ -1251,7 +1251,9 @@ class VoiceStudio(QDialog):
         try:
             for item in items:
                 self.takes.takeItem(self.takes.row(item))
-            self.takes.setCurrentRow(min(row, self.takes.count() - 1))
+            self.takes.setCurrentRow(
+                min(row, self.takes.count() - 1), QItemSelectionModel.ClearAndSelect
+            )
         finally:
             self.takes.blockSignals(False)
         self.load_take(self.takes.currentItem())
@@ -1275,7 +1277,7 @@ class VoiceStudio(QDialog):
             move_takes(paths, batch, library)
             for p, data in zip(paths, records, strict=True):
                 self.add_take(library / p.relative_to(batch).with_suffix(".json"), data)
-            self.takes.setCurrentRow(0)
+            self.takes.setCurrentRow(0, QItemSelectionModel.ClearAndSelect)
             self.bin_button.setEnabled(len(groups) > 1)
             self.status.setText(f"Восстановлено дублей — {len(paths)}.")
         except (ValueError, TypeError, KeyError, OSError) as exc:

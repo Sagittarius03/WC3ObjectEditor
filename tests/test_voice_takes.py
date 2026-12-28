@@ -100,3 +100,36 @@ class TakeTests(unittest.TestCase):
             move_takes([archived], self.trash, self.library)
         self.assertEqual(self.path.read_bytes(), b"new")
         np.testing.assert_array_equal(read_pcm(archived), self.samples)
+
+    def test_edits_select_only_latest_take_before_delete(self):
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QSettings
+        from PySide6.QtMultimedia import QMediaPlayer
+        from PySide6.QtWidgets import QApplication
+
+        from core.voice_studio import Voice
+        from ui.voice_studio import VoiceStudio
+
+        app = QApplication.instance() or QApplication([])
+        data = dict(Voice("Страж", "ru_dmitriy").task("Мы здесь"), seconds=1)
+        self.path.with_suffix(".json").write_text(json.dumps(data))
+        settings = QSettings(str(self.root / "test.ini"), QSettings.IniFormat)
+        with (
+            patch("ui.voice_studio.QSettings", return_value=settings),
+            patch.object(QMediaPlayer, "setSource"),
+        ):
+            studio = VoiceStudio(root=self.root)
+            studio.edit_take("norm")
+            studio.edit_take("norm")
+            self.assertEqual(studio.takes.count(), 3)
+            self.assertEqual(len(studio.takes.selectedItems()), 1)
+            studio.delete_takes()
+            self.assertEqual(studio.takes.count(), 2)
+            self.assertTrue(self.path.is_file())
+            studio.restore_takes()
+            self.assertEqual(studio.takes.count(), 3)
+            self.assertEqual(len(studio.takes.selectedItems()), 1)
+            studio.deleteLater()
+            app.processEvents()
