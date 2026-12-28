@@ -984,28 +984,44 @@ class _TestMapTask(QRunnable):
         self.trigger_data = trigger_data
         self.signals = _MapSaveSignals()
 
+    def _prepare_files(self, stage, compiled):
+        from core.scenario import classic_test_setup
+
+        root = self.session.extracted_dir
+        script, info = root / "war3map.j", root / "war3map.w3i"
+        if compiled is None and not script.is_file():
+            return {}
+        code = compiled if compiled is not None else script.read_bytes()
+        files = {}
+        if (Path(self.executable).name.lower() == "war3.exe" and info.is_file()
+                and not (root / "war3map.lua").is_file() and not (root / "Scripts/war3map.j").is_file()):
+            original = info.read_bytes()
+            data, code = classic_test_setup(original, code)
+            if data != original:
+                files[info.name] = stage / info.name
+                files[info.name].write_bytes(data)
+        files[script.name] = stage / script.name
+        files[script.name].write_bytes(code)
+        try:
+            verify_game_script(stage, self.compilers["jass"], self.scripts)
+        except Exception as exc:
+            raise _TestMapCompileError(str(exc)) from exc
+        return files
+
     def run(self):
+        from tempfile import TemporaryDirectory
+
         try:
             root = self.session.extracted_dir
-            script = root / "war3map.j"
-            previous = script.read_bytes() if script.is_file() else b""
             try:
                 compiled = compile_map_script(root, self.language, self.compilers,
                                               self.args, self.scripts, self.trigger_data)
             except Exception as exc:
                 raise _TestMapCompileError(str(exc)) from exc
-            if compiled is not None:
-                script.write_bytes(compiled)
-            try:
-                try:
-                    verify_game_script(root, self.compilers["jass"], self.scripts)
-                except Exception as exc:
-                    raise _TestMapCompileError(str(exc)) from exc
+            with TemporaryDirectory(prefix="wc3_f9_", dir=self.session.work_dir) as stage:
                 result = self.session.save(in_place=False, out_path=self.out_path,
-                    only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"})
-            finally:
-                if compiled is not None:
-                    script.write_bytes(previous)
+                    only={"w3i", "w3u", "w3t", "w3b", "w3d", "w3a", "w3h", "w3q"},
+                    prepare_test=lambda: self._prepare_files(Path(stage), compiled))
             self.signals.finished.emit((result, self.executable), None)
         except Exception as exc:
             self.signals.finished.emit(None, exc)
@@ -3838,7 +3854,7 @@ class MainWindow(QMainWindow):
         if sys.platform.startswith("linux"):
             wine = self.app_settings.wine_executable()
             program, args, cwd = _wine_test_launch(executable, archive)
-            ok, _pid = QProcess.startDetached(wine, [program, *args[1:]], cwd)
+            started = QProcess.startDetached(wine, [program, *args[1:]], cwd)
         elif Path(executable).name.lower() == "war3.exe":
             relative_path = Path(archive).relative_to(game_dir)
             process = QProcess(self)
@@ -3846,11 +3862,16 @@ class MainWindow(QMainWindow):
             process.setWorkingDirectory(str(game_dir))
             # Classic expects the map argument first, as in the World Editor command.
             process.setNativeArguments(f'-loadfile "{relative_path}" -window')
-            ok, _pid = process.startDetached()
-            process.deleteLater()
+            try:
+                started = process.startDetached()
+            finally:
+                process.deleteLater()
         else:
-            ok, _pid = QProcess.startDetached(
+            started = QProcess.startDetached(
                 executable, ["-launch", "-loadfile", str(archive)], str(game_dir))
+        # PySide can return a bool for the instance overload and (ok, pid)
+        # for the static overload. A failed (False, 0) tuple is still truthy.
+        ok = started[0] if isinstance(started, tuple) else started
         if not ok:
             QMessageBox.critical(self, tr("Тест карты"), f"Не удалось запустить Warcraft III:\n{executable}")
             self.status.showMessage(tr("Не удалось запустить Warcraft III"))

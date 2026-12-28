@@ -259,13 +259,14 @@ class MapFileBrowserTests(unittest.TestCase):
             name == skin.name for name, *_ in browser._search_files or []))
         calls = []
 
-        def inspect(menu, _point):
-            actions = [action for action in menu.actions() if action.text() == "Создать модель на основании"]
-            calls.append(len(actions))
-            if actions:
-                actions[0].trigger()
+        class TestMenu(QMenu):
+            def exec(self, _point):
+                actions = [action for action in self.actions() if action.text() == "Создать модель на основании"]
+                calls.append(len(actions))
+                if actions:
+                    actions[0].trigger()
 
-        with patch.object(QMenu, "exec", inspect), patch.object(browser, "_create_skin_model") as create:
+        with patch("ui.file_browser.QMenu", TestMenu), patch.object(browser, "_create_skin_model") as create:
             for view in (browser.tree, browser.list_view):
                 for path in (self.root / "empty.txt", skin):
                     browser._file_menu(view, view.visualRect(self.index(path)).center())

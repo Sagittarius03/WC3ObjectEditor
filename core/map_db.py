@@ -30,6 +30,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import struct
 from zipfile import BadZipFile, ZipFile
 from zlib import crc32
 from datetime import datetime
@@ -71,6 +72,23 @@ TEMPLATE_HASH_KEY = "_template_db_sha256_v2"
 
 def work_dir_for(map_path: Path) -> Path:
     return map_path.with_name(map_path.stem + ".work")
+
+
+def _sync_player_header(archive: Path, w3i: Path) -> None:
+    """Refresh the existing HM3W lobby metadata, preserving the name and MPQ."""
+    with archive.open("r+b") as stream:
+        header = stream.read(512)
+        if len(header) != 512 or not header.startswith(b"HM3W"):
+            return
+        end = header.find(b"\0", 8)
+        if end < 0 or end + 9 > len(header):
+            return
+        parsed = map_to_db.parse_w3i(w3i.read_bytes(), map_to_db.WtsResolver())
+        flags = parsed["info"]["flags"]
+        if flags is None:
+            return
+        stream.seek(end + 1)
+        stream.write(struct.pack("<II", flags, len(parsed["players"])))
 
 
 def find_template_db() -> Path | None:
@@ -730,7 +748,7 @@ class MapSession:
             self._source_signature = new_signature
         return True
 
-    def save(self, *, in_place=True, out_path=None, only=None) -> Path:
+    def save(self, *, in_place=True, out_path=None, only=None, prepare_test=None) -> Path:
         """
         Сохранить карту.
 
@@ -740,6 +758,8 @@ class MapSession:
         В map_config сохраняются sha256-хэши записанных w3x — на
         следующем open по ним поймём, менялась ли карта извне.
         """
+        if prepare_test is not None and in_place:
+            raise ValueError("Тестовая сборка должна записываться в отдельный файл.")
         if in_place:
             target = self.map_path
         else:
@@ -776,6 +796,9 @@ class MapSession:
         # Обновляем только выбранные форматы, остальные оставляем как есть.
         written = db_to_map.build_files(self.db_path, self.extracted_dir,
                                         only=only)
+        # Resolve the test lobby after the current database has produced W3I.
+        # Keep the test-only files outside extracted/ and its persistent hashes.
+        overrides = prepare_test() if prepare_test is not None else {}
         self.log(f"  записано файлов: {len(written)}")
         for p in written:
             try:
@@ -815,7 +838,7 @@ class MapSession:
             if self.extracted_dir.joinpath(
                 *PureWindowsPath(name.replace("/", "\\")).parts).is_file()
         }
-        edited = set(scripts) | changed_files | {p.name for p in written}
+        edited = set(scripts) | changed_files | {p.name for p in written} | set(overrides)
         also_add.update(edited)
         self.log(f"  repack (also_add: {sorted(also_add)})")
         stage_target = (self.work_dir / "_save_stage" / target.name) if in_place else target
@@ -825,10 +848,14 @@ class MapSession:
         try:
             repack(archive_source, self.extracted_dir, stage_target,
                    also_add=also_add, verbose=True,
+                   source_overrides=overrides,
                    update_imp=not unlisted_archive,
                    drop_missing=not unlisted_archive,
                    also_delete=self._deleted_imports,
                    allow_no_listfile=unlisted_archive)
+            if "war3map.w3i" in edited:
+                _sync_player_header(stage_target, overrides.get(
+                    "war3map.w3i", self.extracted_dir / "war3map.w3i"))
         except Exception:
             if not in_place:
                 stage_target.unlink(missing_ok=True)
@@ -850,7 +877,8 @@ class MapSession:
                     p = mpq.extract(name.replace("/", chr(92)), verify_dir, verbose=False)
                     extract_ok[name] = bool(p and p.is_file())
                     if extract_ok[name] and name in edited:
-                        extract_ok[name] = p.read_bytes() == (self.extracted_dir / name).read_bytes()
+                        expected = overrides.get(name, self.extracted_dir / name)
+                        extract_ok[name] = p.read_bytes() == expected.read_bytes()
 
             try:
                 shutil.rmtree(verify_dir, ignore_errors=True)

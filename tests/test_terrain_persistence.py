@@ -34,6 +34,30 @@ def function(name, lines):
 
 
 class PlacementTests(unittest.TestCase):
+    def test_test_map_launch_handles_both_qprocess_return_types(self):
+        import map_editor
+        game = Path.cwd() / "Warcraft III"
+        relative = Path("Maps") / "Test" / "ObjectEditor" / "OEtest.w3x"
+        archive = game / relative
+        for exe, result, success in (("war3.exe", True, True), ("war3.exe", False, False),
+                                     ("Warcraft III.exe", (True, 42), True),
+                                     ("Warcraft III.exe", (False, 0), False)):
+            with self.subTest(exe=exe, result=result), \
+                    patch.object(map_editor.sys, "platform", "win32"), \
+                    patch.object(map_editor, "QProcess") as process, \
+                    patch.object(map_editor, "QMessageBox") as messages:
+                window = Mock()
+                launch = process.return_value if exe == "war3.exe" else process
+                launch.startDetached.return_value = result
+                map_editor.MainWindow._on_test_map_saved(window, (archive, str(game / exe)), None)
+                launch.startDetached.assert_called_once()
+                if exe == "war3.exe":
+                    launch.setNativeArguments.assert_called_once_with(f'-loadfile "{relative}" -window')
+                    launch.deleteLater.assert_called_once()
+                self.assertEqual(messages.critical.called, not success)
+                if success:
+                    self.assertIn(str(archive), window.status.showMessage.call_args.args[0])
+
     def test_manual_save_applies_live_terrain_after_confirmation(self):
         import map_editor
         terrain = Mock()

@@ -965,6 +965,7 @@ def _ensure_archive_ok(dst: Path, editor=None,
 def repack(src_archive: Path | str, tmp_dir: Path | str,
            dst_archive: Path | str | None = None, *,
            update_imp: bool = True, drop_missing: bool = True,
+           source_overrides: dict[str, Path] | None = None,
            also_add: Iterable[str] | None = None,
            also_delete: Iterable[str] | None = None,
            editor: Path | str | None = None,
@@ -1067,6 +1068,10 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
             rel = p.relative_to(tmp).as_posix().replace("/", "\\")
             if rel not in SERVICE_FILES:
                 tmp_files[rel] = p
+    # F9 can supply separate, already compiled/validated versions of members.
+    # Both the normal batch and its byte verification must use the same paths.
+    if source_overrides:
+        tmp_files.update(source_overrides)
     if verbose:
         print(f"      → tmp: {len(tmp_files)} файлов")
 

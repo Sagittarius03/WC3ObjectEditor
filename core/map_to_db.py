@@ -156,8 +156,10 @@ def parse_w3i(raw: bytes, resolver: WtsResolver, *, start_offsets=None) -> dict:
         d["unplayable"] = list(struct.unpack_from("<4i", raw, off)); off += 16
     d["width"], off = _u32(raw, off)
     d["height"], off = _u32(raw, off)
+    flags_offset = None
     if fmt >= 2:
         if fmt <= 8: off += 4
+        flags_offset = off
         d["flags"], off = _u32(raw, off)
     if fmt >= 8:
         d["tileset"] = chr(raw[off]); off += 1
@@ -209,7 +211,9 @@ def parse_w3i(raw: bytes, resolver: WtsResolver, *, start_offsets=None) -> dict:
 
     n_players, off = count(off, 41 if fmt >= 31 else 33)
     players = []
+    player_offsets = []
     for _ in range(n_players):
+        player_offsets.append(off)
         internal, off = _u32(raw, off)
         ptype, off = _u32(raw, off)
         race, off = _u32(raw, off)
@@ -249,6 +253,7 @@ def parse_w3i(raw: bytes, resolver: WtsResolver, *, start_offsets=None) -> dict:
         return {"info": d, "players": players, "forces": forces,
                 "upgrades": upgs, "tech": techs, "tables": tables,
                 "tail": tail, "extensions": extensions,
+                "flags_offset": flags_offset, "player_offsets": player_offsets,
                 # Offsets allow replacing just the drop tables, including in
                 # maps that omit one or more empty sections at the end.
                 "item_span": (item_start, off), "missing_counts": missing_counts}

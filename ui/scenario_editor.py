@@ -397,6 +397,10 @@ class ScenarioEditor(QDialog):
         self.custom_teams.setChecked(bool(self.flags & (1 << 6)))
         self.fixed_settings = QCheckBox("Фиксированные настройки игроков")
         self.fixed_settings.setChecked(bool(self.flags & (1 << 5)))
+        self.fixed_settings.setToolTip(
+            "Включите, чтобы при тестировании использовать заданные типы игроков.\n"
+            "Без этой настройки F9 в классическом сражении от трёх игроков "
+            "заполняет свободные места компьютерами только в тестовой копии.")
         options = QHBoxLayout()
         options.addWidget(self.custom_teams)
         options.addWidget(self.fixed_settings)

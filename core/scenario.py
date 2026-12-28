@@ -1,6 +1,8 @@
 """Player slots and the standard World Editor JASS setup."""
 import re
+import struct
 
+from core.map_to_db import WtsResolver, parse_w3i
 from core.trigger_project import FUNCTION
 
 
@@ -11,6 +13,7 @@ def slot_limit(info):
 
 _RACES = ("RANDOM", "HUMAN", "ORC", "UNDEAD", "NIGHTELF")
 _CONTROLS = ("NONE", "USER", "COMPUTER", "NEUTRAL", "RESCUABLE")
+_FIXED_SETTINGS = 1 << 5
 _SETUP = {
     "InitCustomPlayerSlots": {
         "SetPlayerStartLocation", "ForcePlayerStartLocation", "SetPlayerColor",
@@ -151,3 +154,39 @@ def update_scenario_script(script, scenario):
     for start, end, replacement in sorted(changes, reverse=True):
         text = text[:start] + replacement + text[end:]
     return text.encode("latin1")
+
+
+def classic_test_setup(w3i, script):
+    """Prepare a single-player -loadfile lobby without changing the saved scenario."""
+    scenario = parse_w3i(w3i, WtsResolver())
+    info = scenario["info"]
+    slots = [p for p in scenario["players"] if p["type"] in (1, 2)]
+    humans = sorted((p for p in slots if p["type"] == 1), key=lambda p: p["internal"])
+    if (not humans or len(slots) < 3 or scenario["flags_offset"] is None
+            or info["flags"] & _FIXED_SETTINGS):
+        return w3i, script
+
+    # Classic otherwise opens only one computer and leaves later slots empty,
+    # even for MAP_CONTROL_COMPUTER. Standard melee can also have an all-human
+    # lobby. Give its other starts to the AI for the local test only.
+    melee = re.search(rb"(?m)^[ \t]*call\s+MeleeStartingUnits\s*\(\s*\)", script)
+    if not melee and len(slots) == len(humans):
+        return w3i, script
+    info["flags"] |= _FIXED_SETTINGS
+    if melee:
+        for p in humans[1:]:
+            p["type"] = 2
+        for p in slots:
+            p["fixed_start"] |= 1
+    updated = update_scenario_script(script, scenario)
+    if updated is None:
+        # Respect custom scripts that manage their own lobby.
+        return w3i, script
+
+    # Patch numeric fields only. Keep TRIGSTR references, unknown data and
+    # the original encoding of every other W3I field intact.
+    data = bytearray(w3i)
+    struct.pack_into("<I", data, scenario["flags_offset"], info["flags"])
+    for offset, p in zip(scenario["player_offsets"], scenario["players"]):
+        struct.pack_into("<III", data, offset + 4, p["type"], p["race"], p["fixed_start"])
+    return bytes(data), updated

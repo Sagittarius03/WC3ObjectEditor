@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import sqlite3
+import struct
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -10,10 +11,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from core.db_to_map import build_w3i
-from core.map_db import MapSession
+from core.map_db import MapSession, _sync_player_header
 from core.map_to_db import parse_w3i, WtsResolver
 from core.object_db import ObjectDB
-from core.scenario import slot_limit, update_scenario_script
+from core.scenario import classic_test_setup, slot_limit, update_scenario_script
 from core.terrain import update_player_positions, update_start_locations
 from importers.init_db import SCHEMA
 from ui.scenario_editor import ScenarioEditor
@@ -119,3 +120,86 @@ class ScenarioTests(unittest.TestCase):
         dynamic = SCRIPT.replace(b"SetPlayers(1)", b"SetPlayers(GetMyPlayerCount())")
         self.assertIsNone(update_scenario_script(dynamic, scenario))
         self.assertIsNone(update_scenario_script(SCRIPT.replace(b"call SetTeams", b"call CustomTeams"), scenario))
+
+    def _three_players(self, controller=2, flags=0xdc52):
+        db = self.db._db
+        db.execute("UPDATE map_info SET flags=?", (flags,))
+        db.execute("UPDATE map_player SET internal=0, start_x=-2368, start_y=-4864")
+        db.executemany("INSERT INTO map_player (player_index, internal, player_type, race, name, "
+                       "start_x, start_y, fixed_start) VALUES (?,?,?,?,?,?,?,0)",
+                       [(1, 1, controller, 2, "Orc", 640, 5312),
+                        (2, 2, controller, 3, "TRIGSTR_012", 5225.5, 33.5)])
+        db.execute("UPDATE map_force SET player_mask=3")
+        db.execute("INSERT INTO map_force (force_index,flags,player_mask,name) VALUES (1,1,4,'Enemy')")
+        db.commit()
+        raw = build_w3i(db)
+        template = SCRIPT.replace(b"call InitBlizzard()", b"call InitBlizzard()\ncall MeleeStartingUnits()")
+        script = update_scenario_script(template, parse_w3i(raw, WtsResolver()))
+        return raw, script
+
+    def test_f9_pins_third_melee_start_for_ai_and_open_slots(self):
+        for role in (1, 2):
+            with self.subTest(role=role):
+                raw, source = self._three_players(role)
+                data, code = classic_test_setup(raw, source)
+                parsed = parse_w3i(data, WtsResolver())
+                self.assertEqual(parsed["info"]["flags"], 0xdc72)
+                self.assertEqual([p["type"] for p in parsed["players"]], [1, 2, 2])
+                self.assertEqual([p["fixed_start"] for p in parsed["players"]], [1, 1, 1])
+                self.assertIn(b"TRIGSTR_012\0", data)
+                self.assertIn(b"DefineStartLocation(2, 5225.5000, 33.5000)", code)
+                self.assertIn(b"ForcePlayerStartLocation(Player(2), 2)", code)
+                self.assertIn(b"SetPlayerController(Player(2), MAP_CONTROL_COMPUTER)", code)
+                self.assertIn(b"SetPlayerTeam(Player(2), 1)", code)
+                self.assertEqual(code.count(b"call MeleeStartingUnits()"), 1)
+                self.assertEqual(classic_test_setup(data, code), (data, code))
+                self.db._db.execute("DELETE FROM map_player WHERE player_index>0")
+                self.db._db.execute("DELETE FROM map_force WHERE force_index>0")
+
+    def test_f9_respects_fixed_custom_and_non_melee_human_lobbies(self):
+        raw, source = self._three_players(1, flags=0x60)
+        self.assertEqual(classic_test_setup(raw, source), (raw, source))
+        self.db._db.execute("UPDATE map_info SET flags=64")
+        raw = build_w3i(self.db._db)
+        dynamic = source.replace(b"SetPlayers(3)", b"SetPlayers(HowMany())")
+        self.assertEqual(classic_test_setup(raw, dynamic), (raw, dynamic))
+        no_melee = source.replace(b"call MeleeStartingUnits()", b"// call MeleeStartingUnits()")
+        self.assertEqual(classic_test_setup(raw, no_melee), (raw, no_melee))
+
+    def test_f9_settings_are_staged_and_verified_outside_the_source(self):
+        from map_editor import _TestMapTask, _TestMapCompileError
+        info, source = self._three_players()
+        self.w3i.write_bytes(info)
+        self.script.write_bytes(source)
+        task = _TestMapTask(self.session, self.root.parent / "test.w3x", "war3.exe",
+                            "vjass", {"jass": ""}, {}, {})
+        stage = self.root.parent / "test"
+        stage.mkdir()
+        files = task._prepare_files(stage, source)
+        self.assertEqual(files["war3map.w3i"].parent, stage)
+        self.assertEqual(files["war3map.j"].parent, stage)
+        self.assertIn(b"ForcePlayerStartLocation(Player(2), 2)", files["war3map.j"].read_bytes())
+        self.assertNotEqual(files["war3map.w3i"].read_bytes(), info)
+        with self.assertRaises(_TestMapCompileError):
+            task._prepare_files(stage, b"invalid")
+        task.executable = "Warcraft III.exe"
+        files = task._prepare_files(stage, source)
+        self.assertNotIn("war3map.w3i", files)
+        self.assertEqual(files["war3map.j"].read_bytes(), source)
+        self.assertEqual(self.w3i.read_bytes(), info)
+        self.assertEqual(self.script.read_bytes(), source)
+        with self.assertRaises(ValueError):
+            self.session.save(in_place=True, prepare_test=lambda: files)
+
+    def test_hm3w_refresh_only_updates_lobby_fields(self):
+        self.w3i.write_bytes(self._three_players()[0])
+        name = b"HM3W\x01\x02\x03\x04" + "Карта".encode() + b"\0"
+        tail = bytes(512 - len(name) - 8) + b"MPQ\x1a" + bytes(range(256))
+        archive = self.session.map_path
+        archive.write_bytes(name + struct.pack("<II", 0xdc10, 2) + tail)
+        _sync_player_header(archive, self.w3i)
+        self.assertEqual(archive.read_bytes(), name + struct.pack("<II", 0xdc52, 3) + tail)
+        raw = b"MPQ\x1a" + bytes(1024)
+        archive.write_bytes(raw)
+        _sync_player_header(archive, self.w3i)
+        self.assertEqual(archive.read_bytes(), raw)
