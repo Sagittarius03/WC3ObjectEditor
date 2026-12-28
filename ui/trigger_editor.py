@@ -1451,6 +1451,7 @@ class TriggerEditorDialog(QDialog):
         self.read_button = QPushButton(icon("import"), tr("Загрузить из VS Code"))
         self.object_button = QPushButton(icon("game"), tr("Вставить ID объекта…"))
         self.region_button = QPushButton(icon("map"), tr("Вставить область…"))
+        self.voice_button = QPushButton(icon("play"), tr("Вставить озвучку…"))
         self.draft_button = QPushButton(icon("save"), tr("Сохранить черновик"))
         self.goto_object_button = QPushButton(icon("search"), tr("Перейти к объекту"))
         more = QToolButton()
@@ -1459,7 +1460,7 @@ class TriggerEditorDialog(QDialog):
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
         for button in (self.check_button, self.runtime_button, settings, self.folder_button,
-                       self.file_button, self.import_button, self.object_button, self.region_button, self.draft_button,
+                       self.file_button, self.import_button, self.object_button, self.region_button, self.voice_button, self.draft_button,
                        self.vscode_button, self.read_button, self.goto_object_button):
             button.setParent(self)
             button.hide()
@@ -1848,6 +1849,7 @@ class TriggerEditorDialog(QDialog):
         self.read_button.clicked.connect(self._read_vscode)
         self.object_button.clicked.connect(self._insert_object)
         self.region_button.clicked.connect(self._insert_region)
+        self.voice_button.clicked.connect(self._insert_voice)
         self.draft_button.clicked.connect(self._save_draft)
         self.goto_object_button.clicked.connect(self._goto_object)
         self.check_button.clicked.connect(lambda: self._compile(False))
@@ -2945,6 +2947,33 @@ class TriggerEditorDialog(QDialog):
             editor.insertPlainText(f"'{raw}'")
             editor.setFocus()
 
+    def _insert_voice(self):
+        from core.voice_map import map_voices
+        from ui.voice_map import VoiceActionDialog
+
+        editor = self._active_editor()
+        if editor is None or editor.isReadOnly():
+            return
+        try:
+            voices = map_voices(self.map_root)
+            path = self.map_root / "war3map.j"
+            script = decode(path.read_bytes()) if path.is_file() else ""
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, tr("Вставить озвучку…"), str(exc))
+            return
+        if not voices:
+            QMessageBox.information(self, tr("Студия озвучки"),
+                                    tr("Сначала добавьте дубль или диалог в карту из студии озвучки."))
+            return
+        dialog = VoiceActionDialog(self, self.map_root, voices, script,
+                                   cjass=self.language.currentData() == "cjass")
+        if dialog.exec() == QDialog.Accepted:
+            cursor = editor.textCursor()
+            indent = re.match(r"[ \t]*", cursor.block().text()).group()
+            editor.insertPlainText(dialog.code.replace("\n", "\n" + indent))
+            editor.setFocus()
+        dialog.deleteLater()
+
     def _insert_region(self):
         page = self.stack.currentWidget()
         editor = next((editor for widget, editor in self.editors.values() if widget == page), None)
@@ -3203,6 +3232,7 @@ class TriggerEditorDialog(QDialog):
         self.object_button.setEnabled(self.object_db is not None and index in self.original
                                       and self._task is None)
         self.region_button.setEnabled(index in self.original and self._task is None)
+        self.voice_button.setEnabled(self.region_button.isEnabled())
         self.goto_object_button.setEnabled(self.object_db is not None and index in self.editors
                                            and self._task is None)
 
@@ -3264,6 +3294,7 @@ class TriggerEditorDialog(QDialog):
                       if page == self.stack.currentWidget()), None)
         self.object_button.setEnabled(not busy and self.object_db is not None and index in self.original)
         self.region_button.setEnabled(not busy and index in self.original)
+        self.voice_button.setEnabled(self.region_button.isEnabled())
         self.goto_object_button.setEnabled(not busy and self.object_db is not None and index in self.editors)
 
     def _save_failed(self, message):

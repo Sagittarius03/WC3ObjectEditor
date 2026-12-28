@@ -17,6 +17,7 @@ from PySide6.QtMultimedia import (
     QMediaRecorder,
 )
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QFileDialog,
     QHBoxLayout,
@@ -128,6 +129,12 @@ class ReferenceDialog(QDialog):
         if self.icons:
             self.icons.signals.loaded.connect(self.redraw_icons)
         left.addWidget(self.tree, 1)
+        self.group = QComboBox()
+        self.group.setToolTip(
+            "Для более однородного образца попробуйте только обычные ответы или только боевые команды."
+        )
+        self.group.currentIndexChanged.connect(self.group_changed)
+        left.addWidget(self.group)
         self.custom = add(left, "Выбрать отдельные реплики", self.toggle_lines)
         self.custom.setCheckable(True)
         self.lines = QListWidget()
@@ -183,6 +190,7 @@ class ReferenceDialog(QDialog):
         self.apply.setEnabled(self.play.isEnabled())
         self.use_unit.setEnabled(not self.busy and bool(self.lines.count()))
         self.custom.setEnabled(not self.busy and bool(self.lines.count()))
+        self.group.setEnabled(not self.busy and self.group.count() > 1)
         self.search.setEnabled(not self.busy)
         self.tree.setEnabled(not self.busy)
         self.lines.setEnabled(not self.busy)
@@ -211,12 +219,22 @@ class ReferenceDialog(QDialog):
     def redraw_icons(self, *_):
         self.tree.viewport().update()
 
+    def group_changed(self, *_):
+        selected = set(self.group.currentData() or [])
+        for i in range(self.lines.count()):
+            self.lines.item(i).setCheckState(
+                Qt.Checked if i in selected else Qt.Unchecked
+            )
+        self.toggle_lines()
+
     def toggle_lines(self):
         self.lines.setVisible(self.custom.isChecked())
         self.use_unit.setText(
             "Взять отмеченные реплики"
             if self.custom.isChecked()
             else "Взять все реплики"
+            if self.group.currentIndex() <= 0
+            else "Взять группу реплик"
         )
 
     def select_unit(self, item, *_):
@@ -226,6 +244,26 @@ class ReferenceDialog(QDialog):
             for _, name, _ in unit.clips:
                 line = QListWidgetItem(name.split(chr(92))[-1], self.lines)
                 line.setCheckState(Qt.Checked)
+        self.group.blockSignals(True)
+        self.group.clear()
+        if unit:
+            self.group.addItem(
+                f"Все реплики · {len(unit.clips)}", list(range(len(unit.clips)))
+            )
+            for label, actions in (
+                ("Обычные ответы", {"what", "yes", "ready", "move"}),
+                ("Боевые команды", {"yesattack", "warcry", "attack"}),
+                ("Особые фразы", {"pissed"}),
+            ):
+                indices = [
+                    i
+                    for i, (act, _, _) in enumerate(unit.clips)
+                    if act.casefold() in actions
+                ]
+                if indices:
+                    self.group.addItem(f"{label} · {len(indices)}", indices)
+        self.group.blockSignals(False)
+        self.toggle_lines()
         self.update_actions()
 
     def filter(self, text):
@@ -291,12 +329,19 @@ class ReferenceDialog(QDialog):
         unit = self.units.get(item.data(0, Qt.UserRole)) if item else None
         if self.busy or not unit:
             return
-        rows = [
-            row
-            for i, row in enumerate(unit.clips)
-            if not self.custom.isChecked()
-            or self.lines.item(i).checkState() == Qt.Checked
-        ]
+        indices = self.group.currentData()
+        if self.custom.isChecked():
+            indices = [
+                i
+                for i in range(self.lines.count())
+                if self.lines.item(i).checkState() == Qt.Checked
+            ]
+        rows = [unit.clips[i] for i in indices]
+        group = (
+            ""
+            if self.custom.isChecked() or self.group.currentIndex() == 0
+            else " · " + self.group.currentText().split(" · ")[0]
+        )
         if not rows:
             self.status.setText("Отметьте хотя бы одну реплику.")
             return
@@ -305,7 +350,9 @@ class ReferenceDialog(QDialog):
 
         def read():
             directory = Path(temp.name) / uuid4().hex
-            return f"{unit.label} · реплик {len(rows)}", extract_clips(rows, directory)
+            return f"{unit.label}{group} · реплик {len(rows)}", extract_clips(
+                rows, directory
+            )
 
         self.run_job(read)
 

@@ -22,6 +22,10 @@ def tr(source: str, **values) -> str:
 
 
 ENGLISH = {
+    "Сначала добавьте дубль или диалог в карту из студии озвучки.": "First add a take or dialogue to the map from Voice Studio.",
+    "Студия озвучки": "Voice Studio",
+    "Студия озвучки…": "Voice Studio…",
+    "Вставить озвучку…": "Insert voice line…",
     "Таблицы предметов": "Item Tables",
     "Игровые константы": "Gameplay Constants",
     "Игровой интерфейс": "Game Interface",

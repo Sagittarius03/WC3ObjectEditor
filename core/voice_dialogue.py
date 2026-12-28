@@ -24,6 +24,8 @@ def signature(task):
         ("effect_amount", 100),
     ):
         data.setdefault(key, value)
+    if data.get("engine") == "clone" and not data.get("seed"):
+        data["seed"] = 1
     if data.get("engine") != "clone":
         for key in ("start_frame", "end_frame", "timbre", "growl"):
             data.pop(key, None)

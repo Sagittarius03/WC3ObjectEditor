@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import wave
 from dataclasses import dataclass, field, replace
@@ -151,7 +152,7 @@ class Voice:
             else self.transcript
             if self.engine == "clone"
             else "",
-            "seed": self.seed if self.engine == "design" else 0,
+            "seed": self.seed if self.engine in ("design", "clone") else 0,
         }
 
 
@@ -243,7 +244,7 @@ def read_profiles(raw):
         return []
 
 
-def import_take(session, path):
+def import_take(session, path, *, dialogue_name=None):
     # Stage a complete folder so the normal importer handles case, collisions,
     # manifest updates and rollback exactly as it does for external assets.
     with TemporaryDirectory(dir=session.work_dir) as tmp:
@@ -256,9 +257,15 @@ def import_take(session, path):
                 22050,
             ):
                 raise ValueError("Ожидался WAV 22 050 Гц, моно, 16 бит.")
-        (folder / f"Voice_{path.parent.name}_{path.name}").write_bytes(
-            path.read_bytes()
-        )
+        if dialogue_name is not None:
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", dialogue_name):
+                raise ValueError(
+                    "Имя диалога допускает 1–48 латинских букв, цифры, дефис и подчёркивание."
+                )
+            name = f"Dialogue_{dialogue_name}.wav"
+        else:
+            name = f"Voice_{path.parent.name}_{path.name}"
+        shutil.copyfile(path, folder / name)
         root = session.extracted_dir
         changes = import_assets(
             root, root, [folder], Event(), lambda *_: None, lambda *_: "keep"
@@ -279,9 +286,9 @@ def plan_batch(root, tasks, candidates=1):
                 f"Запись для «{task['role']}» не найдена. Выберите образец заново."
             )
     if candidates > 1:
-        if len(tasks) != 1 or engines != {"design"}:
+        if len(tasks) != 1 or not engines <= {"design", "clone"}:
             raise ValueError(
-                "Для сравнения вариантов оставьте одну реплику голоса по описанию."
+                "Для сравнения вариантов оставьте одну реплику Qwen по описанию или образцу."
             )
         tasks = [
             dict(tasks[0], seed=(tasks[0]["seed"] - 1 + i) % 999999 + 1)

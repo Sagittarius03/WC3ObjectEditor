@@ -450,7 +450,8 @@ def synthesize_qwen(model, task, root, prompts):
             if key not in prompts:
                 recording = passage(root, key[0], key[2], key[3])
                 prompts[key] = clone_prompt(model, recording, key[1])
-            torch.manual_seed(42)
+            # Variant 1 preserves the fixed seed of existing clone profiles.
+            torch.manual_seed(41 + (task.get("seed") or 1))
             waves, rate = model.generate_voice_clone(
                 **args, voice_clone_prompt=prompts[key]
             )
@@ -480,7 +481,7 @@ def cached_audio(root, task, render):
                 task["speaker"],
                 task["text"],
                 design_instruction(task) if engine == "design" else task["prompt"],
-                task["seed"],
+                0 if engine == "clone" and task["seed"] == 1 else task["seed"],
                 *([task["reference"], "pause-v2"] if engine == "clone" else []),
                 *(
                     [task["start_frame"], task["end_frame"]]

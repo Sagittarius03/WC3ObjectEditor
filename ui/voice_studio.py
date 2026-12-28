@@ -385,13 +385,13 @@ class VoiceStudio(QDialog):
         settings.addWidget(heading("Параметры голоса"))
         form = QFormLayout()
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.name = QLineEdit()
+        self.name = QLineEdit(placeholderText="Имя персонажа")
         self.folder = QLineEdit()
         self.backend = QComboBox()
+        self.backend.addItem("Qwen · по образцу", "clone")
         self.backend.addItem("Silero · CPU", "silero")
         self.backend.addItem("Qwen · 9 голосов", "custom")
         self.backend.addItem("Qwen · по описанию", "design")
-        self.backend.addItem("Qwen · по образцу", "clone")
         self.speaker = QComboBox()
         self.prompt = QPlainTextEdit()
         self.prompt.setFixedHeight(72)
@@ -514,12 +514,13 @@ class VoiceStudio(QDialog):
             Voice("Хранитель", "ru_igor", "Духи", False, 87, 0, 100, "ghost"),
         ]
         self.change_engine()
-        self.show_profile(self.profiles[0])
+        initial = next((v for v in self.profiles if v.engine == "clone"), None)
+        self.show_profile(initial or Voice("", "VoiceClone", engine="clone"))
         self.refresh_library()
         self.set_busy(False)
         self.load_take(None)
         self.status.setText(
-            "Укажите текст и выберите персонажа. Дубли остаются на этом компьютере."
+            "Выберите образец или сохранённый голос. Для работы без NVIDIA доступен Silero на CPU."
         )
         history = (self.root / "takes").glob("*/*.json")
         for meta in sorted(
@@ -593,8 +594,9 @@ class VoiceStudio(QDialog):
             self.transcript, engine == "clone" and not self.transcript.isReadOnly()
         )
         self.form.setRowVisible(self.eco, engine == "silero")
-        for widget in (self.seed, self.prompt, self.variants):
-            self.form.setRowVisible(widget, design)
+        self.form.setRowVisible(self.prompt, design)
+        for widget in (self.seed, self.variants):
+            self.form.setRowVisible(widget, engine in ("design", "clone"))
         self.variants.setValue(1)
         self.set_busy(self.proc is not None)
 
@@ -665,6 +667,8 @@ class VoiceStudio(QDialog):
             take = (self.path, "" if data.get("changed_words") else data["text"])
         dialog = ReferenceDialog(self, self.root, take)
         if dialog.exec() == QDialog.Accepted:
+            if dialog.unit_recording and not self.name.text().strip():
+                self.name.setText(dialog.label.split(" · ")[0])
             self.set_reference(
                 dialog.key, dialog.label, dialog.transcript.toPlainText().strip()
             )
@@ -685,9 +689,25 @@ class VoiceStudio(QDialog):
 
     def apply_variant(self):
         _, data = self.takes.currentItem().data(KEY)
-        self.backend.setCurrentIndex(self.backend.findData("design"))
-        self.prompt.setPlainText(data["prompt"])
-        self.seed.setValue(data["seed"])
+        if data["engine"] == "clone":
+            if not (self.root / "references" / (data["reference"] + ".wav")).is_file():
+                self.status.setText(
+                    "Запись образца не найдена. Закрепите образец заново."
+                )
+                return
+            self.set_reference(
+                data["reference"],
+                data.get("reference_name") or "Образец дубля",
+                data["prompt"],
+                data.get("start_frame", 0),
+                data.get("end_frame", 0),
+            )
+            self.timbre.setValue(data.get("timbre", 80))
+            self.growl.setValue(data.get("growl", -1))
+        else:
+            self.prompt.setPlainText(data["prompt"])
+        self.backend.setCurrentIndex(self.backend.findData(data["engine"]))
+        self.seed.setValue(data.get("seed") or 1)
         self.variants.setValue(1)
         self.emotion.setCurrentIndex(
             self.emotion.findData(data.get("emotion", "neutral"))
@@ -850,7 +870,7 @@ class VoiceStudio(QDialog):
 
     def new_profile(self):
         self.tree.setCurrentItem(None)
-        self.show_profile(Voice("", "ru_dmitriy"))
+        self.show_profile(Voice("", "VoiceClone", engine="clone"))
         self.name.setFocus()
 
     def persist(self):
@@ -986,6 +1006,18 @@ class VoiceStudio(QDialog):
             True,
         )
 
+    def script_tasks(self, source):
+        # Explicit roles can be rendered while the new character form is empty.
+        if not self.name.text().strip() and all(
+            line.lstrip().startswith("[")
+            for line in source.splitlines()
+            if line.strip()
+        ):
+            default = self.profiles[0]
+        else:
+            default = self.current_voice()
+        return dialogue(source, default, self.profiles, self.common)
+
     def open_dialogue(self, checked=False, *, selected=False):
         from ui.voice_dialogue import DialogueDialog
 
@@ -1003,12 +1035,7 @@ class VoiceStudio(QDialog):
                     paths.append(Path(name))
                     tasks.append(data)
             else:
-                tasks = dialogue(
-                    self.script.toPlainText(),
-                    self.current_voice(),
-                    self.profiles,
-                    self.common,
-                )
+                tasks = self.script_tasks(self.script.toPlainText())
             dialog = DialogueDialog(self, tasks, paths)
         except (ValueError, OSError, EOFError, wave.Error) as exc:
             self.status.setText(str(exc))
@@ -1024,9 +1051,7 @@ class VoiceStudio(QDialog):
                     self.script.textCursor().block().text().strip()
                     or "Мы готовы отправиться в путь."
                 )
-            self.tasks = pending or dialogue(
-                source, self.current_voice(), self.profiles, self.common
-            )
+            self.tasks = pending or self.script_tasks(source)
             exe, self.tasks = plan_batch(
                 self.root,
                 self.tasks,
@@ -1169,7 +1194,11 @@ class VoiceStudio(QDialog):
         path = meta.with_suffix(".wav")
         if not path.is_file():
             return
-        variant = f" №{data['seed']}" if data.get("engine") == "design" else ""
+        variant = (
+            f" №{data.get('seed') or 1}"
+            if data.get("engine") in ("design", "clone")
+            else ""
+        )
         if data.get("edit"):
             variant += " · " + data["edit"]
         item = QListWidgetItem(
@@ -1193,7 +1222,7 @@ class VoiceStudio(QDialog):
             try:
                 self.waveform.load(name)
                 self.path = Path(name)
-                self.use_variant.setVisible(data.get("engine") == "design")
+                self.use_variant.setVisible(data.get("engine") in ("design", "clone"))
                 self.player.setSource(QUrl.fromLocalFile(name))
                 self.detail.setText(
                     f"{data['role']}  ·  {EMOTIONS.get(data.get('emotion', 'neutral'), '')}  ·  {EFFECTS.get(data['effect'], '')}\n"

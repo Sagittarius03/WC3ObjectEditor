@@ -3289,6 +3289,7 @@ class MainWindow(QMainWindow):
             (self.act_files, "files", tr("Файлы карты")),
             (self.act_terrain, "terrain", tr("Ландшафт")),
             (self.act_trigger_editor, "triggers", tr("Редактор триггеров")),
+            (self.act_voice, "voice", tr("Студия озвучки")),
             (self.act_notes, "notes", tr("Заметки к карте")),
             (self.act_settings, "settings", tr("Настройки")),
         ):
@@ -4242,11 +4243,11 @@ class MainWindow(QMainWindow):
         from ui.voice_studio import VoiceStudio
         from core.voice_studio import import_take
 
-        def add_to_map(path):
+        def add_to_map(path, *, dialogue_name=None):
             if (self.session is None or self._open_task is not None
                     or self._save_task is not None or self._file_import_busy()):
                 raise ValueError("Дождитесь завершения операций с картой.")
-            name = import_take(self.session, path)
+            name = import_take(self.session, path, dialogue_name=dialogue_name)
             self.session._asset_revision = getattr(self.session, "_asset_revision", 0) + 1
             self._dirty = True
             self._update_title()

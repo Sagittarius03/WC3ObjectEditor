@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QPushButton,
     QSpinBox,
@@ -200,12 +201,20 @@ class DialogueDialog(QDialog):
         self.language.currentIndexChanged.connect(
             lambda: self.position(self.player.position())
         )
+        self.add = QPushButton("В карту…")
+        self.add.clicked.connect(self.insert)
+        self.add.setToolTip(
+            "Импортировать диалог одним WAV вместе с паузами"
+            if studio.add_to_map
+            else "Сначала откройте карту"
+        )
         self.wav = QPushButton("Сохранить WAV…")
         self.srt = QPushButton("Сохранить SRT…")
         self.wav.clicked.connect(lambda: self.export(False))
         self.srt.clicked.connect(lambda: self.export(True))
         for w in (self.play, self.language, self.wav, self.srt):
             actions.addWidget(w)
+        actions.addWidget(self.add)
         layout.addLayout(actions)
         self.status = QLabel(
             "Пауза задаётся после реплики. Субтитры и перевод можно редактировать двойным щелчком."
@@ -261,6 +270,7 @@ class DialogueDialog(QDialog):
             )
             self.total += line.frames + round(line.pause * RATE / 1000)
         self.ready = not missing
+        self.add.setEnabled(self.ready and bool(self.studio.add_to_map))
         self.summary.setText(
             f"Реплик — {len(self.lines)}    ·    Готово — {len(self.lines) - missing}    ·    {timestamp(self.total)}"
         )
@@ -324,6 +334,23 @@ class DialogueDialog(QDialog):
                 )
                 self.caption.setText(f"{line.task['role']} · {text}")
                 break
+
+    def insert(self):
+        name, ok = QInputDialog.getText(
+            self,
+            "Диалог в карту",
+            "Имя файла без расширения · латиница, цифры, дефис и подчёркивание",
+            text="Scene01",
+        )
+        if not ok or not self.prepare():
+            return
+        try:
+            target = self.studio.add_to_map(self.path, dialogue_name=name.strip())
+            self.status.setText(
+                f"Добавлено в карту · {target}. Сохраните карту. В триггерах выберите «Действия → Вставить озвучку»."
+            )
+        except (OSError, EOFError, RuntimeError, ValueError, wave.Error) as exc:
+            self.status.setText(str(exc))
 
     def export(self, srt):
         ext = "srt" if srt else "wav"
