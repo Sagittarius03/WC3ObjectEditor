@@ -395,7 +395,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     should_transform = any(options.get(key) for key in
                            ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp",
                             "remove_editor_suffixes", "clean_slk", "inline_constants", "rawcodes_to_numbers",
-                            "protect_editor_data",
+                            "protect_editor_data", "remove_map_db",
                             "protect_scripts_and_names"))
     if bool(options.get("pack_mix")) != bool(mix_out):
         raise ValueError("Для упаковки MIX нужно задать отдельный путь .mix.")
@@ -407,7 +407,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
     logger.info("Release options: optimize_map=%s mpq_sector_size=%s optimize_scripts=%s "
                 "optimize_other_scripts=%s compress_names=%s clean_blp=%s add_attributes=%s "
                 "remove_editor_suffixes=%s clean_slk=%s inline_constants=%s rawcodes_to_numbers=%s "
-                "protect_editor_data=%s protect_scripts_and_names=%s "
+                "protect_editor_data=%s remove_map_db=%s protect_scripts_and_names=%s "
                 "pack_mix=%s custom_loading_image=%s",
                 options.get("optimize_map"), options.get("mpq_sector_size", 4096),
                 options.get("optimize_scripts"),
@@ -418,7 +418,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 options.get("clean_slk"),
                 options.get("inline_constants"),
                 options.get("rawcodes_to_numbers"),
-                options.get("protect_editor_data"),
+                options.get("protect_editor_data"), options.get("remove_map_db"),
                 options.get("protect_scripts_and_names"), options.get("pack_mix"),
                 bool(options.get("loading_screen_image")))
 
@@ -583,7 +583,8 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 clean_slk=bool(options.get("clean_slk")),
                 inline_constants=bool(options.get("inline_constants")),
                 rawcodes_to_numbers=bool(options.get("rawcodes_to_numbers")),
-                protect_editor_data=bool(options.get("protect_editor_data")),
+                protect_editor_data=protect_editor,
+                remove_map_db=bool(options.get("remove_map_db")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         _verify_loading_screen_assets(staging)
         pack_files = [

@@ -81,6 +81,11 @@ class MapReleaseDialog(MapInfoEditor):
         self.protect_editor_data.setToolTip(tr(
             "Убирает исходники GUI-триггеров, внутреннюю БД и список файлов. "
             "Для классической карты с CreateAllUnits убирает редакторскую расстановку юнитов и предметов."))
+        self.remove_map_db = QCheckBox(tr("Удалить БД карты"))
+        self.remove_map_db.setToolTip(tr(
+            "Удаляет war3map.db из релизной копии. Данные игры и исходная карта сохраняются. "
+            "Полная защита от открытия в редакторе уже включает этот шаг."))
+        self.protect_editor_data.toggled.connect(self._sync_database_option)
         self.protect_scripts_and_names = QCheckBox(
             tr("Сократить JASS и убрать список файлов карты"))
         self.protect_scripts_and_names.setToolTip(tr(
@@ -119,6 +124,7 @@ class MapReleaseDialog(MapInfoEditor):
         package_layout = QVBoxLayout(package_tab)
         package_layout.addWidget(QLabel(tr("Протект релизной копии")))
         package_layout.addWidget(self.protect_editor_data)
+        package_layout.addWidget(self.remove_map_db)
         package_layout.addWidget(self.protect_scripts_and_names)
         package_layout.addWidget(QLabel(tr(
             "Протект затрагивает только копию. Исходная карта остаётся без изменений.")))
@@ -133,6 +139,12 @@ class MapReleaseDialog(MapInfoEditor):
         self.main_tabs.insertTab(0, optimize_tab, tr("Оптимизация"))
         self.main_tabs.insertTab(1, package_tab, tr("Защита и упаковка"))
         self.main_tabs.setCurrentIndex(0)
+
+    def _sync_database_option(self, protected):
+        if protected:
+            self._standalone_remove_db = self.remove_map_db.isChecked()
+        self.remove_map_db.setChecked(protected or self._standalone_remove_db)
+        self.remove_map_db.setEnabled(not protected)
 
     def _apply(self, updates, loading, preview):
         info = {key: value for key, value in updates.items()
@@ -155,7 +167,7 @@ class MapReleaseDialog(MapInfoEditor):
                 "optimize_map", "add_attributes", "optimize_scripts",
                 "optimize_other_scripts", "compress_names", "clean_blp", "cleanup", "cleanup_objects",
                 "remove_editor_suffixes", "clean_slk", "inline_constants",
-                "rawcodes_to_numbers", "protect_editor_data",
+                "rawcodes_to_numbers", "protect_editor_data", "remove_map_db",
                 "protect_scripts_and_names", "pack_mix",
             )},
         }

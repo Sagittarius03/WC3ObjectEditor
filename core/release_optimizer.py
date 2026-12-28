@@ -11,7 +11,8 @@ from .mpq import MPQ
 
 logger = logging.getLogger(__name__)
 
-EDITOR_ONLY_FILES = {"war3map.editorgroups.json", "war3map.db", "war3map.wtg", "war3map.wct"}
+MAP_DB_FILES = {"war3map.db", "war3map.db-wal", "war3map.db-shm", "war3map.db-journal"}
+EDITOR_ONLY_FILES = MAP_DB_FILES | {"war3map.editorgroups.json", "war3map.wtg", "war3map.wct"}
 # An absent WTG can be treated as an empty trigger project by third-party
 # editors. A present WTG with a foreign signature fails trigger parsing.
 # Warcraft III executes the compiled JASS/Lua script instead.
@@ -1197,6 +1198,7 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                             clean_slk: bool = False,
                             inline_constants: bool = False,
                             rawcodes_to_numbers: bool = False,
+                            remove_map_db: bool = False,
                             protect_editor_data: bool,
                             protect_scripts_and_names: bool) -> set[str]:
     """Apply release transformations to an extracted staging directory."""
@@ -1238,10 +1240,11 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
         if not path.is_file():
             continue
         internal = path.relative_to(root).as_posix().replace("/", "\\")
-        if protect_editor_data and (
+        strip_editor = protect_editor_data and (
             is_editor_only_file(internal)
             or (strip_placements and internal.casefold() == "war3mapunits.doo")
-        ):
+        )
+        if strip_editor or (remove_map_db and internal.casefold() in MAP_DB_FILES):
             removed.add(internal)
             path.unlink()
             continue
@@ -1260,9 +1263,11 @@ def transform_release_files(root: Path, *, optimize_scripts: bool,
                 changed.add(internal)
 
     imp = root / "war3map.imp"
-    if removed and imp.is_file():
+    removed_keys = {name.casefold() for name in removed}
+    if remove_map_db or protect_editor_data:
+        removed_keys.update(MAP_DB_FILES)
+    if removed_keys and imp.is_file():
         version, entries = read_import_table(imp)
-        removed_keys = {name.casefold() for name in removed}
         retained = [(flags, name) for flags, name in entries
                     if name.replace("/", "\\").casefold() not in removed_keys]
         if retained != entries:

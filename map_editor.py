@@ -3714,7 +3714,8 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.Accepted:
             return
         options = dialog.options()
-        should_protect = options["protect_editor_data"] or options["protect_scripts_and_names"]
+        should_protect = any(options[key] for key in (
+            "protect_editor_data", "protect_scripts_and_names", "remove_map_db"))
         if should_protect and QMessageBox.warning(
                 self, tr("Протект карты"),
                 tr("Защита применяется к релизной копии. Сохраните исходную карту "
