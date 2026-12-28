@@ -135,7 +135,11 @@ class Workshop(QDialog):
         self.load_brush()
         area = editor.screen().availableGeometry()
         self.setMinimumWidth(min(500,area.width()-32))
-        self.resize(min(640,area.width()-32),min(710,area.height()-70))
+        self.ensurePolished()
+        margins = self.root.contentsMargins()
+        width = (self.stack.minimumSizeHint().width() + margins.left() + margins.right()
+                 + scroll.verticalScrollBar().sizeHint().width() + 12)
+        self.resize(min(max(720, width), area.width()-32), min(710,area.height()-70))
         self.icon_timer = QTimer(self, singleShot=True, interval=120)
         self.icon_timer.timeout.connect(self.refresh_icons)
         if e.icon_cache:
@@ -456,8 +460,8 @@ class Workshop(QDialog):
         self.presets.setIconSize(QSize(22,22))
         self.presets.setPlaceholderText("Новая кисть")
         form.addRow("Набор", self.presets)
-        form.addRow(buttons(("Создать", self.new_brush), ("Сохранить", self.save_brush),
-                            ("В быструю вставку", self.pin_brush), ("Удалить", self.delete_brush)))
+        form.addRow(buttons(("Создать", self.new_brush), ("Сохранить", self.save_brush)))
+        form.addRow(buttons(("В быструю вставку", self.pin_brush), ("Удалить", self.delete_brush)))
         self.mix = QListWidget()
         self.mix.setMinimumHeight(130)
         self.mix.setIconSize(QSize(24,24))
@@ -491,9 +495,10 @@ class Workshop(QDialog):
         form.addRow(grid)
         form.addRow("Текстура", self.tile)
         flags = QHBoxLayout()
-        for box in (self.random_angle, self.random_variant, self.dry):
+        for box in (self.random_angle, self.random_variant):
             flags.addWidget(box)
         form.addRow(flags)
+        form.addRow(self.dry)
         self.fill_brush_names()
         self.presets.activated.connect(self.load_brush)
         self.low.valueChanged.connect(lambda v: self.high.setValue(max(v,self.high.value())))
@@ -684,9 +689,9 @@ class Workshop(QDialog):
         form.addRow(buttons(("Выделить участок", self.start), ("Выбрать место", self.target_section)))
         self.turns = QComboBox()
         self.turns.addItems(["0°", "90°", "180°", "270°"])
-        self.mirror = check("Отразить по горизонтали до поворота", False)
+        self.section_mirror = check("Отразить по горизонтали до поворота", False)
         form.addRow("Поворот против часовой стрелки", self.turns)
-        form.addRow(self.mirror)
+        form.addRow(self.section_mirror)
         self.section_flags = [check(label) for label in (
             "Рельеф, покрытия и вода", "Карта проходимости", "Юниты, здания и предметы",
             "Декорации и разрушаемые объекты")]
@@ -698,7 +703,7 @@ class Workshop(QDialog):
         hint.setWordWrap(True)
         form.addRow(hint)
         self.turns.currentIndexChanged.connect(self.preview_section)
-        self.mirror.toggled.connect(self.preview_section)
+        self.section_mirror.toggled.connect(self.preview_section)
 
     def load_section(self):
         path, _ = QFileDialog.getOpenFileName(self, "Загрузить участок", "", "Участок (*.w3section)")
@@ -791,7 +796,7 @@ class Workshop(QDialog):
             return
         try:
             t,p,added = self.section.paste(e.terrain,e.pathing,*self.destination,self.turns.currentIndex(),
-                                          self.mirror.isChecked(),ground,paths,
+                                          self.section_mirror.isChecked(),ground,paths,
                                           e.units if units else None,e.decoration if decor else None)
             kinds = {}
             for obj in added:
