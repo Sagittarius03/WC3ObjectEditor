@@ -5,7 +5,7 @@ import os
 import re
 import sys
 import wave
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -15,6 +15,16 @@ from core.pronunciation import pronounce, validate_rules
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "voice"
 QWEN = json.loads((SCRIPTS / "model.json").read_text(encoding="utf8"))["qwen"]
+EMOTIONS = {
+    "neutral": "Нейтрально",
+    "anger": "Ярость",
+    "fear": "Страх",
+    "sadness": "Печаль",
+    "joy": "Радость",
+    "whisper": "Шёпот",
+    "calm": "Спокойствие",
+}
+
 SPEAKERS = {
     "ru_dmitriy": "Дмитрий",
     "ru_zhadyra": "Жадыра",
@@ -108,6 +118,9 @@ class Voice:
     transcript: str = ""
     lexicon: dict[str, str] = field(default_factory=dict, hash=False)
 
+    emotion: str = "neutral"
+    effect_amount: int = 100
+
     def task(self, text):
         if self.engine == "clone" and not re.fullmatch("[a-f0-9]{64}", self.reference):
             raise ValueError(f"Выберите образец для персонажа «{self.name}».")
@@ -120,6 +133,8 @@ class Voice:
             "pitch": self.pitch,
             "volume": self.volume,
             "effect": self.effect,
+            "emotion": self.emotion,
+            "effect_amount": self.effect_amount,
             "role": self.name,
             "engine": self.engine,
             "reference": self.reference if self.engine == "clone" else "",
@@ -147,6 +162,14 @@ def dialogue(source, default, profiles, common=None):
             voice = roles.get(name.strip().casefold())
             if not voice:
                 raise ValueError(f"Строка {number}. Нет голоса «{name}».")
+            line = line.strip()
+        if line.startswith("{"):
+            tag, sep, line = line[1:].partition("}")
+            emotions = {label.casefold(): key for key, label in EMOTIONS.items()}
+            mood = emotions.get(tag.strip().casefold())
+            if not sep or not mood:
+                raise ValueError(f"Строка {number}. Неизвестная эмоция «{tag}».")
+            voice = replace(voice, emotion=mood)
             line = line.strip()
         if not 1 <= len(line) <= 350:
             raise ValueError(f"Строка {number}. Нужно от 1 до 350 символов.")
@@ -183,6 +206,9 @@ def read_profiles(raw):
             and isinstance(v.seed, int)
             and 1 <= v.seed <= 999999
             and v.effect in EFFECTS
+            and v.emotion in EMOTIONS
+            and type(v.effect_amount) is int
+            and 0 <= v.effect_amount <= 100
             and 70 <= v.speed <= 140
             and 0 < v.volume <= 150
             and -6 <= v.pitch <= 6

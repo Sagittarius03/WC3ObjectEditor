@@ -1,6 +1,7 @@
 """Modeless local speech production and take library."""
 
 import json
+import re
 import shutil
 import uuid
 import wave
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QUrl
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QTextCursor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -42,6 +44,7 @@ from core.voice_pack import additions, export_pack, install_samples, read_pack
 from core.voice_studio import (
     CUSTOM_SPEAKERS,
     EFFECTS,
+    EMOTIONS,
     QWEN,
     SCRIPTS,
     SPEAKERS,
@@ -196,12 +199,20 @@ class VoiceStudio(QDialog):
             "play", "Проба строки", lambda: self.generate(audition=True)
         )
         self.preview.setToolTip("Прослушать строку с курсором без добавления в дубли")
+        moods = QPushButton("Эмоция строки")
+        menu = QMenu(moods)
+        for label in ["Из профиля", *EMOTIONS.values()]:
+            menu.addAction(
+                label, lambda checked=False, name=label: self.set_line_emotion(name)
+            )
+        moods.setMenu(menu)
+        script_tools.addWidget(moods)
         script_tools.addWidget(self.dictionary)
         script_tools.addWidget(self.preview)
         work.addLayout(script_tools)
         self.script = QPlainTextEdit()
         self.script.setPlaceholderText(
-            "Каждая строка — отдельный дубль.\n\n[Командир] Держать ворота!\n[Разведчик] Подкрепление уже близко."
+            "Каждая строка — отдельный дубль.\n\n[Командир] {Ярость} Держать ворота!\n[Разведчик] Подкрепление уже близко."
         )
         self.script.setPlainText(self.settings.value("studio/draft", "", type=str))
         work.addWidget(self.script, 2)
@@ -308,12 +319,20 @@ class VoiceStudio(QDialog):
         form.addRow("Вариант", self.seed)
         form.addRow("Дублей", self.variants)
         self.backend.currentIndexChanged.connect(self.change_engine)
+        self.emotion = QComboBox()
+        for key, label in EMOTIONS.items():
+            self.emotion.addItem(label, key)
+        self.emotion.setToolTip(
+            "В конструкторе голоса эмоцию задаёт модель. В других режимах меняется звучание готовой записи."
+        )
+        form.addRow("Эмоция", self.emotion)
         self.effect = QComboBox()
         for key, label in EFFECTS.items():
             self.effect.addItem(label, key)
         form.addRow("Эффект", self.effect)
         self.fields = {}
         for field, title, low, high, suffix in [
+            ("effect_amount", "Сила эффекта", 0, 100, " %"),
             ("speed", "Темп", 70, 140, " %"),
             ("pitch", "Высота", -6, 6, " полут."),
             ("volume", "Громкость", 1, 150, " %"),
@@ -323,6 +342,12 @@ class VoiceStudio(QDialog):
             spin.setSuffix(suffix)
             self.fields[field] = spin
             form.addRow(title, spin)
+        self.effect.currentIndexChanged.connect(
+            lambda: self.fields["effect_amount"].setEnabled(
+                self.effect.currentData() != "clean"
+            )
+        )
+        self.fields["effect_amount"].setEnabled(False)
         settings.addLayout(form)
         settings.addWidget(button("save", "Сохранить профиль", self.save_profile))
         settings.addWidget(button("copy", "Сохранить копию…", self.copy_profile))
@@ -431,7 +456,20 @@ class VoiceStudio(QDialog):
     def set_reference(self, key, label, text):
         self.reference = key
         self.reference_name = label
-        self.transcript.setPlainText(text)
+        long_sample = False
+        if key:
+            try:
+                with wave.open(str(self.root / "references" / (key + ".wav"))) as src:
+                    long_sample = src.getnframes() > 25 * src.getframerate()
+            except (OSError, wave.Error, EOFError):
+                pass
+        self.transcript.setReadOnly(long_sample)
+        self.transcript.setPlaceholderText(
+            "Для длинного образца расшифровка не нужна"
+            if long_sample
+            else "Точные слова на записи, если известны"
+        )
+        self.transcript.setPlainText("" if long_sample else text)
         self.sample_info.setText(
             label if key else "Файл, микрофон, дубль или голоса Warcraft III"
         )
@@ -472,9 +510,12 @@ class VoiceStudio(QDialog):
         self.prompt.setPlainText(data["prompt"])
         self.seed.setValue(data["seed"])
         self.variants.setValue(1)
+        self.emotion.setCurrentIndex(
+            self.emotion.findData(data.get("emotion", "neutral"))
+        )
         self.effect.setCurrentIndex(self.effect.findData(data["effect"]))
         for key, field in self.fields.items():
-            field.setValue(data[key])
+            field.setValue(data.get(key, 100))
         self.status.setText(
             "Вариант применён к текущему персонажу. Сохраните профиль, чтобы закрепить настройки."
         )
@@ -491,6 +532,7 @@ class VoiceStudio(QDialog):
         self.seed.setValue(v.seed)
         self.variants.setValue(1)
         self.speaker.setCurrentIndex(max(0, self.speaker.findData(v.speaker)))
+        self.emotion.setCurrentIndex(self.emotion.findData(v.emotion))
         self.effect.setCurrentIndex(self.effect.findData(v.effect))
         for field, spin in self.fields.items():
             spin.setValue(getattr(v, field))
@@ -509,6 +551,7 @@ class VoiceStudio(QDialog):
             self.active.favorite,
             **{k: v.value() for k, v in self.fields.items()},
             effect=self.effect.currentData(),
+            emotion=self.emotion.currentData(),
             lexicon=self.personal,
             engine=self.backend.currentData(),
             prompt=self.prompt.toPlainText().strip()
@@ -520,10 +563,25 @@ class VoiceStudio(QDialog):
             transcript=self.transcript.toPlainText().strip() if clone else "",
         )
 
+    def set_line_emotion(self, label):
+        cursor = self.script.textCursor()
+        line = cursor.block().text()
+        match = re.match(r"^(\s*(?:\[[^]]+\]\s*)?)(?:\{[^}]*\}\s*)?", line)
+        prefix = match[1]
+        if prefix.endswith("]"):
+            prefix += " "
+        tag = "{" + label + "} " if label in EMOTIONS.values() else ""
+        cursor.movePosition(QTextCursor.StartOfBlock)
+        cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        cursor.insertText(prefix + tag + line[match.end() :])
+        self.script.setTextCursor(cursor)
+        self.script.setFocus()
+
     def edit_dictionary(self):
         example = self.script.textCursor().block().text().strip()
         if example.startswith("[") and "]" in example:
             example = example.partition("]")[2].strip()
+        example = re.sub(r"^\{[^}]+\}\s*", "", example)
         profile = replace(
             self.active,
             name=self.name.text().strip() or "Новый персонаж",
@@ -913,7 +971,7 @@ class VoiceStudio(QDialog):
                 self.use_variant.setVisible(data.get("engine") == "design")
                 self.player.setSource(QUrl.fromLocalFile(name))
                 self.detail.setText(
-                    f"{data['role']}  ·  {EFFECTS.get(data['effect'], '')}\n"
+                    f"{data['role']}  ·  {EMOTIONS.get(data.get('emotion', 'neutral'), '')}  ·  {EFFECTS.get(data['effect'], '')}\n"
                     f"{SPEAKERS.get(data['speaker'], data['speaker'])}  ·  {data['speed']} %\n\n{data['text'][:160]}"
                 )
             except (OSError, ValueError, wave.Error, EOFError) as exc:

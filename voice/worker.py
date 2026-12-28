@@ -58,16 +58,53 @@ def stretch(x, ratio):
     return result[:target]
 
 
-def process(samples, speed, pitch, volume, effect):
+# Relative tempo and pitch (semitones) for engines without style instructions.
+DELIVERY = {
+    "anger": (1.12, 1),
+    "fear": (1.13, 2),
+    "joy": (1.08, 1.5),
+    "sadness": (0.84, -1.5),
+    "whisper": (0.95, 0),
+    "calm": (0.9, -0.5),
+}
+
+
+def process(
+    samples, speed, pitch, volume, effect, emotion="neutral", effect_amount=100
+):
     x = np.asarray(samples, dtype=np.float64).flatten()
     if not x.size or not np.isfinite(x).all() or not np.any(x):
         raise ValueError("Нет звука. Проверьте текст реплики.")
-    pitch += {"demon": -4, "dragon": -6, "undead": -2, "ghost": 3, "golem": -4}.get(
-        effect, 0
-    )
+    tempo, shift = DELIVERY.get(emotion, (1, 0))
+    speed *= tempo
+    pitch += shift
+    mix = effect_amount / 100
+    if not mix:
+        effect = "clean"
+    pitch += mix * {
+        "demon": -4,
+        "dragon": -6,
+        "undead": -2,
+        "ghost": 3,
+        "golem": -4,
+    }.get(effect, 0)
     factor = 2 ** (pitch / 12)
     x = stretch(resample(x, round(len(x) / factor)), factor * 100 / speed)
     t = np.arange(len(x)) / RATE
+    if emotion == "anger":
+        x = np.tanh(2.8 * x)
+    elif emotion == "fear":
+        x *= 1 + 0.18 * np.sin(2 * np.pi * 7 * t)
+    elif emotion == "whisper":
+        breath = np.random.default_rng(7).standard_normal(len(x))
+        envelope = np.convolve(abs(x), np.ones(96) / 96, "same")[: len(x)]
+        x = 0.55 * x + 0.23 * envelope * breath
+        volume *= 0.72
+    elif emotion == "sadness":
+        x = np.convolve(x, np.ones(4) / 4, "same")
+    elif emotion == "joy":
+        x += 0.55 * np.diff(x, prepend=0)
+    dry = x.copy() if 0 < mix < 1 and effect != "clean" else None
     if effect in ("helmet", "herald", "undead"):
         # Narrow the voice band before adding resonance.
         x = np.convolve(
@@ -104,6 +141,9 @@ def process(samples, speed, pitch, volume, effect):
         for i, gain in enumerate((0.34, 0.16, 0.08), 1):
             wet[i * delay : i * delay + len(x)] += x * gain
         x = wet
+    if dry is not None:
+        x *= mix
+        x[: len(dry)] += dry * (1 - mix)
     x = resample(x, round(len(x) * OUTPUT_RATE / RATE))
     x *= 0.90 * volume / 100 / max(0.01, np.abs(x).max())
     return (np.clip(x, -1, 1) * 32767).astype("<i2")
@@ -192,19 +232,40 @@ def read_reference(root, key):
     return audio, RATE
 
 
-def clone_prompt(model,recording,transcript):
-    audio,rate=recording
-    if len(audio)<=25*rate:
-        return model.create_voice_clone_prompt(ref_audio=recording,ref_text=transcript or None,x_vector_only_mode=not transcript)
+def clone_prompt(model, recording, transcript):
+    audio, rate = recording
+    if len(audio) <= 25 * rate:
+        return model.create_voice_clone_prompt(
+            ref_audio=recording,
+            ref_text=transcript or None,
+            x_vector_only_mode=not transcript,
+        )
     # Pool all segments instead of fitting only the beginning into the context.
-    import torch
-    total=None
-    for part in np.array_split(audio, int(np.ceil(len(audio)/(10*rate)))):
-        prompt=model.create_voice_clone_prompt(ref_audio=(part,rate),ref_text=None,x_vector_only_mode=True)
-        embedding=prompt[0].ref_spk_embedding
-        total=embedding.float() if total is None else total+embedding.float()
-    prompt[0].ref_spk_embedding=torch.nn.functional.normalize(total,dim=-1).to(embedding.dtype)
+    total = None
+    parts = np.array_split(audio, int(np.ceil(len(audio) / (10 * rate))))
+    for part in parts:
+        prompt = model.create_voice_clone_prompt(
+            ref_audio=(part, rate), ref_text=None, x_vector_only_mode=True
+        )
+        embedding = prompt[0].ref_spk_embedding
+        total = embedding.float() if total is None else total + embedding.float()
+    prompt[0].ref_spk_embedding = (total / len(parts)).to(embedding.dtype)
     return prompt
+
+
+def design_instruction(task):
+    mood = task.get("emotion", "neutral")
+    if mood == "neutral":
+        return task["prompt"]
+    style = {
+        "anger": "angry",
+        "joy": "joyful",
+        "fear": "frightened",
+        "calm": "calm",
+        "sadness": "sad",
+        "whisper": "whispered",
+    }[mood]
+    return task["prompt"] + f"\nDelivery for this line: {style}."
 
 
 def synthesize_qwen(model, task, root, prompts):
@@ -216,14 +277,16 @@ def synthesize_qwen(model, task, root, prompts):
             key = (task["reference"], task["prompt"])
             if key not in prompts:
                 recording = read_reference(root, key[0])
-                prompts[key]=clone_prompt(model,recording,key[1])
+                prompts[key] = clone_prompt(model, recording, key[1])
             torch.manual_seed(42)
             waves, rate = model.generate_voice_clone(
                 **args, voice_clone_prompt=prompts[key]
             )
         elif task["engine"] == "design":
             torch.manual_seed(task["seed"])
-            waves, rate = model.generate_voice_design(**args, instruct=task["prompt"])
+            waves, rate = model.generate_voice_design(
+                **args, instruct=design_instruction(task)
+            )
         else:
             waves, rate = model.generate_custom_voice(**args, speaker=task["speaker"])
     wave_data = np.asarray(waves[0]).flatten()
@@ -244,7 +307,7 @@ def cached_audio(root, task, render):
                 CONFIG["qwen"][engine]["revision"],
                 task["speaker"],
                 task["text"],
-                task["prompt"],
+                design_instruction(task) if engine == "design" else task["prompt"],
                 task["seed"],
                 *([task["reference"]] if engine == "clone" else []),
             ]
@@ -315,7 +378,15 @@ def main():
         try:
             raw, cached = cached_audio(root, task, render)
             samples = process(
-                raw, task["speed"], task["pitch"], task["volume"], task["effect"]
+                raw,
+                task["speed"],
+                task["pitch"],
+                task["volume"],
+                task["effect"],
+                "neutral"
+                if task.get("engine") == "design"
+                else task.get("emotion", "neutral"),
+                task.get("effect_amount", 100),
             )
             write_audio(folder / f"{i}.wav", samples)
             print(

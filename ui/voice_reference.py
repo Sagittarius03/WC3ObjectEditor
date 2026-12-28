@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, Signal, QSize
+from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QUrl, Signal
 from PySide6.QtMultimedia import (
     QAudioDecoder,
     QAudioFormat,
@@ -17,36 +17,38 @@ from PySide6.QtMultimedia import (
     QMediaRecorder,
 )
 from PySide6.QtWidgets import (
-    QTreeWidget,QTreeWidgetItem,QHeaderView,
     QDialog,
     QFileDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
 )
 
+from core.unit_voices import race_label, unit_catalogue
 from core.voice_reference import (
     MAX_SECONDS,
+    MAX_UNIT_SECONDS,
     RATE,
     extract_clips,
-    MAX_UNIT_SECONDS,
     prepare_sample,
     store_sample,
 )
-from utils.settings import AppSettings
-from utils.i18n import language
-from core.unit_voices import unit_catalogue,race_label
-from ui.trigger_icons import icon
 from ui.object_list_picker import _ObjectTreeItem
+from ui.trigger_icons import icon
+from utils.i18n import language
+from utils.settings import AppSettings
 
 
 def _game_index():
-    return "index",unit_catalogue(AppSettings().discovered_game_mpqs(),language())
+    return "index", unit_catalogue(AppSettings().discovered_game_mpqs(), language())
 
 
 class Result(QObject):
@@ -102,39 +104,41 @@ class ReferenceDialog(QDialog):
             box.addWidget(btn)
             return btn
 
-        self.icons=getattr(parent,"game_icons",None)
-        self.units={}
-        self.groups={}
-        self.lang=language()
-        title=QLabel("Warcraft III  ·  Юниты")
+        self.icons = getattr(parent, "game_icons", None)
+        self.units = {}
+        self.groups = {}
+        self.lang = language()
+        title = QLabel("Warcraft III  ·  Юниты")
         title.setStyleSheet("font-weight:600;font-size:15px")
         left.addWidget(title)
-        self.search=QLineEdit(placeholderText="Имя персонажа или код юнита…")
+        self.search = QLineEdit(placeholderText="Имя персонажа или код юнита…")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.filter)
         left.addWidget(self.search)
-        self.tree=QTreeWidget()
-        self.tree.setHeaderLabels(["Персонаж","Реплик"])
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Персонаж", "Реплик"])
         self.tree.header().setStretchLastSection(False)
-        self.tree.header().setSectionResizeMode(0,QHeaderView.Stretch)
-        self.tree.header().setSectionResizeMode(1,QHeaderView.ResizeToContents)
-        self.tree.setIconSize(QSize(27,27))
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.tree.setIconSize(QSize(27, 27))
         self.tree.setUniformRowHeights(True)
         self.tree.setStyleSheet("QTreeWidget::item {min-height:31px; padding:1px 3px}")
         self.tree.currentItemChanged.connect(self.select_unit)
         self.tree.itemDoubleClicked.connect(self.choose_game)
         if self.icons:
             self.icons.signals.loaded.connect(self.redraw_icons)
-        left.addWidget(self.tree,1)
-        self.custom=add(left,"Выбрать отдельные реплики",self.toggle_lines)
+        left.addWidget(self.tree, 1)
+        self.custom = add(left, "Выбрать отдельные реплики", self.toggle_lines)
         self.custom.setCheckable(True)
-        self.lines=QListWidget()
+        self.lines = QListWidget()
         self.lines.setMaximumHeight(144)
         self.lines.hide()
         left.addWidget(self.lines)
-        self.use_unit=add(left,"Взять все реплики",self.choose_game)
-        self.use_unit.setStyleSheet("QPushButton:enabled {background:#1766ad;color:white;font-weight:bold}")
-        self.index_status=QLabel("Читаю список юнитов…")
+        self.use_unit = add(left, "Взять все реплики", self.choose_game)
+        self.use_unit.setStyleSheet(
+            "QPushButton:enabled {background:#1766ad;color:white;font-weight:bold}"
+        )
+        self.index_status = QLabel("Читаю список юнитов…")
         self.index_status.setWordWrap(True)
         left.addWidget(self.index_status)
         right.addWidget(QLabel("Другие источники"))
@@ -145,6 +149,7 @@ class ReferenceDialog(QDialog):
             "Лучше всего подходят 3–10 секунд чистой речи одного персонажа без музыки и эффектов."
         )
         self.info.setWordWrap(True)
+        self.info.setMinimumHeight(3 * self.info.fontMetrics().lineSpacing())
         self.info.setTextFormat(Qt.PlainText)
         right.addWidget(self.info)
         self.play = add(right, "Прослушать образец", self.listen)
@@ -165,7 +170,7 @@ class ReferenceDialog(QDialog):
         cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
         buttons.addWidget(cancel)
-        self.long_sample=False
+        self.long_sample = False
         self.update_actions()
         self.run_job(_game_index)
 
@@ -178,6 +183,7 @@ class ReferenceDialog(QDialog):
         self.apply.setEnabled(self.play.isEnabled())
         self.use_unit.setEnabled(not self.busy and bool(self.lines.count()))
         self.custom.setEnabled(not self.busy and bool(self.lines.count()))
+        self.search.setEnabled(not self.busy)
         self.tree.setEnabled(not self.busy)
         self.lines.setEnabled(not self.busy)
         self.transcript.setReadOnly(self.busy or self.long_sample)
@@ -196,89 +202,111 @@ class ReferenceDialog(QDialog):
     def run_job(self, work):
         job = ArchiveJob(work)
         job.result.done.connect(self.completed, Qt.QueuedConnection)
-        if work is _game_index:self.index_job=job
-        else:self.job=job
+        if work is _game_index:
+            self.index_job = job
+        else:
+            self.job = job
         QThreadPool.globalInstance().start(job)
 
-    def redraw_icons(self,*_):
+    def redraw_icons(self, *_):
         self.tree.viewport().update()
 
     def toggle_lines(self):
         self.lines.setVisible(self.custom.isChecked())
-        self.use_unit.setText("Взять отмеченные реплики" if self.custom.isChecked() else "Взять все реплики")
+        self.use_unit.setText(
+            "Взять отмеченные реплики"
+            if self.custom.isChecked()
+            else "Взять все реплики"
+        )
 
-    def select_unit(self,item,*_):
+    def select_unit(self, item, *_):
         self.lines.clear()
-        unit=self.units.get(item.data(0,Qt.UserRole)) if item else None
+        unit = self.units.get(item.data(0, Qt.UserRole)) if item else None
         if unit:
-            for _,name,_ in unit.clips:
-                line=QListWidgetItem(name.split(chr(92))[-1],self.lines)
+            for _, name, _ in unit.clips:
+                line = QListWidgetItem(name.split(chr(92))[-1], self.lines)
                 line.setCheckState(Qt.Checked)
         self.update_actions()
 
-    def filter(self,text):
-        query=text.strip().casefold()
+    def filter(self, text):
+        query = text.strip().casefold()
         for folder in self.groups.values():
-            visible=0
+            visible = 0
             for i in range(folder.childCount()):
-                item=folder.child(i)
-                hide=query not in item.toolTip(0).casefold()
+                item = folder.child(i)
+                hide = query not in item.toolTip(0).casefold()
                 item.setHidden(hide)
-                visible+=int(not hide)
+                visible += int(not hide)
                 if hide and self.tree.currentItem() is item:
                     self.tree.setCurrentItem(None)
             folder.setHidden(not visible)
-            if query:folder.setExpanded(bool(visible))
+            if query:
+                folder.setExpanded(bool(visible))
 
-    def populate(self,data):
+    def populate(self, data):
         self.tree.clear()
-        self.units={u.rawcode:u for u in data}
-        self.groups={}
+        self.units = {u.rawcode: u for u in data}
+        self.groups = {}
         for u in data:
             if u.race not in self.groups:
-                folder=QTreeWidgetItem(self.tree,[race_label(u.race,self.lang)])
-                folder.setIcon(0,icon("folder"))
-                self.groups[u.race]=folder
-            folder=self.groups[u.race]
-            cols=[u.label,str(len(u.clips))]
+                folder = QTreeWidgetItem(self.tree, [race_label(u.race, self.lang)])
+                folder.setIcon(0, icon("folder"))
+                self.groups[u.race] = folder
+            folder = self.groups[u.race]
+            cols = [u.label, str(len(u.clips))]
             if self.icons and u.art:
-                item=_ObjectTreeItem(folder,cols,u.art,self.icons)
+                item = _ObjectTreeItem(folder, cols, u.art, self.icons)
             else:
-                item=QTreeWidgetItem(folder,cols)
-                item.setIcon(0,icon("unit"))
-            item.setData(0,Qt.UserRole,u.rawcode)
-            item.setTextAlignment(1,Qt.AlignCenter)
-            item.setToolTip(0,f"{u.label} · {u.rawcode} · {u.sound} · {folder.text(0)}")
+                item = QTreeWidgetItem(folder, cols)
+                item.setIcon(0, icon("unit"))
+            item.setData(0, Qt.UserRole, u.rawcode)
+            item.setTextAlignment(1, Qt.AlignCenter)
+            item.setToolTip(
+                0, f"{u.label} · {u.rawcode} · {u.sound} · {folder.text(0)}"
+            )
         if self.groups:
             next(iter(self.groups.values())).setExpanded(True)
         self.filter(self.search.text())
-        self.index_status.setText(f"Юнитов с репликами — {len(data)}" if data else "Укажите папку игры с классическими MPQ в настройках.")
+        self.index_status.setText(
+            f"Юнитов с репликами — {len(data)}"
+            if data
+            else "Укажите папку игры с классическими MPQ в настройках."
+        )
 
-    def completed(self,result,error):
+    def completed(self, result, error):
         if error or result is None:
             if self.sender() is self.index_job.result:
                 self.index_status.setText(error or "Не удалось открыть архив.")
-            else:self.finish(error or "Не удалось прочитать реплики.")
+            else:
+                self.finish(error or "Не удалось прочитать реплики.")
             return
-        kind,data=result
-        if kind=="index":
+        kind, data = result
+        if kind == "index":
             self.populate(data)
         else:
-            self.decode(data,kind,unit=True)
+            self.decode(data, kind, unit=True)
 
-    def choose_game(self,*_):
-        item=self.tree.currentItem()
-        unit=self.units.get(item.data(0,Qt.UserRole)) if item else None
-        if self.busy or not unit:return
-        rows=[row for i,row in enumerate(unit.clips) if not self.custom.isChecked() or self.lines.item(i).checkState()==Qt.Checked]
+    def choose_game(self, *_):
+        item = self.tree.currentItem()
+        unit = self.units.get(item.data(0, Qt.UserRole)) if item else None
+        if self.busy or not unit:
+            return
+        rows = [
+            row
+            for i, row in enumerate(unit.clips)
+            if not self.custom.isChecked()
+            or self.lines.item(i).checkState() == Qt.Checked
+        ]
         if not rows:
             self.status.setText("Отметьте хотя бы одну реплику.")
             return
         self.working(f"Подготовка реплик · {unit.label} · {len(rows)}")
-        temp=self.temp
+        temp = self.temp
+
         def read():
-            directory=Path(temp.name)/uuid4().hex
-            return f"{unit.label} · {len(rows)} фраз",extract_clips(rows,directory)
+            directory = Path(temp.name) / uuid4().hex
+            return f"{unit.label} · реплик {len(rows)}", extract_clips(rows, directory)
+
         self.run_job(read)
 
     def choose_file(self):
@@ -333,9 +361,9 @@ class ReferenceDialog(QDialog):
             self.mic.setText("Записать с микрофона")
             self.decode([self.micfile], "Микрофон")
 
-    def decode(self, paths, name, text="",*,unit=False):
-        self.unit_recording=unit
-        self.long_sample=False
+    def decode(self, paths, name, text="", *, unit=False):
+        self.unit_recording = unit
+        self.long_sample = False
         self.working("Подготовка образца…")
         self.payload = None
         self.info.setText("Подготовка образца…")
@@ -343,13 +371,16 @@ class ReferenceDialog(QDialog):
         self.queue = list(paths)
         self.pending_name = name
         self.pending_text = text
+        self.clip_count = len(self.queue)
         self.parts = []
         self.next_clip()
 
     def next_clip(self):
         if not self.queue:
             try:
-                payload, seconds, hint = prepare_sample(self.parts,unit=self.unit_recording)
+                payload, seconds, hint = prepare_sample(
+                    self.parts, unit=self.unit_recording
+                )
                 path = self.folder / (uuid4().hex + ".wav")
                 path.write_bytes(payload)
             except (ValueError, OSError) as exc:
@@ -358,14 +389,24 @@ class ReferenceDialog(QDialog):
             self.payload = payload
             self.label = self.pending_name
             self.player.setSource(QUrl.fromLocalFile(str(path)))
-            self.info.setText(f"{self.label} · {seconds:.1f} с\n{hint}")
-            self.long_sample=seconds>MAX_SECONDS
-            self.transcript.setPlaceholderText("Для длинной записи тембр собирается из всех фрагментов. Расшифровка не требуется." if self.long_sample else "Точный текст записи улучшает сходство. Если слова неизвестны, оставьте поле пустым.")
+            self.info.setText(f"{self.label} · {seconds:.1f} с\n{hint}".rstrip())
+            self.long_sample = seconds > MAX_SECONDS
+            self.transcript.setPlaceholderText(
+                "Для длинной записи тембр собирается из всех фрагментов. Расшифровка не требуется."
+                if self.long_sample
+                else "Точный текст записи улучшает сходство. Если слова неизвестны, оставьте поле пустым."
+            )
             self.transcript.setPlainText(self.pending_text)
             self.finish(
-                "Проверьте звучание и закрепите образец." if self.long_sample else "Проверьте запись и укажите произнесённый текст, если он известен."
+                "Проверьте звучание и закрепите образец."
+                if self.long_sample
+                else "Проверьте запись и укажите произнесённый текст, если он известен."
             )
             return
+        if self.unit_recording:
+            self.status.setText(
+                f"{self.pending_name} · Подготовка {len(self.parts) + 1} из {self.clip_count}"
+            )
         self.parts.append(bytearray())
         self.decoder = QAudioDecoder(self)
         fmt = QAudioFormat()
@@ -390,8 +431,8 @@ class ReferenceDialog(QDialog):
             self.decode_error(message="Не удалось преобразовать запись в моно 24 кГц.")
             return
         self.parts[-1].extend(bytes(chunk.data()))
-        limit=MAX_UNIT_SECONDS if self.unit_recording else MAX_SECONDS
-        if sum(map(len,self.parts))>RATE*2*limit:
+        limit = MAX_UNIT_SECONDS if self.unit_recording else MAX_SECONDS
+        if sum(map(len, self.parts)) > RATE * 2 * limit:
             self.decode_error(message=f"Выберите запись до {limit} секунд.")
 
     def decode_error(self, *_, message=""):
