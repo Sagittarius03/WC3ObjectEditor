@@ -286,6 +286,11 @@ class VoiceStudio(QDialog):
         self.render = button("play", "Озвучить реплики", self.generate)
         self.render.setObjectName("render")
         actions.addWidget(self.render, 1)
+        self.dialogue_button = button("message", "Диалог…", self.open_dialogue)
+        self.dialogue_button.setToolTip(
+            "Собрать диалог из сценария и озвучить только недостающие строки"
+        )
+        actions.addWidget(self.dialogue_button)
         self.cancel = button("close", "Отменить", self.stop_job)
         actions.addWidget(self.cancel)
         work.addLayout(actions)
@@ -294,6 +299,11 @@ class VoiceStudio(QDialog):
         bar = QHBoxLayout()
         bar.addWidget(heading("Дубли"))
         bar.addStretch()
+        self.assemble = button(
+            "message", "Собрать", lambda: self.open_dialogue(selected=True)
+        )
+        self.assemble.setToolTip("Собрать выбранные дубли в диалог в порядке списка")
+        bar.addWidget(self.assemble)
         self.compare = button("play", "Сравнить", self.compare_takes)
         self.compare.setToolTip(
             "Выберите два дубля с Ctrl. Повторное нажатие переключает запись."
@@ -415,6 +425,7 @@ class VoiceStudio(QDialog):
         self.sample_info.setTextFormat(Qt.PlainText)
         self.sample_info.setWordWrap(True)
         self.sample_listen = button("play", "Слушать образец", self.play_sample)
+        self.analysis = button("edit", "Анализ речи…", self.analyze_sample)
         self.sample_player = QMediaPlayer(self)
         self.sample_output = QAudioOutput(self)
         self.sample_player.setAudioOutput(self.sample_output)
@@ -425,6 +436,7 @@ class VoiceStudio(QDialog):
             self.sample_button,
             self.sample_info,
             self.sample_listen,
+            self.analysis,
             self.transcript,
         ):
             form.addRow(widget)
@@ -572,6 +584,7 @@ class VoiceStudio(QDialog):
             self.sample_button,
             self.sample_info,
             self.sample_listen,
+            self.analysis,
             self.timbre,
             self.growl,
         ):
@@ -585,7 +598,42 @@ class VoiceStudio(QDialog):
         self.variants.setValue(1)
         self.set_busy(self.proc is not None)
 
-    def set_reference(self, key, label, text):
+    def analyze_sample(self):
+        from ui.voice_analysis import SpeechAnalysis
+
+        self.player.stop()
+        self.sample_player.stop()
+        try:
+            dialog = SpeechAnalysis(
+                self,
+                self.root,
+                self.reference,
+                self.start_frame,
+                self.end_frame,
+                self.transcript.toPlainText(),
+            )
+        except (OSError, EOFError, wave.Error, ValueError) as exc:
+            self.status.setText(f"Не удалось прочитать образец. {exc}")
+            return
+        if dialog.exec() == QDialog.Accepted:
+            a, b, text = dialog.selection
+            if b and not self.end_frame:
+                self.timbre.setValue(0)
+                self.growl.setValue(0)
+            self.set_reference(self.reference, self.reference_name, text, a, b)
+            self.status.setText(
+                "Проверьте звучание через «Проба строки» и сохраните профиль."
+            )
+        dialog.deleteLater()
+
+    def set_reference(self, key, label, text, start=0, end=0):
+        self.start_frame, self.end_frame = start, end
+        self.analysis.setEnabled(bool(key))
+        self.analysis.setText(
+            f"Анализ речи · {start / 24000:.1f}–{end / 24000:.1f} с"
+            if end
+            else "Анализ речи…"
+        )
         self.reference = key
         self.reference_name = label
         long_sample = False
@@ -595,6 +643,7 @@ class VoiceStudio(QDialog):
                     long_sample = src.getnframes() > 25 * src.getframerate()
             except (OSError, wave.Error, EOFError):
                 pass
+        long_sample = long_sample and not end
         self.transcript.setReadOnly(long_sample)
         self.form.setRowVisible(
             self.transcript, self.backend.currentData() == "clone" and not long_sample
@@ -654,7 +703,9 @@ class VoiceStudio(QDialog):
         self.active = v
         self.personal = v.lexicon
         self.sample_player.stop()
-        self.set_reference(v.reference, v.reference_name, v.transcript)
+        self.set_reference(
+            v.reference, v.reference_name, v.transcript, v.start_frame, v.end_frame
+        )
         self.timbre.setValue(v.timbre)
         self.growl.setValue(v.growl)
         self.name.setText(v.name)
@@ -676,6 +727,10 @@ class VoiceStudio(QDialog):
         clone = self.backend.currentData() == "clone"
         if clone and not self.reference:
             raise ValueError("Выберите образец голоса.")
+        if clone and self.end_frame and not self.transcript.toPlainText().strip():
+            raise ValueError(
+                "Укажите слова фрагмента или выберите весь образец в анализе речи."
+            )
         return Voice(
             name,
             self.speaker.currentData(),
@@ -692,6 +747,8 @@ class VoiceStudio(QDialog):
             if self.backend.currentData() == "design"
             else "",
             seed=self.seed.value(),
+            start_frame=self.start_frame if clone else 0,
+            end_frame=self.end_frame if clone else 0,
             reference=self.reference if clone else "",
             reference_name=self.reference_name if clone else "",
             transcript=self.transcript.toPlainText().strip() if clone else "",
@@ -858,6 +915,7 @@ class VoiceStudio(QDialog):
             self.persist()
 
     def set_busy(self, busy):
+        self.dialogue_button.setEnabled(not busy)
         self.takes.setEnabled(not busy)
         self.bin_button.setEnabled(not busy and any(self.trash.glob("*/*/*.wav")))
         self.take_actions()
@@ -928,7 +986,37 @@ class VoiceStudio(QDialog):
             True,
         )
 
-    def generate(self, *, audition=False):
+    def open_dialogue(self, checked=False, *, selected=False):
+        from ui.voice_dialogue import DialogueDialog
+
+        self.player.stop()
+        self.sample_player.stop()
+        paths = []
+        try:
+            if selected:
+                items = sorted(self.takes.selectedItems(), key=self.takes.row)
+                if not items:
+                    return
+                tasks = []
+                for item in items:
+                    name, data = item.data(KEY)
+                    paths.append(Path(name))
+                    tasks.append(data)
+            else:
+                tasks = dialogue(
+                    self.script.toPlainText(),
+                    self.current_voice(),
+                    self.profiles,
+                    self.common,
+                )
+            dialog = DialogueDialog(self, tasks, paths)
+        except (ValueError, OSError, EOFError, wave.Error) as exc:
+            self.status.setText(str(exc))
+            return
+        dialog.exec()
+        dialog.deleteLater()
+
+    def generate(self, *, audition=False, pending=None):
         try:
             source = self.script.toPlainText()
             if audition:
@@ -936,11 +1024,13 @@ class VoiceStudio(QDialog):
                     self.script.textCursor().block().text().strip()
                     or "Мы готовы отправиться в путь."
                 )
-            self.tasks = dialogue(
+            self.tasks = pending or dialogue(
                 source, self.current_voice(), self.profiles, self.common
             )
             exe, self.tasks = plan_batch(
-                self.root, self.tasks, 1 if audition else self.variants.value()
+                self.root,
+                self.tasks,
+                1 if audition or pending else self.variants.value(),
             )
             for task in self.tasks:
                 task["reuse"] = self.reuse.isChecked()
@@ -1175,6 +1265,7 @@ class VoiceStudio(QDialog):
     def take_actions(self):
         idle = self.takes.isEnabledTo(self)
         count = len(self.takes.selectedItems())
+        self.assemble.setEnabled(idle and count > 0)
         self.remove.setEnabled(idle and count > 0)
         self.remove.setText(f"Удалить ({count})" if count > 1 else "Удалить")
         self.compare.setEnabled(idle and count == 2)

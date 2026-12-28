@@ -18,6 +18,17 @@ MODEL_SHA256 = CONFIG["sha256"]
 def download_qwen(root, engine):
     from huggingface_hub import snapshot_download
 
+    if engine == "whisper":
+        folder = root / "whisper-base"
+        snapshot_download(
+            "openai/whisper-base",
+            revision=CONFIG["whisper_revision"],
+            local_dir=folder,
+            allow_patterns=["*.json", "*.txt", "*.safetensors"],
+            max_workers=3,
+        )
+        (folder / ".ready").write_text(CONFIG["whisper_revision"], encoding="ascii")
+        return
     spec = CONFIG["qwen"][engine]
     folder = root / spec["folder"]
     snapshot_download(

@@ -1,4 +1,5 @@
 {
+  "whisper_revision": "e37978b90ca9030d5170a5c07aadb050351a65bb",
   "max_reference_seconds": 300,
   "name": "v5_cis_base.pt",
   "sha256": "ba41b18f6a707ad93605a162998865e7c087153d2e010a26dd02229dab0e672a",

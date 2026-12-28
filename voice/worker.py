@@ -366,6 +366,39 @@ def split_reference(audio, rate):
     return np.split(audio, boundaries)
 
 
+def passage(root, key, start, end):
+    audio, rate = read_reference(root, key)
+    if not (start or end):
+        return audio, rate
+    if not (0 <= start < end <= len(audio) and end - start <= 25 * rate):
+        raise ValueError("Выберите фрагмент образца заново.")
+    return audio[start:end], rate
+
+
+def transcribe(root, task):
+    import torch
+    from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+    torch.set_num_threads(min(4, max(1, (os.cpu_count() or 1) // 2)))
+    audio, rate = passage(
+        root, task["reference"], task["start_frame"], task["end_frame"]
+    )
+    folder = root / "whisper-base"
+    processor = WhisperProcessor.from_pretrained(folder, local_files_only=True)
+    model = WhisperForConditionalGeneration.from_pretrained(
+        folder, local_files_only=True
+    ).eval()
+    data = resample(audio, round(len(audio) * 16000 / rate)).astype(np.float32)
+    inputs = processor(
+        data, sampling_rate=16000, return_tensors="pt", return_attention_mask=True
+    )
+    with torch.inference_mode():
+        tokens = model.generate(
+            **inputs, language="ru", task="transcribe", max_new_tokens=120, num_beams=3
+        )
+    return processor.batch_decode(tokens, skip_special_tokens=True)[0].strip()
+
+
 def clone_prompt(model, recording, transcript):
     audio, rate = recording
     if len(audio) <= 25 * rate:
@@ -408,9 +441,14 @@ def synthesize_qwen(model, task, root, prompts):
     args = {"text": task["text"], "language": "Russian"}
     with torch.inference_mode():
         if task["engine"] == "clone":
-            key = (task["reference"], task["prompt"])
+            key = (
+                task["reference"],
+                task["prompt"],
+                task.get("start_frame", 0),
+                task.get("end_frame", 0),
+            )
             if key not in prompts:
-                recording = read_reference(root, key[0])
+                recording = passage(root, key[0], key[2], key[3])
                 prompts[key] = clone_prompt(model, recording, key[1])
             torch.manual_seed(42)
             waves, rate = model.generate_voice_clone(
@@ -444,6 +482,11 @@ def cached_audio(root, task, render):
                 design_instruction(task) if engine == "design" else task["prompt"],
                 task["seed"],
                 *([task["reference"], "pause-v2"] if engine == "clone" else []),
+                *(
+                    [task["start_frame"], task["end_frame"]]
+                    if engine == "clone" and task.get("end_frame")
+                    else []
+                ),
             ]
         )
     path = root / "cache" / (hashlib.sha256(key.encode()).hexdigest() + ".npy")
@@ -500,6 +543,11 @@ def main():
             return synthesize(model, task)
         return synthesize_qwen(model, task, root, prompts)
 
+    if sys.argv[2] == "--transcribe":
+        print(
+            json.dumps({"text": transcribe(root, json.loads(sys.stdin.buffer.read()))})
+        )
+        return
     if sys.argv[2] == "--voices":
         model = load_model(root)
         print(json.dumps([s for s in model.speakers if s.startswith("ru_")]))
@@ -514,11 +562,17 @@ def main():
             raw, cached = cached_audio(root, task, render)
             offset = 0
             tone = None
-            if task.get("engine") == "clone":
-                ref = task["reference"]
+            if task.get("engine") == "clone" and (
+                task.get("timbre", 80) or task.get("growl", -1) > 0
+            ):
+                ref = (
+                    task["reference"],
+                    task.get("start_frame", 0),
+                    task.get("end_frame", 0),
+                )
                 if ref not in profiles:
                     profiles[ref] = voice_features(
-                        read_reference(root, ref)[0], reference=True
+                        passage(root, *ref)[0], reference=True
                     )
                 raw, offset, tone = match_voice(
                     raw, profiles[ref], task.get("timbre", 80), task.get("growl", -1)

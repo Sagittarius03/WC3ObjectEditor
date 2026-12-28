@@ -142,3 +142,33 @@ def store_sample(root, payload):
             stage.write_bytes(payload)
             os.replace(stage, path)
     return key
+
+
+def speech_passages(pcm):
+    """Group complete phrases at silence boundaries near six seconds."""
+    x = np.frombuffer(pcm, dtype="<i2")
+    step = RATE // 100
+    n = len(x) // step
+    if not n:
+        return []
+    peak = np.max(np.abs(x[: n * step].reshape(n, step).astype(np.int32)), axis=1)
+    quiet = peak <= max(20, peak.max() * 0.012)
+    edges = np.flatnonzero(np.diff(np.r_[False, quiet, False].astype(np.int8)))
+    pauses = [int((a + b) * step // 2) for a, b in edges.reshape(-1, 2) if b - a >= 14]
+    spans = []
+    start = 0
+    while len(x) - start > 9 * RATE:
+        candidates = [
+            p
+            for p in pauses
+            if 3 * RATE <= p - start <= 9 * RATE and len(x) - p >= 2 * RATE
+        ]
+        if candidates:
+            end = min(candidates, key=lambda p: abs(p - start - 6 * RATE))
+        else:
+            a = start // step + 400
+            end = (a + int(np.argmin(peak[a : a + 300]))) * step
+        spans.append((start, end))
+        start = end
+    spans.append((start, len(x)))
+    return spans
