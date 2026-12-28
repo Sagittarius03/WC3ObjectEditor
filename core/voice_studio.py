@@ -5,15 +5,47 @@ import os
 import re
 import sys
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 
 from core.map_file_import import import_assets
+from core.pronunciation import pronounce, validate_rules
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "voice"
 QWEN = json.loads((SCRIPTS / "model.json").read_text(encoding="utf8"))["qwen"]
+SPEAKERS = {
+    "ru_dmitriy": "Дмитрий",
+    "ru_zhadyra": "Жадыра",
+    "ru_igor": "Игорь",
+    "ru_aigul": "Айгуль",
+    "ru_albina": "Альбина",
+    "ru_alexandr": "Александр",
+    "ru_alfia": "Альфия",
+    "ru_alfia2": "Альфия 2",
+    "ru_bogdan": "Богдан",
+    "ru_ekaterina": "Екатерина",
+    "ru_vika": "Вика",
+    "ru_gamat": "Гамат",
+    "ru_karina": "Карина",
+    "ru_kejilgan": "Кейилган",
+    "ru_kermen": "Кермен",
+    "ru_marat": "Марат",
+    "ru_miyau": "Мияу",
+    "ru_nurgul": "Нургуль",
+    "ru_oksana": "Оксана",
+    "ru_onaoy": "Онаой",
+    "ru_ramilia": "Рамиля",
+    "ru_roman": "Роман",
+    "ru_safarhuja": "Сафархуджа",
+    "ru_saida": "Саида",
+    "ru_sibday": "Сибдей",
+    "ru_zara": "Зара",
+    "ru_zhazira": "Жазира",
+    "ru_zinaida": "Зинаида",
+    "ru_eduard": "Эдуард",
+}
 CUSTOM_SPEAKERS = (
     "Vivian",
     "Serena",
@@ -74,6 +106,7 @@ class Voice:
     reference: str = ""
     reference_name: str = ""
     transcript: str = ""
+    lexicon: dict[str, str] = field(default_factory=dict, hash=False)
 
     def task(self, text):
         if self.engine == "clone" and not re.fullmatch("[a-f0-9]{64}", self.reference):
@@ -99,7 +132,7 @@ class Voice:
         }
 
 
-def dialogue(source, default, profiles):
+def dialogue(source, default, profiles, common=None):
     """Unmarked lines use current settings. [Role] switches voice for one line."""
     roles = {p.name.casefold(): p for p in profiles}
     roles[default.name.casefold()] = default
@@ -117,7 +150,15 @@ def dialogue(source, default, profiles):
             line = line.strip()
         if not 1 <= len(line) <= 350:
             raise ValueError(f"Строка {number}. Нужно от 1 до 350 символов.")
-        result.append(voice.task(line))
+        spoken = pronounce(line, common or {}, voice.lexicon, voice.engine)
+        if len(spoken) > 350 or not spoken.strip():
+            raise ValueError(
+                f"Строка {number}. После подстановки нужно от 1 до 350 символов."
+            )
+        task = voice.task(spoken)
+        if spoken != line:
+            task["original"] = line
+        result.append(task)
     if not result or len(result) > 100:
         raise ValueError("Введите от 1 до 100 реплик, каждую с новой строки.")
     return result
@@ -126,6 +167,8 @@ def dialogue(source, default, profiles):
 def read_profiles(raw):
     try:
         profiles = [Voice(**item) for item in json.loads(raw)]
+        for voice in profiles:
+            validate_rules(voice.lexicon)
         if not all(
             isinstance(v.name, str)
             and isinstance(v.folder, str)

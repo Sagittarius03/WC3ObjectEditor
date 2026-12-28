@@ -7,6 +7,7 @@ import wave
 from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QUrl
@@ -36,11 +37,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.pronunciation import validate_rules
+from core.voice_pack import additions, export_pack, install_samples, read_pack
 from core.voice_studio import (
     CUSTOM_SPEAKERS,
     EFFECTS,
     QWEN,
     SCRIPTS,
+    SPEAKERS,
     Voice,
     dialogue,
     interpreter,
@@ -49,38 +53,8 @@ from core.voice_studio import (
     studio_root,
 )
 from ui.trigger_icons import icon
+from ui.voice_library import DictionaryDialog, PackDialog
 
-SPEAKERS = {
-    "ru_dmitriy": "Дмитрий",
-    "ru_zhadyra": "Жадыра",
-    "ru_igor": "Игорь",
-    "ru_aigul": "Айгуль",
-    "ru_albina": "Альбина",
-    "ru_alexandr": "Александр",
-    "ru_alfia": "Альфия",
-    "ru_alfia2": "Альфия 2",
-    "ru_bogdan": "Богдан",
-    "ru_ekaterina": "Екатерина",
-    "ru_vika": "Вика",
-    "ru_gamat": "Гамат",
-    "ru_karina": "Карина",
-    "ru_kejilgan": "Кейилган",
-    "ru_kermen": "Кермен",
-    "ru_marat": "Марат",
-    "ru_miyau": "Мияу",
-    "ru_nurgul": "Нургуль",
-    "ru_oksana": "Оксана",
-    "ru_onaoy": "Онаой",
-    "ru_ramilia": "Рамиля",
-    "ru_roman": "Роман",
-    "ru_safarhuja": "Сафархуджа",
-    "ru_saida": "Саида",
-    "ru_sibday": "Сибдей",
-    "ru_zara": "Зара",
-    "ru_zhazira": "Жазира",
-    "ru_zinaida": "Зинаида",
-    "ru_eduard": "Эдуард",
-}
 KEY = Qt.ItemDataRole.UserRole
 
 
@@ -153,6 +127,14 @@ class VoiceStudio(QDialog):
         self.resize(1110, 702)
         self.settings = QSettings("wc3tools", "map_editor")
         self.proc = None
+        self.audition = False
+        self.preview_dir = TemporaryDirectory(ignore_cleanup_errors=True)
+        try:
+            self.common = validate_rules(
+                json.loads(self.settings.value("studio/lexicon", "{}", type=str))
+            )
+        except ValueError:
+            self.common = {}
         self.cancelled = False
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
@@ -201,8 +183,22 @@ class VoiceStudio(QDialog):
         library.addWidget(button("favorite", "Избранное", self.toggle_favorite))
         library.addWidget(button("delete", "Удалить профиль", self.remove_profile))
 
+        pack_actions = QHBoxLayout()
+        pack_actions.addWidget(button("import", "Импорт", self.import_voices))
+        pack_actions.addWidget(button("save", "Экспорт", self.export_voices))
+        library.addLayout(pack_actions)
         work = QVBoxLayout(center)
-        work.addWidget(heading("Реплики"))
+        script_tools = QHBoxLayout()
+        script_tools.addWidget(heading("Реплики"))
+        script_tools.addStretch()
+        self.dictionary = button("edit", "Словарь", self.edit_dictionary)
+        self.preview = button(
+            "play", "Проба строки", lambda: self.generate(audition=True)
+        )
+        self.preview.setToolTip("Прослушать строку с курсором без добавления в дубли")
+        script_tools.addWidget(self.dictionary)
+        script_tools.addWidget(self.preview)
+        work.addLayout(script_tools)
         self.script = QPlainTextEdit()
         self.script.setPlaceholderText(
             "Каждая строка — отдельный дубль.\n\n[Командир] Держать ворота!\n[Разведчик] Подкрепление уже близко."
@@ -485,6 +481,7 @@ class VoiceStudio(QDialog):
 
     def show_profile(self, v):
         self.active = v
+        self.personal = v.lexicon
         self.sample_player.stop()
         self.set_reference(v.reference, v.reference_name, v.transcript)
         self.name.setText(v.name)
@@ -512,6 +509,7 @@ class VoiceStudio(QDialog):
             self.active.favorite,
             **{k: v.value() for k, v in self.fields.items()},
             effect=self.effect.currentData(),
+            lexicon=self.personal,
             engine=self.backend.currentData(),
             prompt=self.prompt.toPlainText().strip()
             if self.backend.currentData() == "design"
@@ -521,6 +519,85 @@ class VoiceStudio(QDialog):
             reference_name=self.reference_name if clone else "",
             transcript=self.transcript.toPlainText().strip() if clone else "",
         )
+
+    def edit_dictionary(self):
+        example = self.script.textCursor().block().text().strip()
+        if example.startswith("[") and "]" in example:
+            example = example.partition("]")[2].strip()
+        profile = replace(
+            self.active,
+            name=self.name.text().strip() or "Новый персонаж",
+            engine=self.backend.currentData(),
+            lexicon=self.personal,
+        )
+        dialog = DictionaryDialog(self, self.common, profile, example)
+        if dialog.exec() == QDialog.Accepted:
+            self.common = dialog.common
+            self.personal = dialog.personal
+            self.settings.setValue(
+                "studio/lexicon", json.dumps(self.common, ensure_ascii=False)
+            )
+            if self.active in self.profiles:
+                index = self.profiles.index(self.active)
+                self.active = self.profiles[index] = replace(
+                    self.active, lexicon=self.personal
+                )
+                self.persist()
+                self.status.setText(
+                    "Словарь сохранён. Нажмите «Проба строки», чтобы проверить произношение."
+                )
+            else:
+                self.status.setText(
+                    "Общий словарь сохранён. Сохраните профиль для закрепления личных правил."
+                )
+        dialog.deleteLater()
+
+    def export_voices(self):
+        dialog = PackDialog(self, self.profiles, active=self.active, export=True)
+        if dialog.exec() == QDialog.Accepted:
+            filename, _ = QFileDialog.getSaveFileName(
+                self, "Экспорт голосов", "voices.zip", "Набор голосов (*.zip)"
+            )
+            if filename:
+                try:
+                    profiles = dialog.selected()
+                    export_pack(
+                        Path(filename),
+                        self.root,
+                        profiles,
+                        self.common if dialog.common.isChecked() else {},
+                    )
+                    self.status.setText(
+                        f"Сохранено профилей — {len(profiles)} · {filename}"
+                    )
+                except (OSError, ValueError, EOFError, wave.Error) as exc:
+                    self.status.setText(f"Не удалось сохранить набор. {exc}")
+        dialog.deleteLater()
+
+    def import_voices(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Импорт голосов", "", "Набор голосов (*.zip)"
+        )
+        if not filename:
+            return
+        try:
+            profiles, samples = read_pack(Path(filename))
+            dialog = PackDialog(self, profiles)
+            accepted = dialog.exec() == QDialog.Accepted
+            selected = dialog.selected()
+            dialog.deleteLater()
+            if not accepted:
+                return
+            extra = additions(self.profiles, selected, self.common)
+            install_samples(self.root, selected, samples)
+            self.profiles.extend(extra)
+            self.search.clear()
+            self.persist()
+            self.status.setText(
+                f"Добавлено голосов — {len(extra)}. Уже в библиотеке — {len(selected) - len(extra)}."
+            )
+        except (OSError, ValueError) as exc:
+            self.status.setText(f"Не удалось импортировать набор. {exc}")
 
     def new_profile(self):
         self.tree.setCurrentItem(None)
@@ -607,6 +684,7 @@ class VoiceStudio(QDialog):
         self.install.setEnabled(not busy)
         self.install.setText("Переустановить…" if ready else "Установить движок…")
         self.render.setEnabled(ready and not busy)
+        self.preview.setEnabled(ready and not busy)
         self.cancel.setEnabled(busy and not self.installing)
 
     def setup(self):
@@ -655,20 +733,38 @@ class VoiceStudio(QDialog):
             True,
         )
 
-    def generate(self):
+    def generate(self, *, audition=False):
         try:
+            source = self.script.toPlainText()
+            if audition:
+                source = (
+                    self.script.textCursor().block().text().strip()
+                    or "Мы готовы отправиться в путь."
+                )
             self.tasks = dialogue(
-                self.script.toPlainText(), self.current_voice(), self.profiles
+                source, self.current_voice(), self.profiles, self.common
             )
-            exe, self.tasks = plan_batch(self.root, self.tasks, self.variants.value())
+            exe, self.tasks = plan_batch(
+                self.root, self.tasks, 1 if audition else self.variants.value()
+            )
             for task in self.tasks:
                 task["reuse"] = self.reuse.isChecked()
-            self.batch = (
-                self.root
-                / "takes"
-                / (datetime.now().strftime("%Y%m%d_%H%M%S_%f_") + uuid.uuid4().hex[:8])
-            )
-            self.batch.mkdir(parents=True)
+            self.audition = audition
+            self.player.stop()
+            self.sample_player.stop()
+            if audition:
+                self.sample_player.setSource(QUrl())
+                self.batch = Path(self.preview_dir.name)
+            else:
+                self.batch = (
+                    self.root
+                    / "takes"
+                    / (
+                        datetime.now().strftime("%Y%m%d_%H%M%S_%f_")
+                        + uuid.uuid4().hex[:8]
+                    )
+                )
+                self.batch.mkdir(parents=True)
         except (ValueError, OSError) as exc:
             self.status.setText(str(exc))
             return
@@ -691,6 +787,8 @@ class VoiceStudio(QDialog):
 
     def run(self, exe, args, install):
         self.installing = install
+        if install:
+            self.audition = False
         self.cancelled = False
         self.failures = []
         self.count = self.cached = 0
@@ -731,6 +829,9 @@ class VoiceStudio(QDialog):
                     continue
                 self.cached += int(msg.get("cached", False))
                 data = dict(self.tasks[i], seconds=msg["seconds"])
+                if self.audition:
+                    self.count += 1
+                    continue
                 meta = self.batch / f"{i}.json"
                 meta.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
                 position = sum(index < i for index in self.completed_indices)
@@ -751,13 +852,17 @@ class VoiceStudio(QDialog):
         self.proc.deleteLater()
         self.proc = None
         self.set_busy(False)
-        if self.count:
+        if self.count and not self.audition:
             self.takes.setCurrentRow(0)
         if self.cancelled:
             message = "Генерация остановлена. Готовые записи сохранены."
         elif code or self.failures:
             detail = self.failures[0] if self.failures else error[-350:]
             message = f"Готово {self.count}. Ошибка. {detail}"
+        elif self.audition and self.count:
+            self.sample_player.setSource(QUrl.fromLocalFile(str(self.batch / "0.wav")))
+            self.sample_player.play()
+            message = f"Проба · {self.tasks[0]['role']} · {self.tasks[0]['text']}"
         elif self.installing:
             message = "Движок установлен. Можно работать без интернета."
         else:
@@ -789,7 +894,7 @@ class VoiceStudio(QDialog):
         variant = f" №{data['seed']}" if data.get("engine") == "design" else ""
         item = QListWidgetItem(
             icon("message"),
-            f"{data['seconds']:.1f} с   ·   {data['role']}{variant}   ·   {data['text'][:52]}",
+            f"{data['seconds']:.1f} с   ·   {data['role']}{variant}   ·   {data.get('original', data['text'])[:52]}",
         )
         item.setData(KEY, (str(path), data))
         item.setToolTip(data["text"])
@@ -820,7 +925,7 @@ class VoiceStudio(QDialog):
     def reuse_text(self):
         if self.takes.currentItem():
             _, data = self.takes.currentItem().data(KEY)
-            self.script.appendPlainText(data["text"])
+            self.script.appendPlainText(data.get("original", data["text"]))
 
     def play_pause(self):
         self.sample_player.stop()
