@@ -70,7 +70,14 @@ DELIVERY = {
 
 
 def process(
-    samples, speed, pitch, volume, effect, emotion="neutral", effect_amount=100
+    samples,
+    speed,
+    pitch,
+    volume,
+    effect,
+    emotion="neutral",
+    effect_amount=100,
+    tone=None,
 ):
     x = np.asarray(samples, dtype=np.float64).flatten()
     if not x.size or not np.isfinite(x).all() or not np.any(x):
@@ -90,6 +97,8 @@ def process(
     }.get(effect, 0)
     factor = 2 ** (pitch / 12)
     x = stretch(resample(x, round(len(x) / factor)), factor * 100 / speed)
+    if tone is not None:
+        x = equalize(x, *tone)
     t = np.arange(len(x)) / RATE
     if emotion == "anger":
         x = np.tanh(2.8 * x)
@@ -232,6 +241,131 @@ def read_reference(root, key):
     return audio, RATE
 
 
+# Estimate pitch and periodicity on short frames. Sample at most 1200 frames
+# across a long reference to keep the working set independent of its length.
+def voice_features(audio, reference=False):
+    size, hop = 1440, 480
+    if len(audio) < size:
+        return None
+    windows = np.lib.stride_tricks.sliding_window_view(audio, size)[::hop]
+    stride = max(1, (len(windows) + 1199) // 1200) if reference else 1
+    windows = windows[::stride]
+    peaks = []
+    frequencies = []
+    levels = []
+    lags = np.arange(22, 146)
+    for first in range(0, len(windows), 128):
+        block = windows[first : first + 128].astype(np.float64)
+        block -= block.mean(axis=1, keepdims=True)
+        levels.extend(np.mean(block**2, axis=1))
+        # Normalized autocorrelation at 8 kHz, favouring the shortest strong period.
+        low = block.reshape(len(block), -1, 3).mean(axis=2)
+        corr = np.fft.irfft(abs(np.fft.rfft(low, 1024)) ** 2)
+        energy = np.cumsum(np.pad(low**2, ((0, 0), (1, 0))), axis=1)
+        n = low.shape[1]
+        scores = corr[:, lags] / np.sqrt(
+            energy[:, n - lags] * np.maximum(0, energy[:, [-1]] - energy[:, lags])
+            + 1e-12
+        )
+        idx = np.argmax(scores - 0.0009 * lags, axis=1)
+        peaks.extend(scores[np.arange(len(block)), idx])
+        frequencies.extend(RATE / 3 / lags[idx])
+    levels = np.array(levels)
+    peaks = np.array(peaks)
+    frequencies = np.array(frequencies)
+    active = levels > max(1e-9, np.percentile(levels, 95) * 0.025)
+    voiced = active & (peaks > 0.4)
+    if voiced.sum() < 4 or voiced.sum() < 0.3 * active.sum():
+        return None
+    profile = spectral_profile(windows) if reference else None
+    return (
+        np.median(frequencies[voiced]),
+        np.median(peaks[active]),
+        profile,
+        np.arange(len(peaks)) * stride * hop + size // 2,
+        frequencies,
+        voiced,
+    )
+
+
+def match_voice(audio, reference, strength, growl):
+    """Return the shaped voice and a bounded pitch offset for the existing shifter."""
+    if reference is None or (not strength and growl <= 0):
+        return audio, 0, None
+    features = voice_features(audio)
+    if features is None:
+        return audio, 0, None
+    hz, clarity, _, times, freq, voiced = features
+    target, periodicity, profile = reference[:3]
+    mix = strength / 100
+    pitch = float(np.clip(12 * np.log2(target / hz), -3, 3)) * mix
+    x = audio.astype(np.float64)
+    # Uneven vocal cycles supply subharmonics. Leave sibilants and gaps alone.
+    amount = (
+        growl / 100
+        if growl >= 0
+        else mix * np.clip((clarity - periodicity - 0.045) * 4, 0, 0.85)
+    )
+    if amount:
+        grid = np.arange(len(x))
+        weight = np.interp(grid, times, voiced.astype(float))
+        track = np.interp(grid, times[voiced], freq[voiced])
+        phase = np.cumsum(track) * (np.pi / RATE)
+        jitter = np.interp(
+            grid, times, np.random.default_rng(42).normal(0, 0.85, len(times))
+        )
+        pulse = np.sin(phase + jitter + 0.55 * np.sin(0.37 * phase))
+        level = np.max(abs(x)) * 0.22 + 1e-8
+        grit = np.tanh(x / level) * level
+        x += amount * weight * (0.63 * x * pulse + 0.48 * grit)
+    return x, pitch, (profile, mix) if strength else None
+
+
+def spectral_profile(windows):
+    size = windows.shape[1]
+    spectrum = np.zeros(size // 2 + 1)
+    window = np.hanning(size)
+    for first in range(0, len(windows), 128):
+        block = windows[first : first + 128]
+        spectrum += np.sum(abs(np.fft.rfft(block * window)) ** 2, axis=0)
+    edges = np.array([60, 140, 260, 450, 750, 1250, 2200, 3700, 5900, 8600, 11000])
+    bands = np.add.reduceat(spectrum, np.round(edges * size / RATE).astype(int))[:-1]
+    profile = 10 * np.log10(bands / (bands.sum() + 1e-12) + 1e-8)
+    return profile
+
+
+def equalize(x, profile, mix):
+    # Measure after pitch and time corrections, before applying character effects.
+    size = 1440
+    if len(x) < size:
+        return x
+    windows = np.lib.stride_tricks.sliding_window_view(x, size)[::480]
+    bands = spectral_profile(windows)
+    # Match broad spectral regions, never narrow harmonics or individual vowels.
+    centers = [0, 100, 200, 355, 600, 1000, 1725, 2950, 4800, 7250, 9800, RATE // 2]
+    db = np.r_[0, np.clip(profile - bands, -5, 5) * mix, 0]
+    response = 10 ** (np.interp(np.fft.rfftfreq(512, 1 / RATE), centers, db) / 20)
+    kernel = np.fft.fftshift(np.fft.irfft(response))[128:385] * np.hanning(257)
+    x = np.convolve(x, kernel, "same")
+    return x
+
+
+def split_reference(audio, rate):
+    # Prefer a pause within one second of each nominal boundary.
+    count = int(np.ceil(len(audio) / (10 * rate)))
+    step = rate // 100
+    boundaries = []
+    for i in range(1, count):
+        center = len(audio) * i // count
+        area = audio[center - rate : center + rate]
+        power = np.mean(area.reshape(-1, step) ** 2, axis=1)
+        scores = np.convolve(power, np.ones(8) / 8, "valid")
+        offset = (np.arange(len(scores)) + 4) * step - rate
+        best = np.argmin(scores + abs(offset) * max(scores.max(), 1e-9) * 0.001 / rate)
+        boundaries.append(center + offset[best])
+    return np.split(audio, boundaries)
+
+
 def clone_prompt(model, recording, transcript):
     audio, rate = recording
     if len(audio) <= 25 * rate:
@@ -242,7 +376,7 @@ def clone_prompt(model, recording, transcript):
         )
     # Pool all segments instead of fitting only the beginning into the context.
     total = None
-    parts = np.array_split(audio, int(np.ceil(len(audio) / (10 * rate))))
+    parts = split_reference(audio, rate)
     for part in parts:
         prompt = model.create_voice_clone_prompt(
             ref_audio=(part, rate), ref_text=None, x_vector_only_mode=True
@@ -309,7 +443,7 @@ def cached_audio(root, task, render):
                 task["text"],
                 design_instruction(task) if engine == "design" else task["prompt"],
                 task["seed"],
-                *([task["reference"]] if engine == "clone" else []),
+                *([task["reference"], "pause-v2"] if engine == "clone" else []),
             ]
         )
     path = root / "cache" / (hashlib.sha256(key.encode()).hexdigest() + ".npy")
@@ -345,6 +479,7 @@ def main():
     model = None
     active = None
     prompts = {}
+    profiles = {}
 
     def render(task):
         nonlocal model, active
@@ -377,16 +512,28 @@ def main():
     ):
         try:
             raw, cached = cached_audio(root, task, render)
+            offset = 0
+            tone = None
+            if task.get("engine") == "clone":
+                ref = task["reference"]
+                if ref not in profiles:
+                    profiles[ref] = voice_features(
+                        read_reference(root, ref)[0], reference=True
+                    )
+                raw, offset, tone = match_voice(
+                    raw, profiles[ref], task.get("timbre", 80), task.get("growl", -1)
+                )
             samples = process(
                 raw,
                 task["speed"],
-                task["pitch"],
+                task["pitch"] + offset,
                 task["volume"],
                 task["effect"],
                 "neutral"
                 if task.get("engine") == "design"
                 else task.get("emotion", "neutral"),
                 task.get("effect_amount", 100),
+                tone,
             )
             write_audio(folder / f"{i}.wav", samples)
             print(

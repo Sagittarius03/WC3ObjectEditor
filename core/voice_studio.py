@@ -120,6 +120,8 @@ class Voice:
 
     emotion: str = "neutral"
     effect_amount: int = 100
+    timbre: int = 80
+    growl: int = -1
 
     def task(self, text):
         if self.engine == "clone" and not re.fullmatch("[a-f0-9]{64}", self.reference):
@@ -135,6 +137,8 @@ class Voice:
             "effect": self.effect,
             "emotion": self.emotion,
             "effect_amount": self.effect_amount,
+            "timbre": self.timbre,
+            "growl": self.growl,
             "role": self.name,
             "engine": self.engine,
             "reference": self.reference if self.engine == "clone" else "",
@@ -209,6 +213,10 @@ def read_profiles(raw):
             and v.emotion in EMOTIONS
             and type(v.effect_amount) is int
             and 0 <= v.effect_amount <= 100
+            and type(v.timbre) is int
+            and 0 <= v.timbre <= 100
+            and type(v.growl) is int
+            and -1 <= v.growl <= 100
             and 70 <= v.speed <= 140
             and 0 < v.volume <= 150
             and -6 <= v.pitch <= 6

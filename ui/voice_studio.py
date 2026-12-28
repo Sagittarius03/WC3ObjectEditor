@@ -428,6 +428,21 @@ class VoiceStudio(QDialog):
             self.transcript,
         ):
             form.addRow(widget)
+        self.timbre = QSpinBox()
+        self.timbre.setRange(0, 100)
+        self.timbre.setSuffix(" %")
+        self.timbre.setToolTip(
+            "Сила коррекции высоты и частотного баланса по образцу. 0 % отключает коррекцию и автоматическое рычание."
+        )
+        form.addRow("Подстройка тембра", self.timbre)
+        self.growl = QSpinBox()
+        self.growl.setRange(-1, 100)
+        self.growl.setSuffix(" %")
+        self.growl.setSpecialValueText("Авто")
+        self.growl.setToolTip(
+            "Авто сравнивает ровность голоса с образцом. 0 % отключает рычание. Для грубого голоса попробуйте 50–70 %."
+        )
+        form.addRow("Рычание", self.growl)
         form.addRow("Описание", self.prompt)
         form.addRow("Вариант", self.seed)
         form.addRow("Дублей", self.variants)
@@ -557,9 +572,13 @@ class VoiceStudio(QDialog):
             self.sample_button,
             self.sample_info,
             self.sample_listen,
-            self.transcript,
+            self.timbre,
+            self.growl,
         ):
             self.form.setRowVisible(widget, engine == "clone")
+        self.form.setRowVisible(
+            self.transcript, engine == "clone" and not self.transcript.isReadOnly()
+        )
         self.form.setRowVisible(self.eco, engine == "silero")
         for widget in (self.seed, self.prompt, self.variants):
             self.form.setRowVisible(widget, design)
@@ -577,10 +596,8 @@ class VoiceStudio(QDialog):
             except (OSError, wave.Error, EOFError):
                 pass
         self.transcript.setReadOnly(long_sample)
-        self.transcript.setPlaceholderText(
-            "Для длинного образца расшифровка не нужна"
-            if long_sample
-            else "Точные слова на записи, если известны"
+        self.form.setRowVisible(
+            self.transcript, self.backend.currentData() == "clone" and not long_sample
         )
         self.transcript.setPlainText("" if long_sample else text)
         self.sample_info.setText(
@@ -638,6 +655,8 @@ class VoiceStudio(QDialog):
         self.personal = v.lexicon
         self.sample_player.stop()
         self.set_reference(v.reference, v.reference_name, v.transcript)
+        self.timbre.setValue(v.timbre)
+        self.growl.setValue(v.growl)
         self.name.setText(v.name)
         self.folder.setText(v.folder)
         self.backend.setCurrentIndex(self.backend.findData(v.engine))
@@ -665,6 +684,8 @@ class VoiceStudio(QDialog):
             **{k: v.value() for k, v in self.fields.items()},
             effect=self.effect.currentData(),
             emotion=self.emotion.currentData(),
+            timbre=self.timbre.value(),
+            growl=self.growl.value(),
             lexicon=self.personal,
             engine=self.backend.currentData(),
             prompt=self.prompt.toPlainText().strip()
