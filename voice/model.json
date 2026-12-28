@@ -11,6 +11,11 @@
       "folder": "1.7B-VoiceDesign",
       "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
       "free_mib": 6144
+    },
+    "clone": {
+      "folder": "0.6B-Base",
+      "revision": "5d83992436eae1d760afd27aff78a71d676296fc",
+      "free_mib": 4096
     }
   }
 }

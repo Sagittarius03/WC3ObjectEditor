@@ -2,8 +2,10 @@
 
 import gc
 import hashlib
+import io
 import json
 import os
+import re
 import sys
 import tempfile
 import wave
@@ -169,12 +171,46 @@ def load_qwen(root, engine):
     )
 
 
-def synthesize_qwen(model, task):
+def read_reference(root, key):
+    if not re.fullmatch("[a-f0-9]{64}", key):
+        raise ValueError("Некорректный идентификатор образца.")
+    path = root / "references" / (key + ".wav")
+    if path.stat().st_size > RATE * 2 * 25 + 128:
+        raise ValueError("Образец слишком большой.")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != key:
+        raise ValueError("Запись изменилась. Закрепите образец заново.")
+    with wave.open(io.BytesIO(data), "rb") as src:
+        if (src.getnchannels(), src.getsampwidth(), src.getframerate()) != (1, 2, RATE):
+            raise ValueError("Некорректный формат образца.")
+        audio = (
+            np.frombuffer(src.readframes(src.getnframes()), dtype="<i2").astype(
+                np.float32
+            )
+            / 32768
+        )
+    return audio, RATE
+
+
+def synthesize_qwen(model, task, root, prompts):
     import torch
 
     args = {"text": task["text"], "language": "Russian"}
     with torch.inference_mode():
-        if task["engine"] == "design":
+        if task["engine"] == "clone":
+            key = (task["reference"], task["prompt"])
+            if key not in prompts:
+                recording = read_reference(root, key[0])
+                prompts[key] = model.create_voice_clone_prompt(
+                    ref_audio=recording,
+                    ref_text=key[1] or None,
+                    x_vector_only_mode=not key[1],
+                )
+            torch.manual_seed(42)
+            waves, rate = model.generate_voice_clone(
+                **args, voice_clone_prompt=prompts[key]
+            )
+        elif task["engine"] == "design":
             torch.manual_seed(task["seed"])
             waves, rate = model.generate_voice_design(**args, instruct=task["prompt"])
         else:
@@ -199,6 +235,7 @@ def cached_audio(root, task, render):
                 task["text"],
                 task["prompt"],
                 task["seed"],
+                *([task["reference"]] if engine == "clone" else []),
             ]
         )
     path = root / "cache" / (hashlib.sha256(key.encode()).hexdigest() + ".npy")
@@ -233,6 +270,7 @@ def main():
     )
     model = None
     active = None
+    prompts = {}
 
     def render(task):
         nonlocal model, active
@@ -242,6 +280,7 @@ def main():
                 import torch
 
                 model = None
+                prompts.clear()
                 gc.collect()
                 if active != "silero":
                     torch.cuda.empty_cache()
@@ -250,7 +289,7 @@ def main():
             active = engine
         if engine == "silero":
             return synthesize(model, task)
-        return synthesize_qwen(model, task)
+        return synthesize_qwen(model, task, root, prompts)
 
     if sys.argv[2] == "--voices":
         model = load_model(root)

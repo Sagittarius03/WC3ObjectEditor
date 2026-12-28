@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 import wave
 from dataclasses import dataclass
@@ -70,8 +71,13 @@ class Voice:
     engine: str = "silero"
     prompt: str = ""
     seed: int = 1
+    reference: str = ""
+    reference_name: str = ""
+    transcript: str = ""
 
     def task(self, text):
+        if self.engine == "clone" and not re.fullmatch("[a-f0-9]{64}", self.reference):
+            raise ValueError(f"Выберите образец для персонажа «{self.name}».")
         if self.engine == "design" and not self.prompt.strip():
             raise ValueError(f"Опишите голос персонажа «{self.name}».")
         return {
@@ -83,7 +89,12 @@ class Voice:
             "effect": self.effect,
             "role": self.name,
             "engine": self.engine,
-            "prompt": self.prompt if self.engine == "design" else "",
+            "reference": self.reference if self.engine == "clone" else "",
+            "prompt": self.prompt
+            if self.engine == "design"
+            else self.transcript
+            if self.engine == "clone"
+            else "",
             "seed": self.seed if self.engine == "design" else 0,
         }
 
@@ -121,6 +132,11 @@ def read_profiles(raw):
             and isinstance(v.speaker, str)
             and v.engine in ("silero", *QWEN)
             and isinstance(v.prompt, str)
+            and all(
+                isinstance(value, str)
+                for value in (v.reference, v.reference_name, v.transcript)
+            )
+            and (not v.reference or re.fullmatch("[a-f0-9]{64}", v.reference))
             and isinstance(v.seed, int)
             and 1 <= v.seed <= 999999
             and v.effect in EFFECTS
@@ -162,6 +178,14 @@ def import_take(session, path):
 def plan_batch(root, tasks, candidates=1):
     """Validate dependencies before starting, including mixed CPU/GPU scripts."""
     engines = {task["engine"] for task in tasks}
+    for task in tasks:
+        if (
+            task["engine"] == "clone"
+            and not (root / "references" / (task["reference"] + ".wav")).is_file()
+        ):
+            raise ValueError(
+                f"Запись для «{task['role']}» не найдена. Выберите образец заново."
+            )
     if candidates > 1:
         if len(tasks) != 1 or engines != {"design"}:
             raise ValueError(

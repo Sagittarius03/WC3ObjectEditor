@@ -261,6 +261,7 @@ class VoiceStudio(QDialog):
         self.backend.addItem("Silero · CPU", "silero")
         self.backend.addItem("Qwen · 9 голосов", "custom")
         self.backend.addItem("Qwen · по описанию", "design")
+        self.backend.addItem("Qwen · по образцу", "clone")
         self.speaker = QComboBox()
         self.prompt = QPlainTextEdit()
         self.prompt.setFixedHeight(72)
@@ -289,6 +290,24 @@ class VoiceStudio(QDialog):
             lambda enabled: self.settings.setValue("studio/eco", enabled)
         )
         form.addRow(self.eco)
+        self.sample_button = button("folder", "Выбрать образец…", self.choose_sample)
+        self.sample_info = QLabel()
+        self.sample_info.setTextFormat(Qt.PlainText)
+        self.sample_info.setWordWrap(True)
+        self.sample_listen = button("play", "Слушать образец", self.play_sample)
+        self.sample_player = QMediaPlayer(self)
+        self.sample_output = QAudioOutput(self)
+        self.sample_player.setAudioOutput(self.sample_output)
+        self.transcript = QPlainTextEdit()
+        self.transcript.setFixedHeight(72)
+        self.transcript.setPlaceholderText("Точные слова на записи, если известны")
+        for widget in (
+            self.sample_button,
+            self.sample_info,
+            self.sample_listen,
+            self.transcript,
+        ):
+            form.addRow(widget)
         form.addRow("Описание", self.prompt)
         form.addRow("Вариант", self.seed)
         form.addRow("Дублей", self.variants)
@@ -395,13 +414,61 @@ class VoiceStudio(QDialog):
             for name in CUSTOM_SPEAKERS:
                 self.speaker.addItem(name.replace("_", " "), name)
         else:
-            self.speaker.addItem("VoiceDesign", "VoiceDesign")
-        self.form.setRowVisible(self.speaker, not design)
+            self.speaker.addItem(
+                "VoiceDesign" if design else "VoiceClone",
+                "VoiceDesign" if design else "VoiceClone",
+            )
+        self.form.setRowVisible(self.speaker, engine in ("silero", "custom"))
+        for widget in (
+            self.sample_button,
+            self.sample_info,
+            self.sample_listen,
+            self.transcript,
+        ):
+            self.form.setRowVisible(widget, engine == "clone")
         self.form.setRowVisible(self.eco, engine == "silero")
         for widget in (self.seed, self.prompt, self.variants):
             self.form.setRowVisible(widget, design)
         self.variants.setValue(1)
         self.set_busy(self.proc is not None)
+
+    def set_reference(self, key, label, text):
+        self.reference = key
+        self.reference_name = label
+        self.transcript.setPlainText(text)
+        self.sample_info.setText(
+            label if key else "Файл, микрофон, дубль или голоса Warcraft III"
+        )
+        self.sample_listen.setEnabled(bool(key))
+
+    def choose_sample(self):
+        from ui.voice_reference import ReferenceDialog
+
+        self.player.stop()
+        self.sample_player.stop()
+        take = None
+        if self.path and self.takes.currentItem():
+            _, data = self.takes.currentItem().data(KEY)
+            take = (self.path, data["text"])
+        dialog = ReferenceDialog(self, self.root, take)
+        if dialog.exec() == QDialog.Accepted:
+            self.set_reference(
+                dialog.key, dialog.label, dialog.transcript.toPlainText().strip()
+            )
+            self.status.setText(
+                "Образец выбран. Сохраните профиль, чтобы использовать этот голос в следующих диалогах."
+            )
+        dialog.deleteLater()
+
+    def play_sample(self):
+        path = self.root / "references" / (self.reference + ".wav")
+        if not path.is_file():
+            self.status.setText("Запись не найдена. Выберите образец заново.")
+            return
+        self.player.stop()
+        self.sample_player.setSource(QUrl.fromLocalFile(str(path)))
+        self.sample_player.setPosition(0)
+        self.sample_player.play()
 
     def apply_variant(self):
         _, data = self.takes.currentItem().data(KEY)
@@ -418,6 +485,8 @@ class VoiceStudio(QDialog):
 
     def show_profile(self, v):
         self.active = v
+        self.sample_player.stop()
+        self.set_reference(v.reference, v.reference_name, v.transcript)
         self.name.setText(v.name)
         self.folder.setText(v.folder)
         self.backend.setCurrentIndex(self.backend.findData(v.engine))
@@ -433,6 +502,9 @@ class VoiceStudio(QDialog):
         name = self.name.text().strip()
         if not name or "[" in name or "]" in name:
             raise ValueError("Введите имя персонажа без квадратных скобок.")
+        clone = self.backend.currentData() == "clone"
+        if clone and not self.reference:
+            raise ValueError("Выберите образец голоса.")
         return Voice(
             name,
             self.speaker.currentData(),
@@ -445,6 +517,9 @@ class VoiceStudio(QDialog):
             if self.backend.currentData() == "design"
             else "",
             seed=self.seed.value(),
+            reference=self.reference if clone else "",
+            reference_name=self.reference_name if clone else "",
+            transcript=self.transcript.toPlainText().strip() if clone else "",
         )
 
     def new_profile(self):
@@ -704,6 +779,7 @@ class VoiceStudio(QDialog):
             return
         self.settings.setValue("studio/draft", self.script.toPlainText())
         self.player.stop()
+        self.sample_player.stop()
         super().reject()
 
     def add_take(self, meta, data, position=0):
@@ -747,6 +823,7 @@ class VoiceStudio(QDialog):
             self.script.appendPlainText(data["text"])
 
     def play_pause(self):
+        self.sample_player.stop()
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         else:
