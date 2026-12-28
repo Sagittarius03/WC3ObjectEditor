@@ -1,0 +1,669 @@
+"""Modeless local speech production and take library."""
+
+import json
+import shutil
+import uuid
+import wave
+from dataclasses import asdict, replace
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QUrl
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.voice_studio import (
+    EFFECTS,
+    SCRIPTS,
+    Voice,
+    dialogue,
+    interpreter,
+    read_profiles,
+    studio_root,
+)
+from ui.trigger_icons import icon
+
+SPEAKERS = {
+    "ru_dmitriy": "Дмитрий",
+    "ru_zhadyra": "Жадыра",
+    "ru_igor": "Игорь",
+    "ru_aigul": "Айгуль",
+    "ru_albina": "Альбина",
+    "ru_alexandr": "Александр",
+    "ru_alfia": "Альфия",
+    "ru_alfia2": "Альфия 2",
+    "ru_bogdan": "Богдан",
+    "ru_ekaterina": "Екатерина",
+    "ru_vika": "Вика",
+    "ru_gamat": "Гамат",
+    "ru_karina": "Карина",
+    "ru_kejilgan": "Кейилган",
+    "ru_kermen": "Кермен",
+    "ru_marat": "Марат",
+    "ru_miyau": "Мияу",
+    "ru_nurgul": "Нургуль",
+    "ru_oksana": "Оксана",
+    "ru_onaoy": "Онаой",
+    "ru_ramilia": "Рамиля",
+    "ru_roman": "Роман",
+    "ru_safarhuja": "Сафархуджа",
+    "ru_saida": "Саида",
+    "ru_sibday": "Сибдей",
+    "ru_zara": "Зара",
+    "ru_zhazira": "Жазира",
+    "ru_zinaida": "Зинаида",
+    "ru_eduard": "Эдуард",
+}
+KEY = Qt.ItemDataRole.UserRole
+
+
+class Waveform(QWidget):
+    def __init__(self, player):
+        super().__init__()
+        self.player = player
+        self.peaks = []
+        self.setMinimumHeight(92)
+        self.setToolTip("Щёлкните по волне для перемотки")
+        player.positionChanged.connect(lambda _: self.update())
+
+    def load(self, path):
+        with wave.open(str(path), "rb") as reader:
+            frames = reader.getnframes()
+            if frames > 22050 * 300 or not frames:
+                raise ValueError("Неверная длина записи")
+            data = np.frombuffer(reader.readframes(frames), "<i2").astype(float)
+        step = max(1, len(data) // 1200)
+        self.peaks = (
+            np.abs(data[: len(data) // step * step].reshape(-1, step)).max(axis=1)
+            / 32768
+        )
+        self.update()
+
+    def mousePressEvent(self, event):
+        self.player.setPosition(
+            int(self.player.duration() * event.position().x() / self.width())
+        )
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#101c26"))
+        w, mid = self.width(), self.height() // 2
+        if not len(self.peaks):
+            p.setPen(QColor("#94afc5"))
+            p.drawText(
+                self.rect(), Qt.AlignCenter, "Здесь появится волна выбранного дубля"
+            )
+            return
+        cursor = round(w * self.player.position() / max(1, self.player.duration()))
+        for color, start, end in (("#8ee8be", 0, cursor), ("#489bce", cursor, w)):
+            p.setPen(QPen(QColor(color), 1))
+            for x in range(start, end):
+                h = max(1, int((mid - 4) * self.peaks[x * len(self.peaks) // w]))
+                p.drawLine(x, mid - h, x, mid + h)
+        p.setPen(QColor("#ffce72"))
+        p.drawLine(cursor, 0, cursor, self.height())
+
+
+def button(name, label, callback):
+    result = QPushButton(icon(name), label)
+    result.setAutoDefault(False)
+    result.clicked.connect(callback)
+    return result
+
+
+def heading(text):
+    label = QLabel(text)
+    label.setStyleSheet("font-weight:600; font-size:14px; padding:3px 0")
+    return label
+
+
+class VoiceStudio(QDialog):
+    def __init__(self, parent=None, add_to_map=None, *, root=None):
+        super().__init__(parent)
+        self.root = root or studio_root()
+        self.add_to_map = add_to_map
+        self.setWindowTitle("Студия озвучки")
+        self.resize(1110, 702)
+        self.settings = QSettings("wc3tools", "map_editor")
+        self.proc = None
+        self.cancelled = False
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.errorOccurred.connect(
+            lambda _, message: self.status.setText(message)
+        )
+        self.setStyleSheet(
+            "QPushButton { padding:5px 9px } QComboBox,QSpinBox { min-height:25px }"
+            "QPushButton#render { background:#1766ad; color:white; font-weight:bold }"
+            "QPushButton#render:disabled { background:#334759; color:#96aabe }"
+        )
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(heading("Студия озвучки"))
+        top.addStretch()
+        self.engine = QLabel()
+        top.addWidget(self.engine)
+        self.install = button("import", "Установить движок…", self.setup)
+        top.addWidget(self.install)
+        layout.addLayout(top)
+        split = QSplitter()
+        layout.addWidget(split, 1)
+        left, center, right = (QWidget() for _ in range(3))
+        for part in (left, center, right):
+            split.addWidget(part)
+        split.setChildrenCollapsible(False)
+        split.setStretchFactor(1, 1)
+        split.setSizes([213, 595, 259])
+        library = QVBoxLayout(left)
+        library.addWidget(heading("Персонажи"))
+        self.search = QLineEdit(placeholderText="Найти голос…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.refresh_library)
+        library.addWidget(self.search)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.currentItemChanged.connect(self.select_profile)
+        library.addWidget(self.tree, 1)
+        library.addWidget(button("add", "Новый персонаж", self.new_profile))
+        library.addWidget(button("favorite", "Избранное", self.toggle_favorite))
+        library.addWidget(button("delete", "Удалить профиль", self.remove_profile))
+
+        work = QVBoxLayout(center)
+        work.addWidget(heading("Реплики"))
+        self.script = QPlainTextEdit()
+        self.script.setPlaceholderText(
+            "Каждая строка — отдельный дубль.\n\n[Командир] Держать ворота!\n[Разведчик] Подкрепление уже близко."
+        )
+        self.script.setPlainText(self.settings.value("studio/draft", "", type=str))
+        work.addWidget(self.script, 2)
+        tip = QLabel(
+            "Без имени в скобках используется выбранный голос. Ударение ставится перед гласной, например «зам+ок»."
+        )
+        tip.setWordWrap(True)
+        work.addWidget(tip)
+        self.reuse = QCheckBox("Использовать готовую речь для неизменённых реплик")
+        self.reuse.setChecked(True)
+        self.reuse.setToolTip(
+            "Темп, высота и эффекты применяются заново. Снимите флажок для нового прочтения."
+        )
+        work.addWidget(self.reuse)
+        actions = QHBoxLayout()
+        self.render = button("play", "Озвучить реплики", self.generate)
+        self.render.setObjectName("render")
+        actions.addWidget(self.render, 1)
+        self.cancel = button("close", "Отменить", self.stop_job)
+        actions.addWidget(self.cancel)
+        work.addLayout(actions)
+        work.addWidget(heading("Дубли"))
+        self.takes = QListWidget()
+        self.takes.currentItemChanged.connect(self.load_take)
+        self.takes.itemDoubleClicked.connect(lambda *_: self.player.play())
+        work.addWidget(self.takes, 2)
+        self.waveform = Waveform(self.player)
+        work.addWidget(self.waveform)
+        listen = QHBoxLayout()
+        self.play = button("play", "Слушать", self.play_pause)
+        self.player.playbackStateChanged.connect(self.play_state)
+        listen.addWidget(self.play)
+        self.clock = QLabel("0.0 / 0.0 с")
+        self.player.positionChanged.connect(self.update_clock)
+        self.player.durationChanged.connect(self.update_clock)
+        listen.addWidget(self.clock)
+        listen.addStretch()
+        self.export = button("save", "WAV…", self.export_wav)
+        self.add = button("map", "В карту", self.insert)
+        if not add_to_map:
+            self.add.setToolTip("Откройте карту и запустите студию из неё")
+        listen.addWidget(self.export)
+        listen.addWidget(self.add)
+        work.addLayout(listen)
+
+        settings = QVBoxLayout(right)
+        settings.addWidget(heading("Параметры голоса"))
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.name = QLineEdit()
+        self.folder = QLineEdit()
+        self.speaker = QComboBox()
+        for speaker, label in sorted(SPEAKERS.items(), key=lambda pair: pair[1]):
+            self.speaker.addItem(label, speaker)
+        form.addRow("Имя", self.name)
+        form.addRow("Папка", self.folder)
+        form.addRow("Голос", self.speaker)
+        self.effect = QComboBox()
+        for key, label in EFFECTS.items():
+            self.effect.addItem(label, key)
+        form.addRow("Эффект", self.effect)
+        self.fields = {}
+        for field, title, low, high, suffix in [
+            ("speed", "Темп", 70, 140, " %"),
+            ("pitch", "Высота", -6, 6, " полут."),
+            ("volume", "Громкость", 1, 150, " %"),
+        ]:
+            spin = QSpinBox()
+            spin.setRange(low, high)
+            spin.setSuffix(suffix)
+            self.fields[field] = spin
+            form.addRow(title, spin)
+        settings.addLayout(form)
+        settings.addWidget(button("save", "Сохранить профиль", self.save_profile))
+        settings.addWidget(button("copy", "Сохранить копию…", self.copy_profile))
+        settings.addStretch()
+        self.detail = QLabel()
+        self.detail.setTextFormat(Qt.PlainText)
+        self.detail.setWordWrap(True)
+        self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        settings.addWidget(self.detail)
+        settings.addWidget(button("edit", "Реплику в текст", self.reuse_text))
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.PlainText)
+        self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status.setStyleSheet("padding:6px; background:#1c3040; color:#c0ddf1")
+        layout.addWidget(self.status)
+        self.profiles = read_profiles(
+            self.settings.value("studio/voices", "[]", type=str)
+        ) or [
+            Voice("Командир", "ru_dmitriy", "Гарнизон", True, 94, -2),
+            Voice("Разведчик", "ru_zhadyra", "Гарнизон"),
+            Voice("Хранитель", "ru_igor", "Духи", False, 87, 0, 100, "ghost"),
+        ]
+        self.show_profile(self.profiles[0])
+        self.refresh_library()
+        self.set_busy(False)
+        self.load_take(None)
+        self.status.setText(
+            "Укажите текст и выберите персонажа. Дубли остаются на этом компьютере."
+        )
+        history = (self.root / "takes").glob("*/*.json")
+        for meta in sorted(
+            history,
+            key=lambda p: (p.parent.name, -int(p.stem) if p.stem.isdecimal() else 0),
+        ):
+            try:
+                self.add_take(meta, json.loads(meta.read_text(encoding="utf8")))
+            except (ValueError, OSError, KeyError, TypeError):
+                continue
+        if self.takes.count():
+            self.takes.setCurrentRow(0)
+
+    def refresh_library(self, *_):
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        query = self.search.text().casefold().strip()
+        groups = {}
+        for p in sorted(
+            self.profiles, key=lambda v: (not v.favorite, v.name.casefold())
+        ):
+            if (
+                query
+                not in f"{p.name} {p.folder} {p.speaker} {SPEAKERS.get(p.speaker, '')}".casefold()
+            ):
+                continue
+            for folder in ["★ Избранное", p.folder] if p.favorite else [p.folder]:
+                if folder not in groups:
+                    groups[folder] = QTreeWidgetItem(self.tree, [folder])
+                    groups[folder].setIcon(0, icon("folder"))
+                item = QTreeWidgetItem(groups[folder], [p.name])
+                item.setIcon(0, icon("unit"))
+                item.setData(0, KEY, p.name)
+                if p == self.active and not self.tree.currentItem():
+                    self.tree.setCurrentItem(item)
+        self.tree.expandAll()
+        self.tree.blockSignals(False)
+
+    def select_profile(self, item, *_):
+        if item and item.data(0, KEY):
+            self.show_profile(
+                next(v for v in self.profiles if v.name == item.data(0, KEY))
+            )
+
+    def show_profile(self, v):
+        self.active = v
+        self.name.setText(v.name)
+        self.folder.setText(v.folder)
+        self.speaker.setCurrentIndex(max(0, self.speaker.findData(v.speaker)))
+        self.effect.setCurrentIndex(self.effect.findData(v.effect))
+        for field, spin in self.fields.items():
+            spin.setValue(getattr(v, field))
+
+    def current_voice(self):
+        name = self.name.text().strip()
+        if not name or "[" in name or "]" in name:
+            raise ValueError("Введите имя персонажа без квадратных скобок.")
+        return Voice(
+            name,
+            self.speaker.currentData(),
+            self.folder.text().strip() or "Мои голоса",
+            self.active.favorite,
+            **{k: v.value() for k, v in self.fields.items()},
+            effect=self.effect.currentData(),
+        )
+
+    def new_profile(self):
+        self.tree.setCurrentItem(None)
+        self.show_profile(Voice("", "ru_dmitriy"))
+        self.name.setFocus()
+
+    def persist(self):
+        self.settings.setValue(
+            "studio/voices",
+            json.dumps([asdict(v) for v in self.profiles], ensure_ascii=False),
+        )
+        self.refresh_library()
+
+    def save_profile(self, checked=False, *, copy_name=None):
+        try:
+            voice = self.current_voice()
+            if copy_name:
+                voice = replace(voice, name=copy_name)
+            original = self.active if not copy_name else None
+            if any(
+                p != original and p.name.casefold() == voice.name.casefold()
+                for p in self.profiles
+            ):
+                raise ValueError("Такое имя уже есть. Выберите другое.")
+            if original in self.profiles:
+                self.profiles[self.profiles.index(original)] = voice
+            else:
+                self.profiles.append(voice)
+            self.show_profile(voice)
+            self.persist()
+            self.status.setText(f"Сохранён голос «{voice.name}»")
+        except ValueError as exc:
+            self.status.setText(str(exc))
+
+    def copy_profile(self):
+        name, ok = QInputDialog.getText(self, "Копия профиля", "Имя нового персонажа")
+        if ok and name.strip() and not set(name) & set("[]"):
+            self.save_profile(copy_name=name.strip())
+
+    def toggle_favorite(self):
+        if self.active not in self.profiles:
+            self.status.setText("Сначала сохраните профиль.")
+            return
+        index = self.profiles.index(self.active)
+        self.active = self.profiles[index] = replace(
+            self.active, favorite=not self.active.favorite
+        )
+        self.persist()
+
+    def remove_profile(self):
+        if self.active not in self.profiles or len(self.profiles) == 1:
+            self.status.setText(
+                "Выберите сохранённый профиль. В библиотеке должен остаться хотя бы один голос."
+            )
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Удалить профиль",
+                f"Удалить «{self.active.name}»? Записи останутся.",
+            )
+            == QMessageBox.Yes
+        ):
+            self.profiles.remove(self.active)
+            self.show_profile(self.profiles[0])
+            self.persist()
+
+    def set_busy(self, busy):
+        ready = (
+            interpreter(self.root).is_file()
+            and (self.root / "v5_cis_base.pt").is_file()
+        )
+        self.engine.setText(
+            "Silero CIS Base   ·   CPU   ·   локально"
+            if ready
+            else "Движок не установлен"
+        )
+        self.install.setEnabled(not busy)
+        self.install.setText("Переустановить…" if ready else "Установить движок…")
+        self.render.setEnabled(ready and not busy)
+        self.cancel.setEnabled(busy and not self.installing)
+
+    def setup(self):
+        uv = shutil.which("uv")
+        exe = uv or shutil.which("python3.12") or shutil.which("py")
+        if not exe:
+            self.status.setText(
+                "Для установки нужен uv или Python 3.12. После установки перезапустите редактор."
+            )
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Установка Silero",
+                "Загрузить модель Silero CIS Base и PyTorch CPU? Потребуется интернет и около 2 ГБ на диске. "
+                "После установки синтез работает без сети.\n" + str(self.root),
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        cmd = (
+            ["run", "--no-project", "--python", "3.12", "python"]
+            if uv
+            else ["-3.12"]
+            if Path(exe).stem == "py"
+            else []
+        )
+        self.status.setText(
+            "Идёт установка движка. Загрузка может занять несколько минут…"
+        )
+        self.run(
+            exe,
+            cmd + ["-I", "-X", "utf8", str(SCRIPTS / "setup.py"), str(self.root)],
+            True,
+        )
+
+    def generate(self):
+        try:
+            self.tasks = dialogue(
+                self.script.toPlainText(), self.current_voice(), self.profiles
+            )
+            for task in self.tasks:
+                task["reuse"] = self.reuse.isChecked()
+            self.batch = (
+                self.root
+                / "takes"
+                / (datetime.now().strftime("%Y%m%d_%H%M%S_%f_") + uuid.uuid4().hex[:8])
+            )
+            self.batch.mkdir(parents=True)
+        except (ValueError, OSError) as exc:
+            self.status.setText(str(exc))
+            return
+        self.settings.setValue("studio/draft", self.script.toPlainText())
+        self.status.setText(f"Подготовка синтеза · реплик {len(self.tasks)}")
+        self.run(
+            str(interpreter(self.root)),
+            [
+                "-I",
+                "-X",
+                "utf8",
+                str(SCRIPTS / "worker.py"),
+                str(self.root),
+                str(self.batch),
+            ],
+            False,
+        )
+
+    installing = False
+
+    def run(self, exe, args, install):
+        self.installing = install
+        self.cancelled = False
+        self.failures = []
+        self.count = self.cached = 0
+        self.set_busy(True)
+        proc = self.proc = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "LD_LIBRARY_PATH"):
+            env.remove(key)
+        proc.setProcessEnvironment(env)
+        proc.readyReadStandardOutput.connect(self.read_output)
+        proc.finished.connect(self.finished_job)
+        proc.errorOccurred.connect(self.process_error)
+        proc.start(exe, args)
+        if not install:
+            proc.write(json.dumps(self.tasks).encode())
+        proc.closeWriteChannel()
+
+    def process_error(self, error):
+        if error == QProcess.FailedToStart:
+            self.failures.append(self.proc.errorString())
+            self.finished_job(1)
+
+    def read_output(self):
+        while self.proc and self.proc.canReadLine():
+            raw = bytes(self.proc.readLine())
+            if self.installing or not raw.startswith(b"{"):
+                continue
+            try:
+                msg = json.loads(raw)
+                i = msg["index"]
+                if "error" in msg:
+                    self.failures.append(f"Строка {i + 1}. {msg['error']}")
+                    continue
+                self.cached += int(msg.get("cached", False))
+                data = dict(self.tasks[i], seconds=msg["seconds"])
+                meta = self.batch / f"{i}.json"
+                meta.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
+                self.add_take(meta, data, self.count)
+                self.count += 1
+                self.status.setText(f"Готово {self.count} из {len(self.tasks)}")
+            except (OSError, IndexError, KeyError, ValueError) as exc:
+                self.failures.append(str(exc))
+
+    def finished_job(self, code, *_):
+        if self.proc is None:
+            return
+        self.read_output()
+        error = (
+            bytes(self.proc.readAllStandardError()).decode("utf8", "replace").strip()
+        )
+        self.proc.deleteLater()
+        self.proc = None
+        self.set_busy(False)
+        if self.count:
+            self.takes.setCurrentRow(0)
+        if self.cancelled:
+            message = "Генерация остановлена. Готовые записи сохранены."
+        elif code or self.failures:
+            detail = self.failures[0] if self.failures else error[-350:]
+            message = f"Готово {self.count}. Ошибка. {detail}"
+        elif self.installing:
+            message = "Движок установлен. Можно работать без интернета."
+        else:
+            message = f"Готово дублей — {self.count}. Использовано готовых записей — {self.cached}."
+        self.status.setText(message)
+
+    def stop_job(self):
+        if self.proc and not self.installing:
+            self.cancelled = True
+            self.proc.kill()
+
+    def reject(self):
+        if self.proc:
+            self.status.setText(
+                "Дождитесь установки."
+                if self.installing
+                else "Дождитесь окончания синтеза или нажмите «Отменить»."
+            )
+            return
+        self.settings.setValue("studio/draft", self.script.toPlainText())
+        self.player.stop()
+        super().reject()
+
+    def add_take(self, meta, data, position=0):
+        path = meta.with_suffix(".wav")
+        if not path.is_file():
+            return
+        item = QListWidgetItem(
+            icon("message"),
+            f"{data['seconds']:.1f} с   ·   {data['role']}   ·   {data['text'][:52]}",
+        )
+        item.setData(KEY, (str(path), data))
+        item.setToolTip(data["text"])
+        self.takes.insertItem(position, item)
+
+    def load_take(self, item, *_):
+        self.player.stop()
+        self.path = None
+        self.detail.setText("")
+        if item:
+            name, data = item.data(KEY)
+            try:
+                self.waveform.load(name)
+                self.path = Path(name)
+                self.player.setSource(QUrl.fromLocalFile(name))
+                self.detail.setText(
+                    f"{data['role']}  ·  {EFFECTS.get(data['effect'], '')}\n"
+                    f"{SPEAKERS.get(data['speaker'], data['speaker'])}  ·  {data['speed']} %\n\n{data['text'][:160]}"
+                )
+            except (OSError, ValueError, wave.Error, EOFError) as exc:
+                self.status.setText(f"Не удалось открыть запись. {exc}")
+        self.export.setEnabled(bool(self.path))
+        self.play.setEnabled(bool(self.path))
+        self.add.setEnabled(bool(self.add_to_map and self.path))
+
+    def reuse_text(self):
+        if self.takes.currentItem():
+            _, data = self.takes.currentItem().data(KEY)
+            self.script.appendPlainText(data["text"])
+
+    def play_pause(self):
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.pause()
+        else:
+            self.player.play()
+
+    def play_state(self, state):
+        playing = state == QMediaPlayer.PlayingState
+        self.play.setText("Пауза" if playing else "Слушать")
+        self.play.setIcon(icon("pause" if playing else "play"))
+
+    def update_clock(self, *_):
+        self.clock.setText(
+            f"{self.player.position() / 1000:.1f} / {self.player.duration() / 1000:.1f} с"
+        )
+
+    def export_wav(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить дубль", "Voice.wav", "Аудио (*.wav)"
+        )
+        if path:
+            try:
+                shutil.copyfile(self.path, path)
+                self.status.setText(f"Сохранено в {path}")
+            except OSError as exc:
+                self.status.setText(str(exc))
+
+    def insert(self):
+        try:
+            target = self.add_to_map(self.path)
+            self.status.setText(f"Добавлено в карту · {target} · сохраните карту")
+        except (OSError, ValueError, RuntimeError, wave.Error) as exc:
+            self.status.setText(str(exc))

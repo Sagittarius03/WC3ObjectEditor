@@ -5,6 +5,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 root = Path(SPECPATH)
 datas = [
+    *((str(root / "voice" / filename), "voice") for filename in ("worker.py", "setup.py", "model.json")),
     (str(root / "assets" / "frames"), "assets/frames"),
     (str(root / "icon.ico"), "."),
     (str(root / "advanced.mix"), "."),

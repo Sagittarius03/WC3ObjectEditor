@@ -3043,7 +3043,10 @@ class MainWindow(QMainWindow):
             self.act_effect_meta,
         ])
 
+        self.act_voice = QAction(tr("Студия озвучки…"), self)
+        self.act_voice.triggered.connect(self._open_voice_studio)
         self._add_workbench_menu(tr("Инструменты"), [
+            self.act_voice,
             self.act_test_map,
             self.act_balance,
             self.act_release_map,
@@ -4231,6 +4234,26 @@ class MainWindow(QMainWindow):
             self.status.showMessage("Дождитесь завершения операции с файлами карты.", 5000)
             return True
         return False
+
+    def _open_voice_studio(self):
+        if self._raise_tool("voice"):
+            return
+        from ui.voice_studio import VoiceStudio
+        from core.voice_studio import import_take
+
+        def add_to_map(path):
+            if (self.session is None or self._open_task is not None
+                    or self._save_task is not None or self._file_import_busy()):
+                raise ValueError("Дождитесь завершения операций с картой.")
+            name = import_take(self.session, path)
+            self.session._asset_revision = getattr(self.session, "_asset_revision", 0) + 1
+            self._dirty = True
+            self._update_title()
+            self._refresh_warmed_assets()
+            return name
+
+        dialog = VoiceStudio(self, add_to_map if self.session else None)
+        self._show_tool("voice", dialog)
 
     def _open_files(self):
         if self.session is None or self._raise_tool("files"):

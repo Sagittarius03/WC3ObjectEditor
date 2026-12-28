@@ -1,0 +1,206 @@
+"""Standalone CPU speech worker. Only setup.py accesses the network."""
+
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+import numpy as np
+
+RATE = 24000
+OUTPUT_RATE = 22050
+CONFIG = json.loads(Path(__file__).with_name("model.json").read_text(encoding="utf8"))
+MODEL = CONFIG["name"]
+MODEL_SHA256 = CONFIG["sha256"]
+
+
+def verify(path):
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != MODEL_SHA256:
+            raise ValueError("Модель Silero повреждена или имеет другую версию.")
+
+
+def resample(data, count):
+    return np.interp(
+        np.linspace(0, len(data) - 1, max(1, count)), np.arange(len(data)), data
+    )
+
+
+def stretch(x, ratio):
+    """Overlap-add with waveform alignment, for speech at modest tempo changes."""
+    target = round(len(x) * ratio)
+    if abs(target - len(x)) < 2:
+        return x
+    window, hop, search = 960, 480, 192
+    if len(x) < window:
+        return resample(x, target)
+    src = np.pad(x, (0, window + search))
+    result = np.zeros(target + window)
+    result[:window] = src[:window]
+    fade = np.linspace(0, 1, hop)
+    for pos in range(hop, target, hop):
+        start = max(0, round(pos / ratio) - search)
+        end = min(len(src) - window, start + 2 * search)
+        previous = result[pos : pos + hop]
+        segment = src[start : end + hop]
+        corr = np.correlate(segment, previous)
+        energy = np.cumsum(np.r_[0.0, segment**2])
+        index = start + np.argmax(corr / np.sqrt(energy[hop:] - energy[:-hop] + 1e-8))
+        previous *= 1 - fade
+        previous += src[index : index + hop] * fade
+        result[pos + hop : pos + window] = src[index + hop : index + window]
+    return result[:target]
+
+
+def process(samples, speed, pitch, volume, effect):
+    x = np.asarray(samples, dtype=np.float64).flatten()
+    if not x.size or not np.isfinite(x).all() or not np.any(x):
+        raise ValueError("Нет звука. Проверьте текст реплики.")
+    pitch += {"demon": -4, "dragon": -6, "undead": -2, "ghost": 3, "golem": -4}.get(
+        effect, 0
+    )
+    factor = 2 ** (pitch / 12)
+    x = stretch(resample(x, round(len(x) / factor)), factor * 100 / speed)
+    t = np.arange(len(x)) / RATE
+    if effect in ("helmet", "herald", "undead"):
+        # Narrow the voice band before adding resonance.
+        x = np.convolve(
+            x - np.convolve(x, np.ones(90) / 90, "same"), np.ones(6) / 6, "same"
+        )
+        if effect == "herald":
+            x = np.tanh(3 * x)
+    if effect in ("demon", "golem", "undead", "dragon"):
+        hz = {"demon": 29, "golem": 78, "undead": 47, "dragon": 20}[effect]
+        x = np.tanh(1.6 * x) * (0.75 + 0.35 * np.cos(2 * np.pi * hz * t))
+    if effect in ("divine", "ghost", "demon"):
+        x += 0.4 * np.interp(
+            np.arange(len(x)) * (1.015 if effect == "divine" else 0.98),
+            np.arange(len(x)),
+            x,
+            right=0,
+        )
+    delay = (
+        {
+            "demon": 78,
+            "dragon": 150,
+            "undead": 95,
+            "ghost": 210,
+            "divine": 165,
+            "golem": 30,
+            "helmet": 16,
+            "herald": 119,
+        }.get(effect, 0)
+        * RATE
+        // 1000
+    )
+    if delay:
+        wet = np.pad(x, (0, delay * 3))
+        for i, gain in enumerate((0.34, 0.16, 0.08), 1):
+            wet[i * delay : i * delay + len(x)] += x * gain
+        x = wet
+    x = resample(x, round(len(x) * OUTPUT_RATE / RATE))
+    x *= 0.90 * volume / 100 / max(0.01, np.abs(x).max())
+    return (np.clip(x, -1, 1) * 32767).astype("<i2")
+
+
+def write_audio(path, samples):
+    temp = path.with_suffix(".part")
+    with wave.open(str(temp), "wb") as output:
+        output.setparams((1, 2, OUTPUT_RATE, 0, "NONE", "not compressed"))
+        output.writeframes(samples.tobytes())
+    temp.replace(path)
+
+
+def synthesize(model, task):
+    import torch
+
+    text = task["text"].strip().lower()
+    if not text or len(text) > 350:
+        raise ValueError("Разделите текст на строки до 350 символов.")
+    with torch.inference_mode():
+        data = model.apply_tts(text=text, speaker=task["speaker"], sample_rate=RATE)
+    return data.detach().cpu().numpy()
+
+
+def load_model(root):
+    import torch
+
+    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    model_path = root / MODEL
+    verify(model_path)
+    return torch.package.PackageImporter(str(model_path)).load_pickle(
+        "tts_models", "model"
+    )
+
+
+def cached_audio(root, task, render):
+    # Keep the unprocessed take so edits to pitch, tempo or effects do not
+    # change how an actor pronounced the line.
+    key = json.dumps([MODEL_SHA256, task["speaker"], task["text"].strip().lower()])
+    path = root / "cache" / (hashlib.sha256(key.encode()).hexdigest() + ".npy")
+    if task.get("reuse") and path.is_file():
+        try:
+            data = np.load(path, allow_pickle=False)
+            if (
+                data.dtype == np.float32
+                and data.ndim == 1
+                and data.size
+                and np.isfinite(data).all()
+            ):
+                return data, True
+        except (ValueError, OSError, EOFError):
+            pass
+    data = np.asarray(render(task), dtype=np.float32).flatten()
+    path.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temp = Path(directory) / "raw.npy"
+        np.save(temp, data, allow_pickle=False)
+        temp.replace(path)
+    return data, False
+
+
+def main():
+    root = Path(sys.argv[1])
+    model = None
+
+    def render(task):
+        nonlocal model
+        if model is None:
+            model = load_model(root)
+        return synthesize(model, task)
+
+    if sys.argv[2] == "--voices":
+        model = load_model(root)
+        print(json.dumps([s for s in model.speakers if s.startswith("ru_")]))
+        return
+    folder = Path(sys.argv[2])
+    tasks = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    for i, task in enumerate(tasks):
+        try:
+            raw, cached = cached_audio(root, task, render)
+            samples = process(
+                raw, task["speed"], task["pitch"], task["volume"], task["effect"]
+            )
+            write_audio(folder / f"{i}.wav", samples)
+            print(
+                json.dumps(
+                    {
+                        "index": i,
+                        "seconds": len(samples) / OUTPUT_RATE,
+                        "cached": cached,
+                    }
+                ),
+                flush=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - isolate errors from third-party models per line
+            print(
+                json.dumps({"index": i, "error": str(exc) or type(exc).__name__}),
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    main()
