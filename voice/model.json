@@ -1,1 +1,16 @@
-{"name":"v5_cis_base.pt","sha256":"ba41b18f6a707ad93605a162998865e7c087153d2e010a26dd02229dab0e672a"}
+{
+  "name": "v5_cis_base.pt",
+  "sha256": "ba41b18f6a707ad93605a162998865e7c087153d2e010a26dd02229dab0e672a",
+  "qwen": {
+    "custom": {
+      "folder": "0.6B-CustomVoice",
+      "revision": "85e237c12c027371202489a0ec509ded67b5e4b5",
+      "free_mib": 4096
+    },
+    "design": {
+      "folder": "1.7B-VoiceDesign",
+      "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
+      "free_mib": 6144
+    }
+  }
+}

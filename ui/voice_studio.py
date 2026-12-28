@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTreeWidget,
@@ -36,11 +37,14 @@ from PySide6.QtWidgets import (
 )
 
 from core.voice_studio import (
+    CUSTOM_SPEAKERS,
     EFFECTS,
+    QWEN,
     SCRIPTS,
     Voice,
     dialogue,
     interpreter,
+    plan_batch,
     read_profiles,
     studio_root,
 )
@@ -173,11 +177,16 @@ class VoiceStudio(QDialog):
         split = QSplitter()
         layout.addWidget(split, 1)
         left, center, right = (QWidget() for _ in range(3))
-        for part in (left, center, right):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setMinimumWidth(242)
+        scroll.setWidget(right)
+        for part in (left, center, scroll):
             split.addWidget(part)
         split.setChildrenCollapsible(False)
         split.setStretchFactor(1, 1)
-        split.setSizes([213, 595, 259])
+        split.setSizes([213, 565, 290])
         library = QVBoxLayout(left)
         library.addWidget(heading("Персонажи"))
         self.search = QLineEdit(placeholderText="Найти голос…")
@@ -248,12 +257,42 @@ class VoiceStudio(QDialog):
         form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         self.name = QLineEdit()
         self.folder = QLineEdit()
+        self.backend = QComboBox()
+        self.backend.addItem("Silero · CPU", "silero")
+        self.backend.addItem("Qwen · 9 голосов", "custom")
+        self.backend.addItem("Qwen · по описанию", "design")
         self.speaker = QComboBox()
-        for speaker, label in sorted(SPEAKERS.items(), key=lambda pair: pair[1]):
-            self.speaker.addItem(label, speaker)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setFixedHeight(72)
+        self.prompt.setPlaceholderText(
+            "Низкий мужской голос, спокойный, с лёгкой хрипотцой"
+        )
+        self.seed = QSpinBox()
+        self.seed.setRange(1, 999999)
+        self.seed.setToolTip(
+            "Номер варианта для повторной генерации. Тембр на разных фразах может меняться."
+        )
+        self.variants = QSpinBox()
+        self.variants.setRange(1, 4)
+        self.variants.setToolTip("Сравнить несколько вариантов на одной реплике")
+        self.form = form
         form.addRow("Имя", self.name)
         form.addRow("Папка", self.folder)
+        form.addRow("Движок", self.backend)
         form.addRow("Голос", self.speaker)
+        self.eco = QCheckBox("Один поток CPU")
+        self.eco.setToolTip(
+            "Снизить нагрузку на процессор при синтезе Silero. Генерация займёт больше времени."
+        )
+        self.eco.setChecked(self.settings.value("studio/eco", False, type=bool))
+        self.eco.toggled.connect(
+            lambda enabled: self.settings.setValue("studio/eco", enabled)
+        )
+        form.addRow(self.eco)
+        form.addRow("Описание", self.prompt)
+        form.addRow("Вариант", self.seed)
+        form.addRow("Дублей", self.variants)
+        self.backend.currentIndexChanged.connect(self.change_engine)
         self.effect = QComboBox()
         for key, label in EFFECTS.items():
             self.effect.addItem(label, key)
@@ -278,6 +317,8 @@ class VoiceStudio(QDialog):
         self.detail.setWordWrap(True)
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         settings.addWidget(self.detail)
+        self.use_variant = button("unit", "Применить вариант", self.apply_variant)
+        settings.addWidget(self.use_variant)
         settings.addWidget(button("edit", "Реплику в текст", self.reuse_text))
         self.status = QLabel()
         self.status.setTextFormat(Qt.PlainText)
@@ -292,6 +333,7 @@ class VoiceStudio(QDialog):
             Voice("Разведчик", "ru_zhadyra", "Гарнизон"),
             Voice("Хранитель", "ru_igor", "Духи", False, 87, 0, 100, "ghost"),
         ]
+        self.change_engine()
         self.show_profile(self.profiles[0])
         self.refresh_library()
         self.set_busy(False)
@@ -342,10 +384,46 @@ class VoiceStudio(QDialog):
                 next(v for v in self.profiles if v.name == item.data(0, KEY))
             )
 
+    def change_engine(self, *_):
+        engine = self.backend.currentData()
+        design = engine == "design"
+        self.speaker.clear()
+        if engine == "silero":
+            for key, name in sorted(SPEAKERS.items(), key=lambda pair: pair[1]):
+                self.speaker.addItem(name, key)
+        elif engine == "custom":
+            for name in CUSTOM_SPEAKERS:
+                self.speaker.addItem(name.replace("_", " "), name)
+        else:
+            self.speaker.addItem("VoiceDesign", "VoiceDesign")
+        self.form.setRowVisible(self.speaker, not design)
+        self.form.setRowVisible(self.eco, engine == "silero")
+        for widget in (self.seed, self.prompt, self.variants):
+            self.form.setRowVisible(widget, design)
+        self.variants.setValue(1)
+        self.set_busy(self.proc is not None)
+
+    def apply_variant(self):
+        _, data = self.takes.currentItem().data(KEY)
+        self.backend.setCurrentIndex(self.backend.findData("design"))
+        self.prompt.setPlainText(data["prompt"])
+        self.seed.setValue(data["seed"])
+        self.variants.setValue(1)
+        self.effect.setCurrentIndex(self.effect.findData(data["effect"]))
+        for key, field in self.fields.items():
+            field.setValue(data[key])
+        self.status.setText(
+            "Вариант применён к текущему персонажу. Сохраните профиль, чтобы закрепить настройки."
+        )
+
     def show_profile(self, v):
         self.active = v
         self.name.setText(v.name)
         self.folder.setText(v.folder)
+        self.backend.setCurrentIndex(self.backend.findData(v.engine))
+        self.prompt.setPlainText(v.prompt)
+        self.seed.setValue(v.seed)
+        self.variants.setValue(1)
         self.speaker.setCurrentIndex(max(0, self.speaker.findData(v.speaker)))
         self.effect.setCurrentIndex(self.effect.findData(v.effect))
         for field, spin in self.fields.items():
@@ -362,6 +440,11 @@ class VoiceStudio(QDialog):
             self.active.favorite,
             **{k: v.value() for k, v in self.fields.items()},
             effect=self.effect.currentData(),
+            engine=self.backend.currentData(),
+            prompt=self.prompt.toPlainText().strip()
+            if self.backend.currentData() == "design"
+            else "",
+            seed=self.seed.value(),
         )
 
     def new_profile(self):
@@ -431,21 +514,33 @@ class VoiceStudio(QDialog):
             self.persist()
 
     def set_busy(self, busy):
-        ready = (
-            interpreter(self.root).is_file()
-            and (self.root / "v5_cis_base.pt").is_file()
-        )
-        self.engine.setText(
-            "Silero CIS Base   ·   CPU   ·   локально"
-            if ready
-            else "Движок не установлен"
-        )
+        engine = self.backend.currentData()
+        if engine == "silero":
+            ready = (
+                interpreter(self.root).is_file()
+                and (self.root / "v5_cis_base.pt").is_file()
+            )
+            label = "Silero CIS Base · CPU"
+        else:
+            spec = QWEN[engine]
+            ready = (
+                interpreter(self.root, True).is_file()
+                and (self.root / spec["folder"] / ".ready").is_file()
+            )
+            label = f"Qwen {spec['folder']} · NVIDIA · от {spec['free_mib'] // 1024} ГБ свободно"
+        self.engine.setText(label + (" · локально" if ready else " · не установлен"))
         self.install.setEnabled(not busy)
         self.install.setText("Переустановить…" if ready else "Установить движок…")
         self.render.setEnabled(ready and not busy)
         self.cancel.setEnabled(busy and not self.installing)
 
     def setup(self):
+        engine = self.backend.currentData()
+        if engine in QWEN and not shutil.which("nvidia-smi"):
+            self.status.setText(
+                "Не найдена утилита драйвера NVIDIA. Для работы без CUDA выберите Silero на CPU."
+            )
+            return
         uv = shutil.which("uv")
         exe = uv or shutil.which("python3.12") or shutil.which("py")
         if not exe:
@@ -456,9 +551,14 @@ class VoiceStudio(QDialog):
         if (
             QMessageBox.question(
                 self,
-                "Установка Silero",
-                "Загрузить модель Silero CIS Base и PyTorch CPU? Потребуется интернет и около 2 ГБ на диске. "
-                "После установки синтез работает без сети.\n" + str(self.root),
+                "Установка движка",
+                (
+                    "Загрузить модель Silero CIS Base и PyTorch CPU? Понадобится около 2 ГБ на диске."
+                    if engine == "silero"
+                    else f"Загрузить Qwen {QWEN[engine]['folder']} и PyTorch CUDA? Нужны видеокарта NVIDIA, актуальный драйвер и около 20 ГБ на диске. Загрузка может занять длительное время."
+                )
+                + "\nПосле установки синтез работает без сети.\n"
+                + str(self.root),
             )
             != QMessageBox.Yes
         ):
@@ -475,7 +575,8 @@ class VoiceStudio(QDialog):
         )
         self.run(
             exe,
-            cmd + ["-I", "-X", "utf8", str(SCRIPTS / "setup.py"), str(self.root)],
+            cmd
+            + ["-I", "-X", "utf8", str(SCRIPTS / "setup.py"), str(self.root), engine],
             True,
         )
 
@@ -484,6 +585,7 @@ class VoiceStudio(QDialog):
             self.tasks = dialogue(
                 self.script.toPlainText(), self.current_voice(), self.profiles
             )
+            exe, self.tasks = plan_batch(self.root, self.tasks, self.variants.value())
             for task in self.tasks:
                 task["reuse"] = self.reuse.isChecked()
             self.batch = (
@@ -498,7 +600,7 @@ class VoiceStudio(QDialog):
         self.settings.setValue("studio/draft", self.script.toPlainText())
         self.status.setText(f"Подготовка синтеза · реплик {len(self.tasks)}")
         self.run(
-            str(interpreter(self.root)),
+            str(exe),
             [
                 "-I",
                 "-X",
@@ -517,11 +619,14 @@ class VoiceStudio(QDialog):
         self.cancelled = False
         self.failures = []
         self.count = self.cached = 0
+        self.completed_indices = []
         self.set_busy(True)
         proc = self.proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "LD_LIBRARY_PATH"):
             env.remove(key)
+        if not install and self.eco.isChecked():
+            env.insert("WC3_VOICE_ECO", "1")
         proc.setProcessEnvironment(env)
         proc.readyReadStandardOutput.connect(self.read_output)
         proc.finished.connect(self.finished_job)
@@ -539,6 +644,8 @@ class VoiceStudio(QDialog):
     def read_output(self):
         while self.proc and self.proc.canReadLine():
             raw = bytes(self.proc.readLine())
+            if self.installing and raw.startswith(b"STAGE "):
+                self.status.setText(raw[6:].decode("utf8", "replace").strip())
             if self.installing or not raw.startswith(b"{"):
                 continue
             try:
@@ -551,7 +658,9 @@ class VoiceStudio(QDialog):
                 data = dict(self.tasks[i], seconds=msg["seconds"])
                 meta = self.batch / f"{i}.json"
                 meta.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
-                self.add_take(meta, data, self.count)
+                position = sum(index < i for index in self.completed_indices)
+                self.completed_indices.append(i)
+                self.add_take(meta, data, position)
                 self.count += 1
                 self.status.setText(f"Готово {self.count} из {len(self.tasks)}")
             except (OSError, IndexError, KeyError, ValueError) as exc:
@@ -601,9 +710,10 @@ class VoiceStudio(QDialog):
         path = meta.with_suffix(".wav")
         if not path.is_file():
             return
+        variant = f" №{data['seed']}" if data.get("engine") == "design" else ""
         item = QListWidgetItem(
             icon("message"),
-            f"{data['seconds']:.1f} с   ·   {data['role']}   ·   {data['text'][:52]}",
+            f"{data['seconds']:.1f} с   ·   {data['role']}{variant}   ·   {data['text'][:52]}",
         )
         item.setData(KEY, (str(path), data))
         item.setToolTip(data["text"])
@@ -613,11 +723,13 @@ class VoiceStudio(QDialog):
         self.player.stop()
         self.path = None
         self.detail.setText("")
+        self.use_variant.hide()
         if item:
             name, data = item.data(KEY)
             try:
                 self.waveform.load(name)
                 self.path = Path(name)
+                self.use_variant.setVisible(data.get("engine") == "design")
                 self.player.setSource(QUrl.fromLocalFile(name))
                 self.detail.setText(
                     f"{data['role']}  ·  {EFFECTS.get(data['effect'], '')}\n"

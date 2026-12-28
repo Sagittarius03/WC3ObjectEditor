@@ -12,6 +12,19 @@ from threading import Event
 from core.map_file_import import import_assets
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "voice"
+QWEN = json.loads((SCRIPTS / "model.json").read_text(encoding="utf8"))["qwen"]
+CUSTOM_SPEAKERS = (
+    "Vivian",
+    "Serena",
+    "Uncle_Fu",
+    "Dylan",
+    "Eric",
+    "Ryan",
+    "Aiden",
+    "Ono_Anna",
+    "Sohee",
+)
+
 EFFECTS = {
     "clean": "Без эффекта",
     "demon": "Демон",
@@ -35,9 +48,11 @@ def studio_root():
     return base / "WC3ObjectEditor/voice"
 
 
-def interpreter(root):
+def interpreter(root, gpu=False):
     return (
-        root / "runtime" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        root
+        / ("qwen-runtime" if gpu else "runtime")
+        / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     )
 
 
@@ -52,7 +67,13 @@ class Voice:
     volume: int = 100
     effect: str = "clean"
 
+    engine: str = "silero"
+    prompt: str = ""
+    seed: int = 1
+
     def task(self, text):
+        if self.engine == "design" and not self.prompt.strip():
+            raise ValueError(f"Опишите голос персонажа «{self.name}».")
         return {
             "speaker": self.speaker,
             "text": text,
@@ -61,6 +82,9 @@ class Voice:
             "volume": self.volume,
             "effect": self.effect,
             "role": self.name,
+            "engine": self.engine,
+            "prompt": self.prompt if self.engine == "design" else "",
+            "seed": self.seed if self.engine == "design" else 0,
         }
 
 
@@ -95,6 +119,10 @@ def read_profiles(raw):
             isinstance(v.name, str)
             and isinstance(v.folder, str)
             and isinstance(v.speaker, str)
+            and v.engine in ("silero", *QWEN)
+            and isinstance(v.prompt, str)
+            and isinstance(v.seed, int)
+            and 1 <= v.seed <= 999999
             and v.effect in EFFECTS
             and 70 <= v.speed <= 140
             and 0 < v.volume <= 150
@@ -129,3 +157,34 @@ def import_take(session, path):
         )
         session.register_imports(changes.added, changes.removed)
         return changes.added[0]
+
+
+def plan_batch(root, tasks, candidates=1):
+    """Validate dependencies before starting, including mixed CPU/GPU scripts."""
+    engines = {task["engine"] for task in tasks}
+    if candidates > 1:
+        if len(tasks) != 1 or engines != {"design"}:
+            raise ValueError(
+                "Для сравнения вариантов оставьте одну реплику голоса по описанию."
+            )
+        tasks = [
+            dict(tasks[0], seed=(tasks[0]["seed"] - 1 + i) % 999999 + 1)
+            for i in range(candidates)
+        ]
+    if "silero" in engines and not (root / "v5_cis_base.pt").is_file():
+        raise ValueError("Сначала установите Silero для реплик на CPU.")
+    for engine in engines - {"silero"}:
+        model = root / QWEN[engine]["folder"]
+        if not all(
+            (model / name).is_file()
+            for name in (
+                "model.safetensors",
+                "speech_tokenizer/model.safetensors",
+                ".ready",
+            )
+        ):
+            raise ValueError(f"Выберите и установите Qwen {model.name}.")
+    exe = interpreter(root, gpu=bool(engines - {"silero"}))
+    if not exe.is_file():
+        raise ValueError("Установите движок для выбранных голосов.")
+    return exe, tasks

@@ -1,5 +1,6 @@
-"""Standalone CPU speech worker. Only setup.py accesses the network."""
+"""Standalone local speech worker. Only setup.py accesses the network."""
 
+import gc
 import hashlib
 import json
 import os
@@ -128,7 +129,11 @@ def synthesize(model, task):
 def load_model(root):
     import torch
 
-    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    torch.set_num_threads(
+        1
+        if os.getenv("WC3_VOICE_ECO") == "1"
+        else max(1, min(4, (os.cpu_count() or 1) // 2))
+    )
     model_path = root / MODEL
     verify(model_path)
     return torch.package.PackageImporter(str(model_path)).load_pickle(
@@ -136,10 +141,66 @@ def load_model(root):
     )
 
 
+def check_memory(engine, free_mib):
+    minimum = CONFIG["qwen"][engine]["free_mib"]
+    if free_mib < minimum:
+        raise ValueError(
+            f"Свободно {free_mib} МБ видеопамяти, нужно {minimum} МБ. Освободите память или выберите Silero на CPU."
+        )
+
+
+def load_qwen(root, engine):
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "Для Qwen нужна видеокарта NVIDIA с CUDA. Выберите Silero на CPU."
+        )
+    check_memory(engine, torch.cuda.mem_get_info()[0] // (1024**2))
+    from qwen_tts import Qwen3TTSModel
+
+    spec = CONFIG["qwen"][engine]
+    return Qwen3TTSModel.from_pretrained(
+        str(root / spec["folder"]),
+        device_map="cuda:0",
+        dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16,
+        attn_implementation="sdpa",
+        local_files_only=True,
+    )
+
+
+def synthesize_qwen(model, task):
+    import torch
+
+    args = {"text": task["text"], "language": "Russian"}
+    with torch.inference_mode():
+        if task["engine"] == "design":
+            torch.manual_seed(task["seed"])
+            waves, rate = model.generate_voice_design(**args, instruct=task["prompt"])
+        else:
+            waves, rate = model.generate_custom_voice(**args, speaker=task["speaker"])
+    wave_data = np.asarray(waves[0]).flatten()
+    if rate != RATE:
+        return resample(wave_data, round(len(wave_data) * RATE / rate))
+    return wave_data
+
+
 def cached_audio(root, task, render):
     # Keep the unprocessed take so edits to pitch, tempo or effects do not
     # change how an actor pronounced the line.
-    key = json.dumps([MODEL_SHA256, task["speaker"], task["text"].strip().lower()])
+    engine = task.get("engine", "silero")
+    if engine == "silero":
+        key = json.dumps([MODEL_SHA256, task["speaker"], task["text"].strip().lower()])
+    else:
+        key = json.dumps(
+            [
+                CONFIG["qwen"][engine]["revision"],
+                task["speaker"],
+                task["text"],
+                task["prompt"],
+                task["seed"],
+            ]
+        )
     path = root / "cache" / (hashlib.sha256(key.encode()).hexdigest() + ".npy")
     if task.get("reuse") and path.is_file():
         try:
@@ -164,13 +225,32 @@ def cached_audio(root, task, render):
 
 def main():
     root = Path(sys.argv[1])
+    os.environ.update(
+        HF_HUB_OFFLINE="1",
+        TRANSFORMERS_OFFLINE="1",
+        HF_HUB_DISABLE_TELEMETRY="1",
+        GRADIO_ANALYTICS_ENABLED="False",
+    )
     model = None
+    active = None
 
     def render(task):
-        nonlocal model
-        if model is None:
-            model = load_model(root)
-        return synthesize(model, task)
+        nonlocal model, active
+        engine = task.get("engine", "silero")
+        if active != engine:
+            if model is not None:
+                import torch
+
+                model = None
+                gc.collect()
+                if active != "silero":
+                    torch.cuda.empty_cache()
+            active = None
+            model = load_model(root) if engine == "silero" else load_qwen(root, engine)
+            active = engine
+        if engine == "silero":
+            return synthesize(model, task)
+        return synthesize_qwen(model, task)
 
     if sys.argv[2] == "--voices":
         model = load_model(root)
@@ -178,7 +258,10 @@ def main():
         return
     folder = Path(sys.argv[2])
     tasks = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    for i, task in enumerate(tasks):
+    # A mixed dialogue still needs only one model in memory at a time.
+    for i, task in sorted(
+        enumerate(tasks), key=lambda pair: pair[1].get("engine", "silero")
+    ):
         try:
             raw, cached = cached_audio(root, task, render)
             samples = process(

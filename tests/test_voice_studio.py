@@ -92,3 +92,70 @@ class VoiceStudioTests(unittest.TestCase):
         self.assertEqual(
             session.extracted_dir.joinpath(*first.split("\\")).read_bytes(), original
         )
+
+
+class VoiceEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.actor = Voice(
+            "Вестник",
+            "VoiceDesign",
+            engine="design",
+            prompt="Мягкий голос",
+            seed=999999,
+        )
+        self.task = self.actor.task("Ветер стих.")
+
+    def test_profiles_and_old_settings(self):
+        self.assertEqual(read_profiles(json.dumps([asdict(self.actor)])), [self.actor])
+        self.assertEqual(
+            read_profiles('[{"name":"A","speaker":"ru_igor"}]')[0].engine, "silero"
+        )
+        with self.assertRaises(ValueError):
+            Voice("Герой", "VoiceDesign", engine="design").task("Стой!")
+
+    def test_separate_runtime_and_candidates(self):
+        from core.voice_studio import QWEN, interpreter, plan_batch
+
+        cpu = interpreter(self.root)
+        cpu.parent.mkdir(parents=True)
+        cpu.touch()
+        (self.root / "v5_cis_base.pt").touch()
+        basic = Voice("A", "ru_igor").task("Стой!")
+        self.assertEqual(plan_batch(self.root, [basic])[0], cpu)
+        with self.assertRaisesRegex(ValueError, "Qwen"):
+            plan_batch(self.root, [self.task])
+        gpu = interpreter(self.root, True)
+        gpu.parent.mkdir(parents=True)
+        gpu.touch()
+        model = self.root / QWEN["design"]["folder"]
+        (model / "speech_tokenizer").mkdir(parents=True)
+        for name in (
+            "model.safetensors",
+            "speech_tokenizer/model.safetensors",
+            ".ready",
+        ):
+            (model / name).touch()
+        exe, tasks = plan_batch(self.root, [self.task], 3)
+        self.assertEqual(exe, gpu)
+        self.assertEqual([t["seed"] for t in tasks], [999999, 1, 2])
+        self.assertEqual(plan_batch(self.root, [basic, self.task])[0], gpu)
+        with self.assertRaises(ValueError):
+            plan_batch(self.root, [basic, self.task], 3)
+
+    def test_memory_limits(self):
+        from voice.worker import check_memory
+
+        check_memory("custom", 4096)
+        with self.assertRaisesRegex(ValueError, "Silero"):
+            check_memory("design", 4096)
+
+    def test_different_prompts_and_seeds_do_not_share_cache(self):
+        task = dict(self.task, reuse=True)
+
+        def render(_):
+            return np.ones(1024, dtype=np.float32)
+
+        for changes in ({}, {"prompt": "Резкий голос"}, {"seed": 4}):
+            self.assertFalse(cached_audio(self.root, dict(task, **changes), render)[1])
+        self.assertTrue(cached_audio(self.root, task, self.fail)[1])
