@@ -81,6 +81,7 @@ class MapReleaseDialog(MapInfoEditor):
         self.protect_editor_data.setToolTip(tr(
             "Убирает исходники GUI-триггеров, внутреннюю БД и список файлов. "
             "Для классической карты с CreateAllUnits убирает редакторскую расстановку юнитов и предметов."))
+        self._standalone_remove_db = False
         self.remove_map_db = QCheckBox(tr("Удалить БД карты"))
         self.remove_map_db.setToolTip(tr(
             "Удаляет war3map.db из релизной копии. Данные игры и исходная карта сохраняются. "
@@ -122,18 +123,20 @@ class MapReleaseDialog(MapInfoEditor):
 
         package_tab = QWidget()
         package_layout = QVBoxLayout(package_tab)
-        package_layout.addWidget(QLabel(tr("Протект релизной копии")))
+        package_layout.addWidget(QLabel(tr("Защита релизной копии")))
         package_layout.addWidget(self.protect_editor_data)
         package_layout.addWidget(self.remove_map_db)
         package_layout.addWidget(self.protect_scripts_and_names)
         package_layout.addWidget(QLabel(tr(
-            "Протект затрагивает только копию. Исходная карта остаётся без изменений.")))
+            "Защита затрагивает только копию. Исходная карта остаётся без изменений.")))
         package_layout.addSpacing(12)
         package_layout.addWidget(QLabel(tr("Упаковка ресурсов")))
         package_layout.addWidget(self.pack_mix)
-        package_layout.addWidget(QLabel(tr(
+        mix_hint = QLabel(tr(
             "MIX хранится рядом с картой и содержит вынесенные пользовательские ресурсы. "
-            "Для чтения ресурсов загрузчик должен поддерживать этот MIX.")))
+            "Для чтения ресурсов загрузчик должен поддерживать этот MIX."))
+        mix_hint.setWordWrap(True)
+        package_layout.addWidget(mix_hint)
         package_layout.addStretch(1)
 
         self.main_tabs.insertTab(0, optimize_tab, tr("Оптимизация"))
