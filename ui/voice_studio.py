@@ -3,18 +3,25 @@
 import json
 import re
 import shutil
-import uuid
 import wave
 from dataclasses import asdict, replace
-from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QUrl
-from PySide6.QtGui import QColor, QPainter, QPen, QTextCursor
+from PySide6.QtCore import (
+    QItemSelectionModel,
+    QProcess,
+    QProcessEnvironment,
+    QSettings,
+    Qt,
+    QUrl,
+    Signal,
+)
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut, QTextCursor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -55,27 +62,36 @@ from core.voice_studio import (
     read_profiles,
     studio_root,
 )
+from core.voice_takes import RATE, batch_name, move_takes, read_pcm, save_edit
 from ui.trigger_icons import icon
 from ui.voice_library import DictionaryDialog, PackDialog
 
 KEY = Qt.ItemDataRole.UserRole
 
 
+def history_key(path):
+    return path.parent.name, -int(path.stem) if path.stem.isdecimal() else 0
+
+
 class Waveform(QWidget):
+    selection_changed = Signal()
+    span = None
+    frames = 0
+    anchor = None
+
     def __init__(self, player):
         super().__init__()
         self.player = player
         self.peaks = []
         self.setMinimumHeight(92)
-        self.setToolTip("Щёлкните по волне для перемотки")
+        self.setToolTip(
+            "Щелчок — перемотка. Протяните мышью для выделения. Щелчок снимает выделение."
+        )
         player.positionChanged.connect(lambda _: self.update())
 
     def load(self, path):
-        with wave.open(str(path), "rb") as reader:
-            frames = reader.getnframes()
-            if frames > 22050 * 300 or not frames:
-                raise ValueError("Неверная длина записи")
-            data = np.frombuffer(reader.readframes(frames), "<i2").astype(float)
+        data = read_pcm(path).astype(np.float32)
+        self.frames = len(data)
         step = max(1, len(data) // 1200)
         self.peaks = (
             np.abs(data[: len(data) // step * step].reshape(-1, step)).max(axis=1)
@@ -83,10 +99,40 @@ class Waveform(QWidget):
         )
         self.update()
 
-    def mousePressEvent(self, event):
-        self.player.setPosition(
-            int(self.player.duration() * event.position().x() / self.width())
+    def clear(self):
+        self.frames = 0
+        self.anchor = self.span = None
+        self.peaks = []
+        self.update()
+
+    def frame_at(self, event):
+        return max(
+            0,
+            min(self.frames, round(self.frames * event.position().x() / self.width())),
         )
+
+    def mousePressEvent(self, event):
+        if not self.frames or event.button() != Qt.LeftButton:
+            return
+        self.player.pause()
+        self.anchor = self.frame_at(event)
+        self.span = None
+        self.player.setPosition(round(self.anchor * 1000 / RATE))
+        self.selection_changed.emit()
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        if self.anchor is None:
+            return
+        a, b = sorted((self.anchor, self.frame_at(event)))
+        self.span = (a, b) if b - a >= self.frames * 2 / self.width() else None
+        self.selection_changed.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.mouseMoveEvent(event)
+            self.anchor = None
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -98,7 +144,15 @@ class Waveform(QWidget):
                 self.rect(), Qt.AlignCenter, "Здесь появится волна выбранного дубля"
             )
             return
-        cursor = round(w * self.player.position() / max(1, self.player.duration()))
+        cursor = min(
+            w, round(w * self.player.position() / max(1, self.player.duration()))
+        )
+        if self.span:
+            a, b = (round(frame * w / self.frames) for frame in self.span)
+            p.fillRect(a, 0, b - a, self.height(), QColor("#284d64"))
+            p.setPen(QColor("#91e4ff"))
+            for edge in (a, b):
+                p.drawLine(edge, 0, edge, self.height())
         for color, start, end in (("#8ee8be", 0, cursor), ("#489bce", cursor, w)):
             p.setPen(QPen(QColor(color), 1))
             for x in range(start, end):
@@ -130,6 +184,7 @@ class VoiceStudio(QDialog):
         self.resize(1110, 702)
         self.settings = QSettings("wc3tools", "map_editor")
         self.proc = None
+        self.path = None
         self.audition = False
         self.preview_dir = TemporaryDirectory(ignore_cleanup_errors=True)
         try:
@@ -234,13 +289,71 @@ class VoiceStudio(QDialog):
         self.cancel = button("close", "Отменить", self.stop_job)
         actions.addWidget(self.cancel)
         work.addLayout(actions)
-        work.addWidget(heading("Дубли"))
+        self.clip = None
+        self.trash = self.root / "take-trash"
+        bar = QHBoxLayout()
+        bar.addWidget(heading("Дубли"))
+        bar.addStretch()
+        self.compare = button("play", "Сравнить", self.compare_takes)
+        self.compare.setToolTip(
+            "Выберите два дубля с Ctrl. Повторное нажатие переключает запись."
+        )
+        bar.addWidget(self.compare)
+        self.remove = button("delete", "Удалить", self.delete_takes)
+        self.remove.setToolTip("Переместить выбранные дубли в корзину студии (Delete)")
+        bar.addWidget(self.remove)
+        self.bin_button = QPushButton("Корзина")
+        self.bin_button.setAutoDefault(False)
+        trash_menu = QMenu(self.bin_button)
+        trash_menu.addAction("Вернуть последнюю группу", self.restore_takes)
+        trash_menu.addAction("Очистить корзину…", self.empty_trash)
+        self.bin_button.setMenu(trash_menu)
+        bar.addWidget(self.bin_button)
+        work.addLayout(bar)
         self.takes = QListWidget()
+        self.takes.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.takes.currentItemChanged.connect(self.load_take)
-        self.takes.itemDoubleClicked.connect(lambda *_: self.player.play())
+        self.takes.setToolTip(
+            "Ctrl или Shift — выбрать несколько дублей. Delete — в корзину. Выберите два дубля для сравнения."
+        )
+        self.takes.itemSelectionChanged.connect(self.take_actions)
+        delete = QShortcut(QKeySequence.Delete, self.takes)
+        delete.setContext(Qt.WidgetShortcut)
+        delete.activated.connect(self.delete_takes)
+        self.takes.itemDoubleClicked.connect(
+            lambda *_: self.player.play() if self.path else None
+        )
         work.addWidget(self.takes, 2)
         self.waveform = Waveform(self.player)
+        self.waveform.selection_changed.connect(self.take_actions)
         work.addWidget(self.waveform)
+        edits = QHBoxLayout()
+        self.selection = QLabel()
+        self.selection.setMinimumWidth(100)
+        edits.addWidget(self.selection, 1)
+        self.trim = button("edit", "Обрезать", lambda: self.edit_take("trim"))
+        self.trim.setToolTip("Оставить выделение в новом дубле")
+        edits.addWidget(self.trim)
+        self.tools_button = QPushButton("Монтаж")
+        self.tools_button.setAutoDefault(False)
+        menu = QMenu(self.tools_button)
+        self.edit_actions = {}
+        for op, label in [
+            ("cut", "Вырезать выделение"),
+            ("copy", "Скопировать фрагмент"),
+            ("replace", "Заменить выделение скопированным"),
+            ("in", "Плавное нарастание"),
+            ("out", "Плавное затухание"),
+            ("norm", "Нормализовать до −1 дБ"),
+        ]:
+            self.edit_actions[op] = menu.addAction(
+                label, lambda checked=False, k=op: self.edit_take(k)
+            )
+        menu.addSeparator()
+        self.original = menu.addAction("Перейти к оригиналу", self.select_original)
+        self.tools_button.setMenu(menu)
+        edits.addWidget(self.tools_button)
+        work.addLayout(edits)
         listen = QHBoxLayout()
         self.play = button("play", "Слушать", self.play_pause)
         self.player.playbackStateChanged.connect(self.play_state)
@@ -384,7 +497,7 @@ class VoiceStudio(QDialog):
         history = (self.root / "takes").glob("*/*.json")
         for meta in sorted(
             history,
-            key=lambda p: (p.parent.name, -int(p.stem) if p.stem.isdecimal() else 0),
+            key=history_key,
         ):
             try:
                 self.add_take(meta, json.loads(meta.read_text(encoding="utf8")))
@@ -483,7 +596,7 @@ class VoiceStudio(QDialog):
         take = None
         if self.path and self.takes.currentItem():
             _, data = self.takes.currentItem().data(KEY)
-            take = (self.path, data["text"])
+            take = (self.path, "" if data.get("changed_words") else data["text"])
         dialog = ReferenceDialog(self, self.root, take)
         if dialog.exec() == QDialog.Accepted:
             self.set_reference(
@@ -724,6 +837,9 @@ class VoiceStudio(QDialog):
             self.persist()
 
     def set_busy(self, busy):
+        self.takes.setEnabled(not busy)
+        self.bin_button.setEnabled(not busy and any(self.trash.glob("*/*/*.wav")))
+        self.take_actions()
         engine = self.backend.currentData()
         if engine == "silero":
             ready = (
@@ -814,14 +930,7 @@ class VoiceStudio(QDialog):
                 self.sample_player.setSource(QUrl())
                 self.batch = Path(self.preview_dir.name)
             else:
-                self.batch = (
-                    self.root
-                    / "takes"
-                    / (
-                        datetime.now().strftime("%Y%m%d_%H%M%S_%f_")
-                        + uuid.uuid4().hex[:8]
-                    )
-                )
+                self.batch = self.root / "takes" / batch_name()
                 self.batch.mkdir(parents=True)
         except (ValueError, OSError) as exc:
             self.status.setText(str(exc))
@@ -950,6 +1059,8 @@ class VoiceStudio(QDialog):
         if not path.is_file():
             return
         variant = f" №{data['seed']}" if data.get("engine") == "design" else ""
+        if data.get("edit"):
+            variant += " · " + data["edit"]
         item = QListWidgetItem(
             icon("message"),
             f"{data['seconds']:.1f} с   ·   {data['role']}{variant}   ·   {data.get('original', data['text'])[:52]}",
@@ -961,6 +1072,9 @@ class VoiceStudio(QDialog):
     def load_take(self, item, *_):
         self.player.stop()
         self.path = None
+        self.player.setSource(QUrl())
+        self.waveform.clear()
+        self.clock.setText("0.0 / 0.0 с")
         self.detail.setText("")
         self.use_variant.hide()
         if item:
@@ -976,6 +1090,7 @@ class VoiceStudio(QDialog):
                 )
             except (OSError, ValueError, wave.Error, EOFError) as exc:
                 self.status.setText(f"Не удалось открыть запись. {exc}")
+        self.take_actions()
         self.export.setEnabled(bool(self.path))
         self.play.setEnabled(bool(self.path))
         self.add.setEnabled(bool(self.add_to_map and self.path))
@@ -990,6 +1105,14 @@ class VoiceStudio(QDialog):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         else:
+            if self.waveform.span:
+                a, b = self.waveform.span
+                if (
+                    not round(a * 1000 / RATE)
+                    <= self.player.position()
+                    < round(b * 1000 / RATE)
+                ):
+                    self.player.setPosition(round(a * 1000 / RATE))
             self.player.play()
 
     def play_state(self, state):
@@ -998,6 +1121,14 @@ class VoiceStudio(QDialog):
         self.play.setIcon(icon("pause" if playing else "play"))
 
     def update_clock(self, *_):
+        if (
+            self.waveform.span
+            and self.player.playbackState() == QMediaPlayer.PlayingState
+        ):
+            start, end = self.waveform.span
+            if self.player.position() >= round(end * 1000 / RATE):
+                self.player.pause()
+                self.player.setPosition(round(start * 1000 / RATE))
         self.clock.setText(
             f"{self.player.position() / 1000:.1f} / {self.player.duration() / 1000:.1f} с"
         )
@@ -1019,3 +1150,152 @@ class VoiceStudio(QDialog):
             self.status.setText(f"Добавлено в карту · {target} · сохраните карту")
         except (OSError, ValueError, RuntimeError, wave.Error) as exc:
             self.status.setText(str(exc))
+
+    def take_actions(self):
+        idle = self.takes.isEnabledTo(self)
+        count = len(self.takes.selectedItems())
+        self.remove.setEnabled(idle and count > 0)
+        self.remove.setText(f"Удалить ({count})" if count > 1 else "Удалить")
+        self.compare.setEnabled(idle and count == 2)
+        self.compare.setText("Сравнить A/B" if count == 2 else "Сравнить")
+        valid = idle and bool(self.path)
+        span = self.waveform.span
+        self.trim.setEnabled(valid and bool(span))
+        self.tools_button.setEnabled(valid)
+        self.selection.setText(
+            f"{span[0] / RATE:.2f} – {span[1] / RATE:.2f} с"
+            if span
+            else "Выделите участок мышью"
+            if valid
+            else ""
+        )
+        for op, action in self.edit_actions.items():
+            action.setEnabled(
+                (op in ("norm", "copy") or bool(span))
+                and (op != "replace" or self.clip is not None)
+            )
+        item = self.takes.currentItem()
+        self.original.setEnabled(bool(item and item.data(KEY)[1].get("source")))
+
+    def compare_takes(self):
+        items = self.takes.selectedItems()
+        if len(items) != 2:
+            return
+        other = items[1] if items[0] is self.takes.currentItem() else items[0]
+
+        self.takes.setCurrentItem(other, QItemSelectionModel.NoUpdate)
+        if self.path:
+            self.sample_player.stop()
+            self.player.play()
+            self.status.setText(
+                "Слушаете "
+                + ("A" if items[0] is other else "B")
+                + " · Нажмите «Сравнить» для переключения."
+            )
+
+    def edit_take(self, operation):
+        if not self.path:
+            return
+        try:
+            span = self.waveform.span
+            if operation == "copy":
+                self.clip = read_pcm(self.path)[
+                    slice(*span) if span else slice(None)
+                ].copy()
+                self.status.setText(
+                    f"Скопировано {len(self.clip) / RATE:.2f} с. Выделите место замены и откройте «Монтаж»."
+                )
+                self.take_actions()
+                return
+            meta, updated = save_edit(
+                self.path,
+                self.takes.currentItem().data(KEY)[1],
+                operation,
+                span,
+                self.clip,
+            )
+            self.add_take(meta, updated)
+            self.takes.setCurrentRow(0)
+            self.status.setText(
+                "Сохранён новый дубль. Для сравнения выделите две записи с Ctrl."
+            )
+        except (OSError, ValueError, EOFError, wave.Error) as exc:
+            self.status.setText(f"Ошибка монтажа. {exc}")
+
+    def select_original(self):
+        source = self.takes.currentItem().data(KEY)[1].get("source")
+        for i in range(self.takes.count()):
+            path = Path(self.takes.item(i).data(KEY)[0])
+            if path.relative_to(self.root / "takes").as_posix() == source:
+                self.takes.setCurrentRow(i)
+                return
+        self.status.setText("Оригинала нет в списке. Проверьте корзину студии.")
+
+    def delete_takes(self):
+        items = self.takes.selectedItems()
+        if not items or not self.takes.isEnabled():
+            return
+        row = min(self.takes.row(item) for item in items)
+        self.load_take(None)
+        try:
+            move_takes(
+                [Path(item.data(KEY)[0]) for item in items],
+                self.root / "takes",
+                self.trash / batch_name(),
+            )
+        except (OSError, ValueError) as exc:
+            self.load_take(self.takes.currentItem())
+            self.status.setText(f"Не удалось удалить дубли. {exc}")
+            return
+        self.takes.blockSignals(True)
+        try:
+            for item in items:
+                self.takes.takeItem(self.takes.row(item))
+            self.takes.setCurrentRow(min(row, self.takes.count() - 1))
+        finally:
+            self.takes.blockSignals(False)
+        self.load_take(self.takes.currentItem())
+        self.bin_button.setEnabled(True)
+        self.status.setText(
+            f"В корзину перемещено дублей — {len(items)}. Вернуть их можно через «Корзина»."
+        )
+
+    def restore_takes(self):
+        groups = sorted({p.parent.parent for p in self.trash.glob("*/*/*.wav")})
+        if not groups:
+            return
+        batch = groups[-1]
+        paths = sorted(batch.glob("*/*.wav"), key=history_key)
+        try:
+            records = [
+                json.loads(p.with_suffix(".json").read_text(encoding="utf8"))
+                for p in paths
+            ]
+            library = self.root / "takes"
+            move_takes(paths, batch, library)
+            for p, data in zip(paths, records, strict=True):
+                self.add_take(library / p.relative_to(batch).with_suffix(".json"), data)
+            self.takes.setCurrentRow(0)
+            self.bin_button.setEnabled(len(groups) > 1)
+            self.status.setText(f"Восстановлено дублей — {len(paths)}.")
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            self.status.setText(f"Не удалось восстановить записи. {exc}")
+
+    def empty_trash(self):
+        if (
+            QMessageBox.question(
+                self,
+                "Очистить корзину?",
+                "Удалить все дубли из корзины студии без возможности восстановления?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        try:
+            shutil.rmtree(self.trash)
+            self.bin_button.setEnabled(False)
+            self.status.setText("Корзина студии пуста.")
+        except OSError as exc:
+            self.status.setText(f"Не удалось очистить корзину. {exc}")
