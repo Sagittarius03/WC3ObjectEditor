@@ -24,12 +24,14 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
 )
 
 from core.release_optimizer import read_import_table
 from core.trigger_project import decode
 from core.unit_voices import map_units
+from core.voice_dialogue import timeline, timestamp
 from core.voice_map import assign_response, import_scene, placed_units, scene_action
 from core.voice_reference import extract_clips
 from ui.voice_reference import ArchiveJob, UnitTreeMixin, _game_index
@@ -235,7 +237,9 @@ class SceneDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Роль", "Источник звука", "Жест"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        layout.addWidget(self.table)
+        tabs = QTabWidget()
+        tabs.addTab(self.table, "Роли и жесты")
+        layout.addWidget(tabs)
         # Keep one list even for large maps with many speaking roles.
         self.sources = QStandardItemModel(self)
         self.sources.appendRow(QStandardItem("За кадром · 2D"))
@@ -280,6 +284,38 @@ class SceneDialog(QDialog):
             for col, widget in enumerate((source, gesture), 1):
                 self.table.setCellWidget(i, col, widget)
                 widget.currentIndexChanged.connect(self.refresh)
+        self.cues = QTableWidget(len(dialogue.lines), 4)
+        tabs.addTab(self.cues, "Взгляд по репликам")
+        self.cues.setHorizontalHeaderLabels(
+            ["Начало", "Реплика", "Смотреть на", "Поворот"]
+        )
+        self.cues.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.cues.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeToContents
+        )
+        self.cues.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.looks = []
+        for i, (start, _) in enumerate(timeline(dialogue.lines)):
+            line = dialogue.lines[i]
+            self.cues.setItem(i, 0, QTableWidgetItem(timestamp(start)))
+            label = QTableWidgetItem(f"{line.task['role']} · {line.subtitle}")
+            label.setToolTip(label.text())
+            self.cues.setItem(i, 1, label)
+            target = QComboBox()
+            target.addItem("Без поворота")
+            for role in dialogue.roles:
+                if role != line.task["role"]:
+                    target.addItem(role, role)
+            mode = QComboBox()
+            mode.addItem("Голова", "head")
+            mode.addItem("Весь юнит", "body")
+            mode.setToolTip(
+                "Взгляд сбрасывается после реплики. Поворот всего юнита сохраняется."
+            )
+            self.looks.append((target, mode))
+            for col, widget in enumerate((target, mode), 2):
+                self.cues.setCellWidget(i, col, widget)
+                widget.currentIndexChanged.connect(self.refresh)
         row = QHBoxLayout()
         self.captions = QCheckBox("Субтитры на выбранном языке")
         self.captions.setChecked(True)
@@ -311,7 +347,18 @@ class SceneDialog(QDialog):
                 )
                 return
             self.actors[role] = (source.currentData(), gesture.currentData())
+        looks = []
+        for i, (target, mode) in enumerate(self.looks):
+            role = target.currentData()
+            mode.setEnabled(bool(role))
+            if role and not self.actors[role][0]:
+                self.preview.setPlainText(
+                    f"Реплика {i + 1}. Назначьте юнита для роли «{role}» или уберите поворот."
+                )
+                return
+            looks.append((self.actors[role][0] if role else None, mode.currentData()))
         self.options = {
+            "looks": looks,
             "translated": bool(self.dialogue.language.currentIndex()),
             "camera": self.camera.isChecked(),
             "captions": self.captions.isChecked(),
@@ -342,7 +389,7 @@ class SceneDialog(QDialog):
             self.saved[role] = {"unit": unit, "gesture": gesture}
         self.studio.settings.setValue(self.key, json.dumps(self.saved))
         QApplication.clipboard().setText(code)
-        for w in (self.table, self.camera, self.captions, self.add):
+        for w in (self.table, self.cues, self.camera, self.captions, self.add):
             w.setEnabled(False)
         self.note.setText(
             "Реплики импортированы. Вставьте скопированный код в действия триггера и сохраните карту."

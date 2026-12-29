@@ -172,3 +172,146 @@ def speech_passages(pcm):
         start = end
     spans.append((start, len(x)))
     return spans
+
+
+def game_pcm(path):
+    """Stable conversion for classic mono WAVs, independent of Qt's audio backend."""
+    try:
+        with wave.open(str(path), "rb") as src:
+            rate = src.getframerate()
+            frames = src.getnframes()
+            if (
+                (src.getsampwidth(), src.getnchannels()) != (2, 1)
+                or not 8000 <= rate <= 96000
+                or not 0 < frames <= rate * MAX_SECONDS
+            ):
+                return None
+            data = np.frombuffer(src.readframes(frames), dtype="<i2")
+            if len(data) != frames:
+                return None
+            return (
+                np.interp(np.arange(0, frames, rate / RATE), np.arange(frames), data)
+                .astype("<i2")
+                .tobytes()
+            )
+    except (wave.Error, EOFError):
+        return None
+
+
+# Matching the prepared PCM protects other localizations and custom sound packs
+# from being paired with the Russian prompts. No game audio is distributed.
+UNIT_PROMPTS = {
+    "thrall": (
+        ["yesattack1", "yesattack2", "yesattack3", "yesattack4", "warcry1"],
+        "2c31e338aaa16f7567dc7fc2d80b86865d468cbd06e092f4df4e6e9171fc82f7",
+        "Никто не уйдёт! Час пробил! Лок'тар огар! В бой! За Орду!",
+    ),
+    "grom": (
+        ["yesattack1", "yesattack3", "yes1", "yes2", "yes3"],
+        "5f08dda210c2c2b3ec9b59944c5c0a6543dc9a00044b1ed6d0457feefc00c71d",
+        "Им не жить! Трусливый глупец! Да! Сделаю! Наконец-то!",
+    ),
+    "cairne": (
+        ["what1", "what2", "what3"],
+        "2ae776f50b8bf4587132c98ff96a7a15bc95c1cf6fb3da94855e48f0284708f9",
+        "Хм... Надвигается буря. Ноют старые кости. Смелее, мой юный друг!",
+    ),
+    "arthas": (
+        ["what1", "what2", "what3", "what4", "what5"],
+        "4aac716f3d12614261e89999668299a0d9de9457e71e8f36389831b3e75232e0",
+        "Свет даёт мне силу. Где враг? Я служу Свету. Не нужно кланяться. Во имя правосудия!",
+    ),
+    "evilarthas": (
+        ["what1", "what2", "what3", "what4"],
+        "5a26c065030340947537349f0fde4b6d5cc496585d7fa1b73a2780d0eac1a18f",
+        "Говори, глупец! Никто не смеет мне приказывать! Полегче! Ну что ещё?",
+    ),
+    "acolyte": (
+        ["what1", "what2", "what3", "what4"],
+        "129ea561c35d133c17852566fc826b84ec7e98d19cdf42b0dcd04910e63c2a7f",
+        "Жизнь за Нерзула. Я жажду служить. Чего желает мой повелитель? Где прольётся моя кровь?",
+    ),
+}
+
+
+def recommended_indices(unit):
+    sound = unit.sound.casefold()
+    if sound in UNIT_PROMPTS:
+        files = {
+            name.replace("\\", "/").split("/")[-1].casefold(): i
+            for i, (_, name, _) in enumerate(unit.clips)
+        }
+        wanted = [sound + stem + ".wav" for stem in UNIT_PROMPTS[sound][0]]
+        if all(name in files for name in wanted):
+            return [files[name] for name in wanted]
+    ordinary = [
+        i
+        for i, (action, _, _) in enumerate(unit.clips)
+        if action.casefold() in {"what", "yes", "ready", "move"}
+    ]
+    return (
+        ordinary
+        if len(ordinary) >= 3
+        else [
+            i
+            for i, (action, _, _) in enumerate(unit.clips)
+            if action.casefold() not in {"pissed", "death"}
+        ]
+        or list(range(len(unit.clips)))
+    )
+
+
+def consistent_parts(parts):
+    """Prefer sustained, unclipped phrases near the unit's median spectral balance."""
+    features = []
+    for i, raw in enumerate(parts):
+        x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+        frames = x[: len(x) // 480 * 480].reshape(-1, 480)
+        if not len(frames):
+            continue
+        power = np.mean(frames**2, axis=1)
+        active = frames[power > max(1e-6, power.max() * 0.01)]
+        if len(active) < 12:
+            continue
+        active = active[:: max(1, (len(active) + 499) // 500)]
+        spectrum = np.abs(np.fft.rfft(active * np.hanning(480))) ** 2
+        bands = np.log(
+            np.mean(np.add.reduceat(spectrum, [1, 6, 16, 36, 72], axis=1), axis=0)
+            + 1e-6
+        )
+        features.append((i, bands - bands.mean(), len(active), np.mean(abs(x) > 0.998)))
+    if len(features) < 3:
+        return parts
+    center = np.median([f[1] for f in features], axis=0)
+
+    def score(f):
+        _, bands, count, clipped = f
+        return (
+            np.mean(abs(bands - center))
+            + max(0, 40 - count) / 40
+            + min(3, clipped * 300)
+        )
+
+    chosen = []
+    for item in sorted(features, key=score):
+        if (
+            chosen
+            and score(item) > 2.5
+            and sum(len(parts[i]) for i in chosen) > 6 * RATE
+        ):
+            break
+        chosen.append(item[0])
+        if sum(len(parts[i]) for i in chosen) >= 18 * RATE:
+            break
+    return [parts[i] for i in sorted(chosen)]
+
+
+def auto_sample(parts, sound):
+    preset = UNIT_PROMPTS.get(sound.casefold())
+    if preset:
+        payload, seconds, hint = prepare_sample(parts, unit=True)
+        if hashlib.sha256(payload).hexdigest() == preset[1]:
+            return payload, seconds, hint, preset[2]
+    selected = consistent_parts(parts)
+    payload, seconds, hint = prepare_sample(selected, unit=True)
+    return payload, seconds, hint, ""

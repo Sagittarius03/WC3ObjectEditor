@@ -682,9 +682,24 @@ class VoiceStudio(QDialog):
         if dialog.exec() == QDialog.Accepted:
             if dialog.unit_recording and not self.name.text().strip():
                 self.name.setText(dialog.label.split(" · ")[0])
-            self.set_reference(
-                dialog.key, dialog.label, dialog.transcript.toPlainText().strip()
-            )
+            text = dialog.transcript.toPlainText().strip()
+            end = 0
+            if dialog.auto_sound:
+                self.seed.setValue(1)
+                self.variants.setValue(1)
+                self.timbre.setValue(0)
+                self.growl.setValue(0)
+                self.effect.setCurrentIndex(self.effect.findData("clean"))
+                self.emotion.setCurrentIndex(self.emotion.findData("neutral"))
+                defaults = Voice("", "VoiceClone")
+                for key, field in self.fields.items():
+                    field.setValue(getattr(defaults, key))
+                if text:
+                    with wave.open(
+                        str(self.root / "references" / (dialog.key + ".wav"))
+                    ) as src:
+                        end = src.getnframes()
+            self.set_reference(dialog.key, dialog.label, text, 0, end)
             self.status.setText(
                 "Образец выбран. Сохраните профиль, чтобы использовать этот голос в следующих диалогах."
             )

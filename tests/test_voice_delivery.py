@@ -118,3 +118,52 @@ class VoiceDeliveryTests(unittest.TestCase):
             cached_audio(self.root, task, render)
             _, hit = cached_audio(self.root, task | {"emotion": "joy"}, render)
             self.assertEqual(hit, engine == "silero")
+
+    def test_every_mood_has_an_audio_path_and_design_prompt(self):
+        from core.voice_studio import EMOTIONS
+        from voice.worker import design_instruction
+
+        clean = process(self.audio, 100, 0, 100, "clean")
+        for mood, label in EMOTIONS.items():
+            task = dialogue("{" + label + "} Стой!", self.voice, [])[0]
+            self.assertEqual(task["emotion"], mood)
+            if mood != "neutral":
+                self.assertNotEqual(design_instruction(task), task["prompt"])
+                self.assertFalse(
+                    np.array_equal(
+                        clean, process(self.audio, 100, 0, 100, "clean", mood)
+                    )
+                )
+
+    def test_recommended_order_and_localization_guard(self):
+        from core.voice_reference import auto_sample, game_pcm, recommended_indices
+        from voice.worker import write_audio
+
+        unit = SimpleNamespace(
+            sound="Thrall",
+            clips=[("What", "x.wav", None), ("Warcry", "ThrallWarcry1.wav", None)]
+            + [
+                ("YesAttack", f"Units/ThrallYesAttack{i}.wav", None)
+                for i in range(1, 5)
+            ],
+        )
+        self.assertEqual(recommended_indices(unit), [2, 3, 4, 5, 1])
+        path = self.root / "test.wav"
+        write_audio(path, (self.audio[:22050] * 32767).astype("<i2"))
+        pcm = game_pcm(path)
+        self.assertEqual(len(pcm), RATE * 2)
+        self.assertEqual(auto_sample([pcm] * 5, unit.sound)[3], "")
+        self.assertEqual(
+            auto_sample([pcm] * 5, unit.sound)[0],
+            prepare_sample([pcm] * 5, unit=True)[0],
+        )
+
+    def test_auto_ignores_noise_and_clipping(self):
+        from core.voice_reference import consistent_parts
+
+        clean = (self.audio * 32767).astype("<i2").tobytes()
+        clipped = (np.sign(self.audio) * 32767).astype("<i2").tobytes()
+        selected = consistent_parts(
+            [bytes(RATE * 2), clipped, clean, clean, clean, clean]
+        )
+        self.assertEqual(selected, [clean] * 4)

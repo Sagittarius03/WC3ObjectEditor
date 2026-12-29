@@ -38,8 +38,11 @@ from core.voice_reference import (
     MAX_SECONDS,
     MAX_UNIT_SECONDS,
     RATE,
+    auto_sample,
     extract_clips,
+    game_pcm,
     prepare_sample,
+    recommended_indices,
     store_sample,
 )
 from ui.object_list_picker import _ObjectTreeItem
@@ -155,6 +158,7 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         self.take = take
         self.temp = TemporaryDirectory(ignore_cleanup_errors=True)
         self.folder = Path(self.temp.name)
+        self.auto_sound = ""
         self.payload = None
         self.busy = False
         self.decoder = None
@@ -184,7 +188,7 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         self.tree.itemDoubleClicked.connect(self.choose_game)
         self.group = QComboBox()
         self.group.setToolTip(
-            "Для более однородного образца попробуйте только обычные ответы или только боевые команды."
+            "Автоподбор выбирает близкие по звучанию записи и применяет рекомендуемые настройки Qwen. Ручные группы сохраняют ваши настройки."
         )
         self.group.currentIndexChanged.connect(self.group_changed)
         left.addWidget(self.group)
@@ -282,8 +286,10 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         self.use_unit.setText(
             "Взять отмеченные реплики"
             if self.custom.isChecked()
-            else "Взять все реплики"
+            else "Подобрать голос"
             if self.group.currentIndex() <= 0
+            else "Взять все реплики"
+            if self.group.currentIndex() == 1
             else "Взять группу реплик"
         )
 
@@ -297,6 +303,7 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         self.group.blockSignals(True)
         self.group.clear()
         if unit:
+            self.group.addItem("Автоподбор · рекомендуется", recommended_indices(unit))
             self.group.addItem(
                 f"Все реплики · {len(unit.clips)}", list(range(len(unit.clips)))
             )
@@ -313,7 +320,7 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
                 if indices:
                     self.group.addItem(f"{label} · {len(indices)}", indices)
         self.group.blockSignals(False)
-        self.toggle_lines()
+        self.group_changed()
         self.update_actions()
 
     def completed(self, result, error):
@@ -327,7 +334,7 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         if kind == "index":
             self.populate(data)
         else:
-            self.decode(data, kind, unit=True)
+            self.decode(data, kind, unit=True, auto_sound=self.request_sound)
 
     def choose_game(self, *_):
         item = self.tree.currentItem()
@@ -341,10 +348,15 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
                 for i in range(self.lines.count())
                 if self.lines.item(i).checkState() == Qt.Checked
             ]
+        self.request_sound = (
+            unit.sound
+            if self.group.currentIndex() == 0 and not self.custom.isChecked()
+            else ""
+        )
         rows = [unit.clips[i] for i in indices]
         group = (
             ""
-            if self.custom.isChecked() or self.group.currentIndex() == 0
+            if self.custom.isChecked() or self.group.currentIndex() == 1
             else " · " + self.group.currentText().split(" · ")[0]
         )
         if not rows:
@@ -413,7 +425,8 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
             self.mic.setText("Записать с микрофона")
             self.decode([self.micfile], "Микрофон")
 
-    def decode(self, paths, name, text="", *, unit=False):
+    def decode(self, paths, name, text="", *, unit=False, auto_sound=""):
+        self.auto_sound = auto_sound
         self.unit_recording = unit
         self.long_sample = False
         self.working("Подготовка образца…")
@@ -428,11 +441,30 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
         self.next_clip()
 
     def next_clip(self):
+        if self.auto_sound:
+            try:
+                while self.queue:
+                    pcm = game_pcm(self.queue[0])
+                    if pcm is None:
+                        break
+                    self.parts.append(pcm)
+                    self.queue.pop(0)
+                    if sum(map(len, self.parts)) > MAX_UNIT_SECONDS * RATE * 2:
+                        raise ValueError("Образец длиннее пяти минут.")
+            except (ValueError, OSError) as exc:
+                self.finish(str(exc))
+                return
         if not self.queue:
             try:
-                payload, seconds, hint = prepare_sample(
-                    self.parts, unit=self.unit_recording
-                )
+                if self.auto_sound:
+                    payload, seconds, hint, self.pending_text = auto_sample(
+                        self.parts, self.auto_sound
+                    )
+                    self.pending_name = self.pending_name.split(" · реплик")[0]
+                else:
+                    payload, seconds, hint = prepare_sample(
+                        self.parts, unit=self.unit_recording
+                    )
                 path = self.folder / (uuid4().hex + ".wav")
                 path.write_bytes(payload)
             except (ValueError, OSError) as exc:
@@ -450,7 +482,11 @@ class ReferenceDialog(UnitTreeMixin, QDialog):
             )
             self.transcript.setPlainText(self.pending_text)
             self.finish(
-                "Проверьте звучание и закрепите образец."
+                "Профиль найден. При закреплении будут применены вариант 1, нейтральная подача и чистый звук без подстройки тембра."
+                if self.auto_sound and self.pending_text
+                else "Подобраны близкие по тембру реплики. Можно закрепить образец без расшифровки."
+                if self.auto_sound
+                else "Проверьте звучание и закрепите образец."
                 if self.long_sample
                 else "Проверьте запись и укажите произнесённый текст, если он известен."
             )

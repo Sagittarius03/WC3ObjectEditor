@@ -24,6 +24,14 @@ EMOTIONS = {
     "joy": "Радость",
     "whisper": "Шёпот",
     "calm": "Спокойствие",
+    "command": "Приказ",
+    "resolve": "Решимость",
+    "threat": "Угроза",
+    "despair": "Отчаяние",
+    "surprise": "Удивление",
+    "contempt": "Презрение",
+    "fatigue": "Усталость",
+    "triumph": "Ликование",
 }
 
 SPEAKERS = {

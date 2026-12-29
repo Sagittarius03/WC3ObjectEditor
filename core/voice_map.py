@@ -91,14 +91,16 @@ def placed_units(script):
 
 
 def scene_action(
-    lines, actors, prefix, *, translated=False, camera=False, captions=True
+    lines, actors, prefix, *, translated=False, camera=False, captions=True, looks=None
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
         raise ValueError("Проверьте название и реплики сцены.")
     code = []
     files = {}
-    for line in lines:
+    if looks is not None and len(looks) != len(lines):
+        raise ValueError("Число направлений взгляда не совпадает с числом реплик.")
+    for i, line in enumerate(lines):
         role = line.task["role"]
         unit, animation = actors[role]
         if (unit is not None and not UNIT.fullmatch(unit)) or animation not in (
@@ -113,6 +115,25 @@ def scene_action(
             raise ValueError("Для сцены нужны все дубли.")
         name = files.setdefault(line.path, f"{prefix}_{len(files) + 1:03}.wav")
         ms = max(1, round(line.frames * 1000 / RATE))
+        target, mode = looks[i] if looks else (None, "head")
+        if target:
+            if (
+                not unit
+                or not UNIT.fullmatch(target)
+                or unit == target
+                or mode not in ("head", "body")
+            ):
+                raise ValueError(
+                    f"Реплика {i + 1}. Для поворота нужны два разных юнита."
+                )
+            if mode == "head":
+                code.append(
+                    f'call SetUnitLookAt({unit}, "head", {target}, 0.0, 0.0, 60.0)'
+                )
+            else:
+                code.append(
+                    f"call SetUnitFacingTimed({unit}, Atan2BJ(GetUnitY({target}) - GetUnitY({unit}), GetUnitX({target}) - GetUnitX({unit})), 0.35)"
+                )
         if unit and camera:
             code.append(
                 f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), 0.50)"
@@ -130,6 +151,8 @@ def scene_action(
             )
         code.append(sound_action("Voice\\" + name, ms, unit=unit))
         code.append(f"call TriggerSleepAction({(ms + line.pause) / 1000:.3f})")
+        if target and mode == "head":
+            code.append(f"call ResetUnitLookAt({unit})")
         if unit and animation:
             code.append(f"call ResetUnitAnimation({unit})")
     return "\n".join(code), files

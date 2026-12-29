@@ -114,3 +114,17 @@ class SceneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_scene(self.session, self.lines, self.actors, "Scene_Gate")
         self.assertFalse((self.root / "war3map.imp").exists())
+
+    def test_per_line_look_and_turn(self):
+        target = "gg_unit_U002_0001"
+        actors = self.actors | {"story": (target, "")}
+        looks = [(target, "head"), (actors["chief"][0], "body")]
+        code, _ = scene_action(self.lines, actors, "Scene_Look", looks=looks)
+        self.assertIn(
+            'SetUnitLookAt(gg_unit_O001_0002, "head", gg_unit_U002_0001', code
+        )
+        self.assertLess(code.index("ResetUnitLookAt"), code.index("SetUnitFacingTimed"))
+        self.assertIn("SetUnitFacingTimed(gg_unit_U002_0001", code)
+        for invalid in ([], [(target, "head")] * 2, [("u()", "head"), (None, "body")]):
+            with self.assertRaises(ValueError):
+                scene_action(self.lines, actors, "Scene_Look", looks=invalid)

@@ -66,6 +66,14 @@ DELIVERY = {
     "sadness": (0.84, -1.5),
     "whisper": (0.95, 0),
     "calm": (0.9, -0.5),
+    "command": (1.055, -0.25),
+    "resolve": (0.98, -0.35),
+    "threat": (0.91, -0.75),
+    "despair": (0.92, 0.65),
+    "surprise": (1.06, 1.0),
+    "contempt": (0.94, -0.45),
+    "fatigue": (0.87, -0.7),
+    "triumph": (1.05, 0.8),
 }
 
 
@@ -100,7 +108,36 @@ def process(
     if tone is not None:
         x = equalize(x, *tone)
     t = np.arange(len(x)) / RATE
-    if emotion == "anger":
+    if emotion in {
+        "command",
+        "resolve",
+        "threat",
+        "despair",
+        "surprise",
+        "contempt",
+        "fatigue",
+        "triumph",
+    }:
+        # Shape the speech envelope without changing pauses or adding noise in silence.
+        u = t / max(t[-1], 1e-6)
+        if emotion == "command":
+            x = np.tanh(2.1 * x) * (1.18 - 0.25 * u)
+        elif emotion == "resolve":
+            x = np.tanh(1.55 * x) * (0.94 + 0.16 * u)
+        elif emotion == "threat":
+            x = np.tanh(1.9 * x) * (0.91 + 0.14 * u)
+        elif emotion == "despair":
+            x *= (1.0 + 0.12 * np.sin(2 * np.pi * 5.2 * t)) * (1.12 - 0.26 * u)
+        elif emotion == "surprise":
+            x *= 0.86 + 0.42 * np.exp(-(((u - 0.72) / 0.19) ** 2))
+        elif emotion == "contempt":
+            x *= 1.0 + 0.22 * np.cos(np.pi * u)
+        elif emotion == "fatigue":
+            x *= 1.0 - 0.35 * u
+            volume *= 0.85
+        else:
+            x = np.tanh(1.8 * x) * (0.85 + 0.35 * u)
+    elif emotion == "anger":
         x = np.tanh(2.8 * x)
     elif emotion == "fear":
         x *= 1 + 0.18 * np.sin(2 * np.pi * 7 * t)
@@ -431,6 +468,14 @@ def design_instruction(task):
         "calm": "calm",
         "sadness": "sad",
         "whisper": "whispered",
+        "command": "firm, commanding, sharply articulated",
+        "resolve": "determined and steady",
+        "threat": "quietly menacing",
+        "despair": "desperate, with a trembling voice",
+        "surprise": "startled and surprised",
+        "contempt": "contemptuous, dismissive",
+        "fatigue": "weary, exhausted",
+        "triumph": "triumphant, celebrating victory",
     }[mood]
     return task["prompt"] + f"\nDelivery for this line: {style}."
 
