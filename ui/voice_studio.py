@@ -1,5 +1,6 @@
 """Modeless local speech production and take library."""
 
+import hashlib
 import json
 import re
 import shutil
@@ -433,6 +434,7 @@ class VoiceStudio(QDialog):
             lambda enabled: self.settings.setValue("studio/eco", enabled)
         )
         form.addRow(self.eco)
+        self.example_button = button("play", "Повторить пример…", self.repeat_example)
         self.sample_button = button("folder", "Выбрать образец…", self.choose_sample)
         self.sample_info = QLabel()
         self.sample_info.setTextFormat(Qt.PlainText)
@@ -446,6 +448,7 @@ class VoiceStudio(QDialog):
         self.transcript.setFixedHeight(72)
         self.transcript.setPlaceholderText("Точные слова на записи, если известны")
         for widget in (
+            self.example_button,
             self.sample_button,
             self.sample_info,
             self.sample_listen,
@@ -595,6 +598,7 @@ class VoiceStudio(QDialog):
             )
         self.form.setRowVisible(self.speaker, engine in ("silero", "custom"))
         for widget in (
+            self.example_button,
             self.sample_button,
             self.sample_info,
             self.sample_listen,
@@ -668,6 +672,24 @@ class VoiceStudio(QDialog):
             label if key else "Файл, микрофон, дубль или голоса Warcraft III"
         )
         self.sample_listen.setEnabled(bool(key))
+
+    def repeat_example(self):
+        from ui.voice_examples import ExampleDialog
+
+        dialog = ExampleDialog(self)
+        if dialog.exec() == QDialog.Accepted:
+            voice, text, expected = dialog.example
+            if dialog.apply_voice:
+                self.tree.setCurrentItem(None)
+                self.show_profile(voice)
+                self.status.setText(
+                    f"Настройки применены. Для пробы введите строку без роли · {text}"
+                )
+            else:
+                self.generate(
+                    audition=True, pending=[voice.task(text)], expected=expected
+                )
+        dialog.deleteLater()
 
     def choose_sample(self):
         from ui.voice_reference import ReferenceDialog
@@ -986,6 +1008,7 @@ class VoiceStudio(QDialog):
         self.install.setText("Переустановить…" if ready else "Установить движок…")
         self.render.setEnabled(ready and not busy)
         self.preview.setEnabled(ready and not busy)
+        self.example_button.setEnabled(not busy)
         self.cancel.setEnabled(busy and not self.installing)
 
     def setup(self):
@@ -1071,7 +1094,8 @@ class VoiceStudio(QDialog):
         dialog.exec()
         dialog.deleteLater()
 
-    def generate(self, *, audition=False, pending=None):
+    def generate(self, *, audition=False, pending=None, expected=None):
+        self.expected = expected
         try:
             source = self.script.toPlainText()
             if audition:
@@ -1086,7 +1110,7 @@ class VoiceStudio(QDialog):
                 1 if audition or pending else self.variants.value(),
             )
             for task in self.tasks:
-                task["reuse"] = self.reuse.isChecked()
+                task["reuse"] = not expected and self.reuse.isChecked()
             self.audition = audition
             self.player.stop()
             self.sample_player.stop()
@@ -1194,6 +1218,14 @@ class VoiceStudio(QDialog):
             self.sample_player.setSource(QUrl.fromLocalFile(str(self.batch / "0.wav")))
             self.sample_player.play()
             message = f"Проба · {self.tasks[0]['role']} · {self.tasks[0]['text']}"
+            if self.expected:
+                actual = hashlib.sha256((self.batch / "0.wav").read_bytes()).hexdigest()
+                result = (
+                    "WAV совпал побайтно"
+                    if actual == self.expected
+                    else "WAV отличается. Образец и настройки совпали, результат может зависеть от GPU и версий библиотек."
+                )
+                message = f"{self.tasks[0]['role']} · {result}"
         elif self.installing:
             message = "Движок установлен. Можно работать без интернета."
         else:

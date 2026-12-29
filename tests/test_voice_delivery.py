@@ -167,3 +167,36 @@ class VoiceDeliveryTests(unittest.TestCase):
             [bytes(RATE * 2), clipped, clean, clean, clean, clean]
         )
         self.assertEqual(selected, [clean] * 4)
+
+    def test_examples_check_reference_before_using_prompt(self):
+        from unittest.mock import patch
+
+        from core.voice_examples import EXAMPLES, PHRASE, local_example
+        from core.voice_reference import UNIT_PROMPTS
+
+        self.assertEqual(set(EXAMPLES), set(UNIT_PROMPTS))
+        self.assertTrue(all(len(v[-1]) == len(v[-2]) == 64 for v in EXAMPLES.values()))
+        sample = prepare_sample(
+            [(self.audio * 32767).astype("<i2").tobytes()] * 2, unit=True
+        )[0]
+        key = store_sample(self.root, sample)
+        with patch.dict(UNIT_PROMPTS, {"thrall": ([], key, "Один. Два.")}):
+            voice, text, digest = local_example(
+                self.root, "thrall", False, lambda: self.fail()
+            )
+            self.assertEqual(text, PHRASE)
+            self.assertEqual(
+                (voice.seed, voice.emotion, voice.growl, voice.timbre),
+                (1, "neutral", 0, 0),
+            )
+            self.assertEqual(voice.transcript, "Один. Два.")
+            self.assertGreater(voice.end_frame, 0)
+            second, other, checksum = local_example(
+                self.root, "thrall", True, lambda: self.fail()
+            )
+            self.assertEqual(second.emotion, "command")
+            self.assertNotEqual(text, other)
+            self.assertNotEqual(digest, checksum)
+            (self.root / "references" / (key + ".wav")).write_bytes(b"other audio")
+            with self.assertRaises(ValueError):
+                local_example(self.root, "thrall", True, list)

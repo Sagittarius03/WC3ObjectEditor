@@ -324,6 +324,17 @@ class SceneDialog(QDialog):
             row.addWidget(w)
             w.toggled.connect(self.refresh)
         layout.addLayout(row)
+        from ui.voice_blocking import Movement
+
+        self.movement = None
+        try:
+            self.movement = Movement(session.extracted_dir, dialogue)
+        except (ValueError, OSError):
+            pass
+        if self.movement:
+            tabs.addTab(self.movement, "Расстановка и движение")
+            self.movement.changed.connect(self.refresh)
+            self.resize(940, 745)
         self.preview = QPlainTextEdit(readOnly=True)
         layout.addWidget(self.preview, 2)
         self.note = QLabel(
@@ -364,6 +375,8 @@ class SceneDialog(QDialog):
             "captions": self.captions.isChecked(),
         }
         try:
+            if self.movement:
+                self.options["moves"] = self.movement.commands(self.actors)
             code, _ = scene_action(
                 self.dialogue.lines, self.actors, self.prefix, **self.options
             )
@@ -388,6 +401,8 @@ class SceneDialog(QDialog):
         for role, (unit, gesture) in self.actors.items():
             self.saved[role] = {"unit": unit, "gesture": gesture}
         self.studio.settings.setValue(self.key, json.dumps(self.saved))
+        if self.movement:
+            self.movement.setEnabled(False)
         QApplication.clipboard().setText(code)
         for w in (self.table, self.cues, self.camera, self.captions, self.add):
             w.setEnabled(False)

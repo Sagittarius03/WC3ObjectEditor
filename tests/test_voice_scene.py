@@ -128,3 +128,20 @@ class SceneTests(unittest.TestCase):
         for invalid in ([], [(target, "head")] * 2, [("u()", "head"), (None, "body")]):
             with self.assertRaises(ValueError):
                 scene_action(self.lines, actors, "Scene_Look", looks=invalid)
+
+    def test_blocking_uses_the_selected_actor_at_each_line(self):
+        actor = self.actors["chief"][0]
+        moves = {0: {actor: ("place", -50, 30)}, 1: {actor: ("move", 128, 64)}}
+        code, _ = scene_action(self.lines, self.actors, "Scene_Path", moves=moves)
+        self.assertIn(f"SetUnitPosition({actor}, -50.0, 30.0)", code)
+        self.assertIn(f'IssuePointOrder({actor}, "move", 128.0, 64.0)', code)
+        self.assertLess(code.index("SetUnitPosition"), code.index("StartSound"))
+        self.assertLess(code.index("TriggerSleepAction"), code.index("IssuePointOrder"))
+        for bad in [
+            {0: {"u()": ("move", 1, 1)}},
+            {2: moves[0]},
+            {1: {actor: ("move", float("nan"), 1)}},
+            {1: {actor: ("bad", 10, 10)}},
+        ]:
+            with self.assertRaises(ValueError):
+                scene_action(self.lines, self.actors, "Scene_Path", moves=bad)

@@ -91,7 +91,15 @@ def placed_units(script):
 
 
 def scene_action(
-    lines, actors, prefix, *, translated=False, camera=False, captions=True, looks=None
+    lines,
+    actors,
+    prefix,
+    *,
+    translated=False,
+    camera=False,
+    captions=True,
+    looks=None,
+    moves=None,
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
@@ -100,6 +108,9 @@ def scene_action(
     files = {}
     if looks is not None and len(looks) != len(lines):
         raise ValueError("Число направлений взгляда не совпадает с числом реплик.")
+    moves = moves or {}
+    if any(type(i) is not int or not 0 <= i < len(lines) for i in moves):
+        raise ValueError("Неизвестная реплика маршрута.")
     for i, line in enumerate(lines):
         role = line.task["role"]
         unit, animation = actors[role]
@@ -115,6 +126,18 @@ def scene_action(
             raise ValueError("Для сцены нужны все дубли.")
         name = files.setdefault(line.path, f"{prefix}_{len(files) + 1:03}.wav")
         ms = max(1, round(line.frames * 1000 / RATE))
+        for actor, (action, x, y) in moves.get(i, {}).items():
+            if (
+                not UNIT.fullmatch(actor)
+                or not any(actor == a[0] for a in actors.values())
+                or action not in ("place", "move")
+                or not (-100000 <= x <= 100000 and -100000 <= y <= 100000)
+            ):
+                raise ValueError("Проверьте юнита и координаты маршрута.")
+            if action == "place":
+                code.append(f"call SetUnitPosition({actor}, {x:.1f}, {y:.1f})")
+            else:
+                code.append(f'call IssuePointOrder({actor}, "move", {x:.1f}, {y:.1f})')
         target, mode = looks[i] if looks else (None, "head")
         if target:
             if (
