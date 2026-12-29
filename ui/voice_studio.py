@@ -176,10 +176,20 @@ def heading(text):
 
 
 class VoiceStudio(QDialog):
-    def __init__(self, parent=None, add_to_map=None, *, root=None):
+    def __init__(
+        self,
+        parent=None,
+        add_to_map=None,
+        *,
+        root=None,
+        session=None,
+        apply_assets=None,
+    ):
         super().__init__(parent)
         self.root = root or studio_root()
         self.add_to_map = add_to_map
+        self.session = session
+        self.apply_assets = apply_assets
         self.setWindowTitle("Студия озвучки")
         self.resize(1110, 702)
         self.settings = QSettings("wc3tools", "map_editor")
@@ -379,6 +389,9 @@ class VoiceStudio(QDialog):
             self.add.setToolTip("Откройте карту и запустите студию из неё")
         listen.addWidget(self.export)
         listen.addWidget(self.add)
+        self.response = button("unit", "Ответ…", self.assign_response)
+        self.response.setToolTip("Заменить ответ юнита в открытой карте")
+        listen.addWidget(self.response)
         work.addLayout(listen)
 
         settings = QVBoxLayout(right)
@@ -1234,6 +1247,7 @@ class VoiceStudio(QDialog):
         self.export.setEnabled(bool(self.path))
         self.play.setEnabled(bool(self.path))
         self.add.setEnabled(bool(self.add_to_map and self.path))
+        self.response.setEnabled(bool(self.apply_assets and self.path))
 
     def reuse_text(self):
         if self.takes.currentItem():
@@ -1283,6 +1297,13 @@ class VoiceStudio(QDialog):
                 self.status.setText(f"Сохранено в {path}")
             except OSError as exc:
                 self.status.setText(str(exc))
+
+    def assign_response(self):
+        from ui.voice_binding import ResponseDialog
+
+        dialog = ResponseDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def insert(self):
         try:

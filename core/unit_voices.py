@@ -163,3 +163,29 @@ def unit_catalogue(paths, lang, db=None):
         raise ValueError("Не найдена база стандартных объектов WC3.")
     sets = load_sets(tuple((str(p), Path(p).stat().st_mtime_ns) for p in paths))
     return unit_rows(db, sets, lang)
+
+
+def map_units(units, db):
+    if db is None:
+        return units
+    sets = {u.sound.casefold(): u.clips for u in units}
+    indexed = {u.rawcode: u for u in units}
+    for row in db.list_modified_standard("unit") + db.list_custom("unit"):
+        oid = row.object_id
+        indexed.pop(oid, None)
+        sound = str(db.effective_value("unit", oid, "usnd") or "")
+        clips = sets.get(sound.casefold())
+        if clips:
+            race = db.effective_value("unit", oid, "urac")
+            indexed[oid] = UnitVoice(
+                oid,
+                race if race in RACES else "other",
+                row.display_name,
+                row.icon_path,
+                sound,
+                clips,
+            )
+    return sorted(
+        indexed.values(),
+        key=lambda u: (list(RACES).index(u.race), u.label.casefold(), u.rawcode),
+    )

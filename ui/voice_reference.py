@@ -71,7 +71,82 @@ class ArchiveJob(QRunnable):
             self.result.done.emit(data, "")
 
 
-class ReferenceDialog(QDialog):
+class UnitTreeMixin:
+    def build_tree(self, parent, left):
+        self.icons = getattr(parent, "game_icons", None)
+        self.units = {}
+        self.groups = {}
+        self.lang = language()
+        title = QLabel("Warcraft III  ·  Юниты")
+        title.setStyleSheet("font-weight:600;font-size:15px")
+        left.addWidget(title)
+        self.search = QLineEdit(placeholderText="Имя персонажа или код юнита…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.filter)
+        left.addWidget(self.search)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Персонаж", "Реплик"])
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.tree.setIconSize(QSize(27, 27))
+        self.tree.setUniformRowHeights(True)
+        self.tree.setStyleSheet("QTreeWidget::item {min-height:31px; padding:1px 3px}")
+        self.tree.currentItemChanged.connect(self.select_unit)
+        if self.icons:
+            self.icons.signals.loaded.connect(self.redraw_icons)
+        left.addWidget(self.tree, 1)
+
+    def redraw_icons(self, *_):
+        self.tree.viewport().update()
+
+    def filter(self, text):
+        query = text.strip().casefold()
+        for folder in self.groups.values():
+            visible = 0
+            for i in range(folder.childCount()):
+                item = folder.child(i)
+                hide = query not in item.toolTip(0).casefold()
+                item.setHidden(hide)
+                visible += int(not hide)
+                if hide and self.tree.currentItem() is item:
+                    self.tree.setCurrentItem(None)
+            folder.setHidden(not visible)
+            if query:
+                folder.setExpanded(bool(visible))
+
+    def populate(self, data):
+        self.tree.clear()
+        self.units = {u.rawcode: u for u in data}
+        self.groups = {}
+        for u in data:
+            if u.race not in self.groups:
+                folder = QTreeWidgetItem(self.tree, [race_label(u.race, self.lang)])
+                folder.setIcon(0, icon("folder"))
+                self.groups[u.race] = folder
+            folder = self.groups[u.race]
+            cols = [u.label, str(len(u.clips))]
+            if self.icons and u.art:
+                item = _ObjectTreeItem(folder, cols, u.art, self.icons)
+            else:
+                item = QTreeWidgetItem(folder, cols)
+                item.setIcon(0, icon("unit"))
+            item.setData(0, Qt.UserRole, u.rawcode)
+            item.setTextAlignment(1, Qt.AlignCenter)
+            item.setToolTip(
+                0, f"{u.label} · {u.rawcode} · {u.sound} · {folder.text(0)}"
+            )
+        if self.groups:
+            next(iter(self.groups.values())).setExpanded(True)
+        self.filter(self.search.text())
+        self.index_status.setText(
+            f"Юнитов с репликами — {len(data)}"
+            if data
+            else "Укажите папку игры с классическими MPQ в настройках."
+        )
+
+
+class ReferenceDialog(UnitTreeMixin, QDialog):
     def __init__(self, parent, root, take=None):
         super().__init__(parent)
         self.setWindowTitle("Образец голоса")
@@ -105,30 +180,8 @@ class ReferenceDialog(QDialog):
             box.addWidget(btn)
             return btn
 
-        self.icons = getattr(parent, "game_icons", None)
-        self.units = {}
-        self.groups = {}
-        self.lang = language()
-        title = QLabel("Warcraft III  ·  Юниты")
-        title.setStyleSheet("font-weight:600;font-size:15px")
-        left.addWidget(title)
-        self.search = QLineEdit(placeholderText="Имя персонажа или код юнита…")
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self.filter)
-        left.addWidget(self.search)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Персонаж", "Реплик"])
-        self.tree.header().setStretchLastSection(False)
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.tree.setIconSize(QSize(27, 27))
-        self.tree.setUniformRowHeights(True)
-        self.tree.setStyleSheet("QTreeWidget::item {min-height:31px; padding:1px 3px}")
-        self.tree.currentItemChanged.connect(self.select_unit)
+        self.build_tree(parent, left)
         self.tree.itemDoubleClicked.connect(self.choose_game)
-        if self.icons:
-            self.icons.signals.loaded.connect(self.redraw_icons)
-        left.addWidget(self.tree, 1)
         self.group = QComboBox()
         self.group.setToolTip(
             "Для более однородного образца попробуйте только обычные ответы или только боевые команды."
@@ -216,9 +269,6 @@ class ReferenceDialog(QDialog):
             self.job = job
         QThreadPool.globalInstance().start(job)
 
-    def redraw_icons(self, *_):
-        self.tree.viewport().update()
-
     def group_changed(self, *_):
         selected = set(self.group.currentData() or [])
         for i in range(self.lines.count()):
@@ -265,51 +315,6 @@ class ReferenceDialog(QDialog):
         self.group.blockSignals(False)
         self.toggle_lines()
         self.update_actions()
-
-    def filter(self, text):
-        query = text.strip().casefold()
-        for folder in self.groups.values():
-            visible = 0
-            for i in range(folder.childCount()):
-                item = folder.child(i)
-                hide = query not in item.toolTip(0).casefold()
-                item.setHidden(hide)
-                visible += int(not hide)
-                if hide and self.tree.currentItem() is item:
-                    self.tree.setCurrentItem(None)
-            folder.setHidden(not visible)
-            if query:
-                folder.setExpanded(bool(visible))
-
-    def populate(self, data):
-        self.tree.clear()
-        self.units = {u.rawcode: u for u in data}
-        self.groups = {}
-        for u in data:
-            if u.race not in self.groups:
-                folder = QTreeWidgetItem(self.tree, [race_label(u.race, self.lang)])
-                folder.setIcon(0, icon("folder"))
-                self.groups[u.race] = folder
-            folder = self.groups[u.race]
-            cols = [u.label, str(len(u.clips))]
-            if self.icons and u.art:
-                item = _ObjectTreeItem(folder, cols, u.art, self.icons)
-            else:
-                item = QTreeWidgetItem(folder, cols)
-                item.setIcon(0, icon("unit"))
-            item.setData(0, Qt.UserRole, u.rawcode)
-            item.setTextAlignment(1, Qt.AlignCenter)
-            item.setToolTip(
-                0, f"{u.label} · {u.rawcode} · {u.sound} · {folder.text(0)}"
-            )
-        if self.groups:
-            next(iter(self.groups.values())).setExpanded(True)
-        self.filter(self.search.text())
-        self.index_status.setText(
-            f"Юнитов с репликами — {len(data)}"
-            if data
-            else "Укажите папку игры с классическими MPQ в настройках."
-        )
 
     def completed(self, result, error):
         if error or result is None:

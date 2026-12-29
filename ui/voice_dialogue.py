@@ -125,6 +125,10 @@ class DialogueDialog(QDialog):
         self.render = QPushButton("Озвучить недостающие")
         self.render.clicked.connect(self.generate)
         top.addWidget(self.render)
+        self.actors = QPushButton("Актёры…")
+        self.actors.clicked.connect(self.open_scene)
+        self.actors.setToolTip("Назначить юнитов и подготовить сцену для триггера")
+        top.addWidget(self.actors)
         layout.addLayout(top)
         self.table = QTableWidget(len(tasks), 6)
         self.table.setHorizontalHeaderLabels(
@@ -271,6 +275,9 @@ class DialogueDialog(QDialog):
             self.total += line.frames + round(line.pause * RATE / 1000)
         self.ready = not missing
         self.add.setEnabled(self.ready and bool(self.studio.add_to_map))
+        self.actors.setEnabled(
+            self.ready and bool(getattr(self.studio, "apply_assets", None))
+        )
         self.summary.setText(
             f"Реплик — {len(self.lines)}    ·    Готово — {len(self.lines) - missing}    ·    {timestamp(self.total)}"
         )
@@ -334,6 +341,14 @@ class DialogueDialog(QDialog):
                 )
                 self.caption.setText(f"{line.task['role']} · {text}")
                 break
+
+    def open_scene(self):
+        from ui.voice_binding import SceneDialog
+
+        self.player.stop()
+        dialog = SceneDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def insert(self):
         name, ok = QInputDialog.getText(

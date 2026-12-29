@@ -1,10 +1,15 @@
 """Voice clips imported into the map and their trigger actions."""
 
 import re
+import shutil
 import wave
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
 
+from core.map_file_import import import_assets
 from core.release_optimizer import read_import_table
+from core.voice_dialogue import RATE, Line
 
 VOICE_PATH = re.compile(r"Voice\\[a-z0-9_ -]+\.wav", re.IGNORECASE | re.ASCII)
 UNIT = re.compile(r"gg_unit_[A-Za-z0-9_]+")
@@ -79,3 +84,102 @@ def sound_action(name, duration, *, unit=None, point=None, volume=100, cjass=Fal
     if cjass:
         lines = [line.partition(" ")[2] + ";" for line in lines]
     return "\n".join(lines)
+
+
+def placed_units(script):
+    return sorted(set(re.findall(r"(?m)^\s*unit\s+(gg_unit_[A-Za-z0-9_]+)\b", script)))
+
+
+def scene_action(
+    lines, actors, prefix, *, translated=False, camera=False, captions=True
+):
+    """Return JASS and the exact import names used by its sound actions."""
+    if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
+        raise ValueError("Проверьте название и реплики сцены.")
+    code = []
+    files = {}
+    for line in lines:
+        role = line.task["role"]
+        unit, animation = actors[role]
+        if (unit is not None and not UNIT.fullmatch(unit)) or animation not in (
+            "",
+            "talk",
+            "stand",
+            "attack",
+            "spell",
+        ):
+            raise ValueError("Проверьте актёра и жест.")
+        if not line.path or not line.frames:
+            raise ValueError("Для сцены нужны все дубли.")
+        name = files.setdefault(line.path, f"{prefix}_{len(files) + 1:03}.wav")
+        ms = max(1, round(line.frames * 1000 / RATE))
+        if unit and camera:
+            code.append(
+                f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), 0.50)"
+            )
+        if unit and animation:
+            code.append(f'call SetUnitAnimation({unit}, "{animation}")')
+        text = (line.translation if translated else line.subtitle).strip()
+        if captions and text:
+            label = f"{role}: {text}".replace("\\", "\\\\").replace('"', '\\"')
+            label = "|n".join(label.splitlines())
+            if len(label.encode()) > 900 or "\0" in label:
+                raise ValueError("Сократите субтитры для триггера.")
+            code.append(
+                f'call DisplayTimedTextToPlayer(GetLocalPlayer(), 0.0, 0.0, {ms / 1000:.3f}, "{label}")'
+            )
+        code.append(sound_action("Voice\\" + name, ms, unit=unit))
+        code.append(f"call TriggerSleepAction({(ms + line.pause) / 1000:.3f})")
+        if unit and animation:
+            code.append(f"call ResetUnitAnimation({unit})")
+    return "\n".join(code), files
+
+
+def _install(session, folder, replace=False):
+    def conflict(source, target, allowed):
+        if replace and allowed and source.is_file():
+            return "replace"
+        raise FileExistsError(f"В карте уже есть {target.name}.")
+
+    root = session.extracted_dir
+    changes = import_assets(root, root, [folder], Event(), lambda *_: None, conflict)
+    session.register_imports(changes.added, changes.removed)
+    return changes.added
+
+
+def import_scene(session, lines, actors, prefix, **options):
+    code, files = scene_action(lines, actors, prefix, **options)
+    with TemporaryDirectory(dir=session.work_dir) as tmp:
+        folder = Path(tmp) / "Voice"
+        folder.mkdir()
+        for path, name in files.items():
+            shutil.copyfile(path, folder / name)
+        for line in lines:
+            check = Line(line.task)
+            check.bind(folder / files[line.path])
+            if check.frames != line.frames:
+                raise ValueError("Дубль изменился. Откройте монтаж заново.")
+        _install(session, folder)
+    return code
+
+
+def assign_response(session, path, unit, target, *, replace=False):
+    parts = target.replace("/", "\\").split("\\")
+    if (
+        not any(name == target for _, name, _ in unit.clips)
+        or parts[0].casefold() not in ("units", "sound", "buildings")
+        or not target.lower().endswith(".wav")
+        or any(
+            not re.fullmatch(r"[A-Za-z0-9_ -]+(?:\.[A-Za-z0-9_ -]+)*", p)
+            or p.strip() != p
+            or not p
+            for p in parts
+        )
+    ):
+        raise ValueError("Нужен стандартный WAV из набора юнита.")
+    with TemporaryDirectory(dir=session.work_dir) as tmp:
+        file = Path(tmp).joinpath(*parts)
+        file.parent.mkdir(parents=True)
+        shutil.copyfile(path, file)
+        Line({}).bind(file)
+        return _install(session, Path(tmp) / parts[0], replace)[0]

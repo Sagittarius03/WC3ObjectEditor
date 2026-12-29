@@ -1,0 +1,349 @@
+"""Map-specific voice assignments and dialogue staging."""
+
+import hashlib
+import json
+import wave
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from PySide6.QtCore import Qt, QThreadPool, QUrl
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from core.release_optimizer import read_import_table
+from core.trigger_project import decode
+from core.unit_voices import map_units
+from core.voice_map import assign_response, import_scene, placed_units, scene_action
+from core.voice_reference import extract_clips
+from ui.voice_reference import ArchiveJob, UnitTreeMixin, _game_index
+
+ACTIONS = {
+    "what": "Выбор",
+    "yes": "Приказ",
+    "yesattack": "Атака",
+    "ready": "Готовность",
+    "pissed": "Повторный выбор",
+    "warcry": "Боевой клич",
+    "death": "Гибель",
+    "attack": "Атака",
+    "move": "Движение",
+}
+
+
+class ResponseDialog(UnitTreeMixin, QDialog):
+    def __init__(self, studio):
+        super().__init__(studio)
+        self.studio = studio
+        self.setWindowTitle("Ответ юнита в карте")
+        self.resize(890, 570)
+        main = QHBoxLayout(self)
+        left = QVBoxLayout()
+        main.addLayout(left, 4)
+        self.build_tree(studio, left)
+        self.index_status = QLabel("Читаю архивы игры…")
+        self.index_status.setWordWrap(True)
+        left.addWidget(self.index_status)
+        right = QVBoxLayout()
+        main.addLayout(right, 5)
+        self.header = QLabel("Выберите юнита и ответ для замены")
+        right.addWidget(self.header)
+        self.responses = QListWidget()
+        self.responses.setSpacing(3)
+        self.responses.currentRowChanged.connect(self.target_changed)
+        right.addWidget(self.responses)
+        self.details = QLabel()
+        self.details.setTextFormat(Qt.PlainText)
+        self.details.setWordWrap(True)
+        self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        right.addWidget(self.details)
+        self.temp = TemporaryDirectory(ignore_cleanup_errors=True)
+        self.player = QMediaPlayer(self)
+        self.output = QAudioOutput(self)
+        self.player.setAudioOutput(self.output)
+        listen = QHBoxLayout()
+        self.original = QPushButton("Слушать оригинал")
+        self.original.setEnabled(False)
+        self.original.clicked.connect(self.listen_original)
+        dub = QPushButton("Слушать дубль")
+        dub.clicked.connect(lambda: self.play(self.studio.path))
+        stop = QPushButton("Стоп")
+        stop.clicked.connect(self.player.stop)
+        for btn in (self.original, dub, stop):
+            listen.addWidget(btn)
+        right.addLayout(listen)
+        self.assign = QPushButton("Заменить ответ в карте")
+        self.assign.setEnabled(False)
+        self.assign.clicked.connect(self.save)
+        right.addWidget(self.assign)
+        manifest = studio.session.extracted_dir / "war3map.imp"
+        self.existing = (
+            {
+                n.replace("/", "\\").casefold()
+                for flag, n in read_import_table(manifest)[1]
+                if flag not in (5, 8)
+            }
+            if manifest.exists()
+            else set()
+        )
+        self.job = ArchiveJob(_game_index)
+        self.job.result.done.connect(self.loaded, Qt.QueuedConnection)
+        QThreadPool.globalInstance().start(self.job)
+
+    def play(self, path):
+        self.player.stop()
+        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        self.player.play()
+
+    def listen_original(self):
+        clip = self.unit.clips[self.responses.currentRow()]
+        temp = self.temp
+
+        def extract():
+            return clip[1], extract_clips([clip], Path(temp.name) / uuid4().hex)[0]
+
+        self.original.setText("Загрузка…")
+        self.original.setEnabled(False)
+        self.sample_job = ArchiveJob(extract)
+        self.sample_job.result.done.connect(self.sample_loaded, Qt.QueuedConnection)
+        QThreadPool.globalInstance().start(self.sample_job)
+
+    def sample_loaded(self, result, error):
+        self.original.setText("Слушать оригинал")
+        self.original.setEnabled(self.responses.currentRow() >= 0)
+        if error:
+            self.index_status.setText(error)
+        elif self.original.isEnabled() and result[0] == self.target:
+            self.play(result[1])
+
+    def loaded(self, result, error):
+        if error:
+            self.index_status.setText(error)
+            return
+        self.populate(map_units(result[1], getattr(self.studio, "object_db", None)))
+
+    def select_unit(self, item, *_):
+        self.unit = self.units.get(item.data(0, Qt.UserRole)) if item else None
+        self.responses.clear()
+        self.header.setText("Выберите юнита и ответ для замены")
+        if self.unit:
+            self.header.setText(
+                f"{self.unit.label} · {self.unit.rawcode} · {self.unit.sound}"
+            )
+            for action, name, _ in self.unit.clips:
+                label = ACTIONS.get(action.casefold(), action)
+                suffix = "  ·  из карты" if name.casefold() in self.existing else ""
+                self.responses.addItem(
+                    f"{label}   ·   {name.split(chr(92))[-1]}{suffix}"
+                )
+
+    def target_changed(self, index):
+        self.player.stop()
+        self.original.setEnabled(index >= 0 and self.original.text() != "Загрузка…")
+        self.assign.setEnabled(index >= 0)
+        self.details.clear()
+        if index < 0:
+            return
+        self.target = self.unit.clips[index][1]
+        others = [
+            f"{u.label} ({u.rawcode})"
+            for u in self.units.values()
+            if u != self.unit
+            and any(n.casefold() == self.target.casefold() for _, n, _ in u.clips)
+        ]
+        info = "Замена действует на все объекты с этим файлом."
+        if others:
+            info += "\nТакже используют: " + ", ".join(others[:4])
+            if len(others) > 4:
+                info += f" и ещё {len(others) - 4}"
+        self.details.setToolTip("\n".join(others))
+        self.details.setText(self.target + "\n\n" + info)
+
+    def save(self):
+        try:
+            args = (assign_response, self.studio.path, self.unit, self.target)
+            try:
+                self.studio.apply_assets(*args)
+            except FileExistsError:
+                if (
+                    QMessageBox.question(
+                        self,
+                        "Заменить файл?",
+                        f"В карте уже есть {self.target}. Заменить его выбранным дублем?",
+                        QMessageBox.Yes | QMessageBox.No,
+                        QMessageBox.No,
+                    )
+                    != QMessageBox.Yes
+                ):
+                    return
+                self.studio.apply_assets(*args, replace=True)
+        except (OSError, ValueError, wave.Error, EOFError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Ответ юнита", str(exc))
+            return
+        self.studio.status.setText(f"Ответ заменён в карте · {self.target}")
+        self.accept()
+
+
+class SceneDialog(QDialog):
+    def __init__(self, dialogue):
+        super().__init__(dialogue)
+        self.dialogue = dialogue
+        self.studio = dialogue.studio
+        self.setWindowTitle("Актёры диалога")
+        self.resize(800, 610)
+        self.prefix = "Scene_" + uuid4().hex[:10]
+        session = self.studio.session
+        script = session.extracted_dir / "war3map.j"
+        units = placed_units(decode(script.read_bytes())) if script.is_file() else []
+        self.key = (
+            "studio/actors/"
+            + hashlib.sha256(str(session.map_path.resolve()).encode()).hexdigest()
+        )
+        try:
+            self.saved = json.loads(
+                self.studio.settings.value(self.key, "{}", type=str)
+            )
+            if not isinstance(self.saved, dict):
+                self.saved = {}
+        except ValueError:
+            self.saved = {}
+        layout = QVBoxLayout(self)
+        layout.addWidget(
+            QLabel(
+                "Для звука в 3D выберите юнита. Жест зависит от анимаций модели."
+                if units
+                else "В war3map.j нет объявленных gg_unit_*. Доступен закадровый звук."
+            )
+        )
+        self.table = QTableWidget(len(dialogue.roles), 3)
+        self.table.setHorizontalHeaderLabels(["Роль", "Источник звука", "Жест"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        layout.addWidget(self.table)
+        # Keep one list even for large maps with many speaking roles.
+        self.sources = QStandardItemModel(self)
+        self.sources.appendRow(QStandardItem("За кадром · 2D"))
+        db = getattr(self.studio, "object_db", None)
+        labels = {}
+        for unit in units:
+            rawcode = unit[len("gg_unit_") :].rsplit("_", 1)[0]
+            if db and rawcode not in labels:
+                obj = db.get_object("unit", rawcode)
+                labels[rawcode] = obj.display_name if obj else ""
+            name = labels.get(rawcode)
+            item = QStandardItem(f"{name} · {unit}" if name else unit)
+            item.setData(unit, Qt.UserRole)
+            self.sources.appendRow(item)
+        self.rows = {}
+        for i, role in enumerate(dialogue.roles):
+            self.table.setItem(i, 0, QTableWidgetItem(role))
+            source = QComboBox()
+            source.setModel(self.sources)
+            source.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            gesture = QComboBox()
+            for label, value in (
+                ("Без жеста", ""),
+                ("Говорит", "talk"),
+                ("Стоит", "stand"),
+                ("Атакует", "attack"),
+                ("Заклинание", "spell"),
+            ):
+                gesture.addItem(label, value)
+            saved = self.saved.get(role, {})
+            if isinstance(saved, dict):
+                actor = saved.get("unit")
+                if actor and actor not in units:
+                    source.setPlaceholderText("Выберите заново")
+                    source.setCurrentIndex(-1)
+                elif actor:
+                    source.setCurrentIndex(source.findData(actor))
+                gesture.setCurrentIndex(
+                    max(0, gesture.findData(saved.get("gesture", "")))
+                )
+            self.rows[role] = (source, gesture)
+            for col, widget in enumerate((source, gesture), 1):
+                self.table.setCellWidget(i, col, widget)
+                widget.currentIndexChanged.connect(self.refresh)
+        row = QHBoxLayout()
+        self.captions = QCheckBox("Субтитры на выбранном языке")
+        self.captions.setChecked(True)
+        self.camera = QCheckBox("Камера на говорящего")
+        for w in (self.captions, self.camera):
+            row.addWidget(w)
+            w.toggled.connect(self.refresh)
+        layout.addLayout(row)
+        self.preview = QPlainTextEdit(readOnly=True)
+        layout.addWidget(self.preview, 2)
+        self.note = QLabel(
+            "Вставьте JASS в действия триггера после local. Игровые паузы приблизительны."
+        )
+        self.note.setWordWrap(True)
+        layout.addWidget(self.note)
+        self.add = QPushButton("Импортировать реплики и скопировать JASS")
+        self.add.clicked.connect(self.save)
+        layout.addWidget(self.add)
+        self.refresh()
+
+    def refresh(self):
+        self.actors = {}
+        self.add.setEnabled(False)
+        for role, (source, gesture) in self.rows.items():
+            gesture.setEnabled(bool(source.currentData()))
+            if source.currentIndex() < 0:
+                self.preview.setPlainText(
+                    f"Юнит для роли «{role}» больше не найден. Выберите источник."
+                )
+                return
+            self.actors[role] = (source.currentData(), gesture.currentData())
+        self.options = {
+            "translated": bool(self.dialogue.language.currentIndex()),
+            "camera": self.camera.isChecked(),
+            "captions": self.captions.isChecked(),
+        }
+        try:
+            code, _ = scene_action(
+                self.dialogue.lines, self.actors, self.prefix, **self.options
+            )
+        except ValueError as exc:
+            self.preview.setPlainText(str(exc))
+            return
+        self.preview.setPlainText(code)
+        self.add.setEnabled(True)
+
+    def save(self):
+        try:
+            code = self.studio.apply_assets(
+                import_scene,
+                self.dialogue.lines,
+                self.actors,
+                self.prefix,
+                **self.options,
+            )
+        except (OSError, ValueError, wave.Error, EOFError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Импорт сцены", str(exc))
+            return
+        for role, (unit, gesture) in self.actors.items():
+            self.saved[role] = {"unit": unit, "gesture": gesture}
+        self.studio.settings.setValue(self.key, json.dumps(self.saved))
+        QApplication.clipboard().setText(code)
+        for w in (self.table, self.camera, self.captions, self.add):
+            w.setEnabled(False)
+        self.note.setText(
+            "Реплики импортированы. Вставьте скопированный код в действия триггера и сохраните карту."
+        )

@@ -4243,18 +4243,25 @@ class MainWindow(QMainWindow):
         from ui.voice_studio import VoiceStudio
         from core.voice_studio import import_take
 
-        def add_to_map(path, *, dialogue_name=None):
-            if (self.session is None or self._open_task is not None
+        session = self.session
+
+        def apply_assets(operation, *args, **kwargs):
+            if (self.session is not session or session is None or self._open_task is not None
                     or self._save_task is not None or self._file_import_busy()):
                 raise ValueError("Дождитесь завершения операций с картой.")
-            name = import_take(self.session, path, dialogue_name=dialogue_name)
+            name = operation(session, *args, **kwargs)
             self.session._asset_revision = getattr(self.session, "_asset_revision", 0) + 1
             self._dirty = True
             self._update_title()
             self._refresh_warmed_assets()
             return name
 
-        dialog = VoiceStudio(self, add_to_map if self.session else None)
+        def add_to_map(path, **kwargs):
+            return apply_assets(import_take, path, **kwargs)
+
+        dialog = VoiceStudio(self, add_to_map if session else None,
+                             session=session, apply_assets=apply_assets if session else None)
+        dialog.object_db = self.db
         dialog.game_icons = self.icons or IconCache(
             dialog.root / "game-icons", self.app_settings.discovered_game_mpqs())
         self._show_tool("voice", dialog)

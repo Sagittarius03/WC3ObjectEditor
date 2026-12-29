@@ -1,7 +1,5 @@
 """Choose a map voice, placement and volume in the trigger editor."""
 
-import re
-
 from PySide6.QtCore import QUrl
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -17,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.voice_map import sound_action
+from core.voice_map import placed_units, sound_action
 
 
 class VoiceActionDialog(QDialog):
@@ -46,9 +44,7 @@ class VoiceActionDialog(QDialog):
         self.mode.addItem("Для всех игроков · 2D", "global")
         self.mode.addItem("Юнит события · 3D", "event")
         self.mode.addItem("Точка на карте · 3D", "point")
-        units = sorted(
-            set(re.findall(r"(?m)^\s*unit\s+(gg_unit_[A-Za-z0-9_]+)\b", script))
-        )
+        units = placed_units(script)
         if units:
             self.mode.addItem("Размещённый юнит · 3D", "unit")
         form.addRow("Источник", self.mode)
