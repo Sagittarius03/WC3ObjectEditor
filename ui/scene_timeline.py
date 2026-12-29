@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
     QComboBox,QCheckBox,
     QDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QMenu,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -64,7 +66,7 @@ class Tracks(QAbstractScrollArea):
         self.hits = []
         self.setMinimumHeight(228)
         self.setToolTip(
-            "Щелчок — курсор. Перетащите ромб, чтобы сдвинуть ключ. Двойной щелчок по дорожке — новый ключ."
+            "Перетащите ромб для сдвига ключа. Shift привязывает к границам клипов. Двойной щелчок по дорожке добавляет ключ."
         )
 
     def resizeEvent(self, event):
@@ -289,10 +291,22 @@ class Tracks(QAbstractScrollArea):
                         + round((event.position().x() - x) / self.scale),
                     ),
                 )
+                if self.ed.snap.isChecked() or event.modifiers() & Qt.ShiftModifier:
+                    start = self.snap_time(start, exclude=i)
                 self.clip_drag = (i, x, start)
                 self.viewport().update()
             else:
-                self.ed.seek(self.at(event.position().x()))
+                t = self.at(event.position().x())
+                if self.ed.snap.isChecked() or event.modifiers() & Qt.ShiftModifier:
+                    t = self.snap_time(t)
+                self.ed.seek(t)
+
+    def snap_time(self, t, exclude=None):
+        limit = min(self.ed.limit, 86400000) if exclude is None else 86400000
+        points = (p for i, span in enumerate(self.ed.times) if i != exclude
+                  for p in span if p <= limit)
+        nearest = min(points, key=lambda p: abs(t - p), default=t)
+        return nearest if abs(nearest - t) * self.scale <= 8 else t
 
     def mouseReleaseEvent(self, event):
         if self.clip_drag:
@@ -389,6 +403,24 @@ class SceneTimeline(QWidget):
         self.picker.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.picker.activated.connect(self.pick_key)
         tools.addWidget(self.picker, 1)
+        self.picker.setAccessibleName("Ключи по времени")
+        self.key_menu = QMenu(self)
+        key_button = QPushButton("Ключи")
+        key_button.setAutoDefault(False)
+        key_button.setMenu(self.key_menu)
+        tools.addWidget(key_button)
+        self.previous_key = self.key_menu.addAction("Предыдущий ключ", lambda: self.navigate(-1))
+        self.next_key = self.key_menu.addAction("Следующий ключ", lambda: self.navigate(1))
+        self.copy_key = self.key_menu.addAction("Копировать к курсору", self.copy_to_cursor)
+        self.shift_keys = self.key_menu.addAction("Сдвинуть от курсора до конца…", self.shift_from_cursor)
+        for command, shortcut in [(self.previous_key, "Alt+Left"), (self.next_key, "Alt+Right"),
+                                  (self.copy_key, "Ctrl+D")]:
+            command.setShortcut(shortcut)
+            command.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+            self.addAction(command)
+        self.key_menu.addSeparator()
+        self.snap = self.key_menu.addAction("Привязка к границам клипов")
+        self.snap.setCheckable(True)
         self.back = button(
             tools, "Отменить", lambda: self.restore(self.undo, self.redo)
         )
@@ -508,6 +540,7 @@ class SceneTimeline(QWidget):
         )
         self.pause.valueChanged.connect(self.change_pause)
         self.kind.currentIndexChanged.connect(self.fields)
+        self.value.activated.connect(self.buttons)
         self.pending = None
         self.player.mediaStatusChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.position)
@@ -709,9 +742,8 @@ class SceneTimeline(QWidget):
         self.picker.clear()
         self.picker.addItem("Выбрать ключ…")
         for i, key in sorted(enumerate(self.keys), key=lambda pair: pair[1].time):
-            self.picker.addItem(
-                f"{clock(key.time)} · {KINDS[key.kind]} · {key.role or key.value}", i
-            )
+            detail = key.role or key.value or f"({key.x}, {key.y})"
+            self.picker.addItem(f"{clock(key.time)} · {KINDS[key.kind]} · {detail}", i)
 
     def pick_key(self, index):
         if index:
@@ -719,6 +751,74 @@ class SceneTimeline(QWidget):
         else:
             self.selected = None
             self.buttons()
+
+    def navigate(self, direction):
+        if not self.keys:
+            return
+        self.stop()
+        # Use the same stable ordering as the combo, including simultaneous keys.
+        indices = [self.picker.itemData(i) for i in range(1, self.picker.count())]
+        if direction < 0:
+            indices.reverse()
+        t = self.time.value()
+        if self.selected is not None and self.keys[self.selected].time == t:
+            i = (indices.index(self.selected) + 1) % len(indices)
+            self.select(indices[i])
+        else:
+            self.select(next((i for i in indices if (self.keys[i].time - t) * direction > 0), indices[0]))
+
+    @staticmethod
+    def channel(key):
+        if key.kind in ("camera", "frame", "preset"):
+            return key.time, "camera"
+        if key.kind in ("move", "place"):
+            return key.time, "move", key.role
+        if key.kind == "animation":
+            return key.time, key.kind, key.role
+        return key.time, key.kind, key.role, key.value
+
+    def copy_to_cursor(self):
+        if self.selected is None:
+            return
+        self.stop()
+        t = self.time.value()
+        if t > 86400000:
+            self.hint.setText("Поставьте курсор в пределах первых суток.")
+            return
+        key = replace(self.keys[self.selected], time=t)
+        if any(self.channel(key) == self.channel(other) for other in self.keys):
+            self.hint.setText("Здесь уже есть такой ключ. Переместите курсор на свободную отметку.")
+            return
+        self.edit(None, key)
+        self.select(self.selected)
+
+    def shift_from_cursor(self):
+        self.stop()
+        start = self.time.value()
+        times = [k.time for k in self.keys if k.time >= start]
+        if not times:
+            self.hint.setText("За курсором нет ключей. Переместите курсор влево.")
+            return
+        delta, ok = QInputDialog.getInt(
+            self, "Сдвиг ключей", f"Ключей от {clock(start)} до конца · {len(times)}\n"
+            "Сдвиг в мс (минус — раньше). Реплики останутся на месте.",
+            0, -min(times), 86400000 - max(times), 100,
+        )
+        if not ok or not delta:
+            return
+        keys = [replace(k, time=k.time + delta) if k.time >= start else k for k in self.keys]
+        fixed = {self.channel(k) for k in self.keys if k.time < start}
+        if any(self.channel(new) in fixed for old, new in zip(self.keys, keys) if old.time >= start):
+            self.hint.setText("Сдвиг наложит ключ на занятое место. Выберите другой интервал.")
+            return
+        end = scene_length(self.times, keys, self.sounds)
+        if any(k.time >= end for k in keys):
+            self.hint.setText("Ключ выйдет за конец сцены. Увеличьте паузу после последней реплики.")
+            return
+        self.remember()
+        self.keys = keys
+        self.sync()
+        self.seek(max(0, start + delta))
 
     def buttons(self):
         self.picker.setCurrentIndex(
@@ -730,6 +830,9 @@ class SceneTimeline(QWidget):
         )
         self.apply.setEnabled(self.selected is not None and valid)
         self.delete.setEnabled(self.selected is not None)
+        self.copy_key.setEnabled(self.selected is not None)
+        for command in (self.previous_key, self.next_key, self.shift_keys):
+            command.setEnabled(bool(self.keys))
         mode, x, y = self.sources[self.index]
         self.origin.setText(
             {"role": "От роли…", "global": "За кадром…", "point": "Точка…"}[mode]
@@ -772,7 +875,7 @@ class SceneTimeline(QWidget):
             self.source.setCurrentIndex(max(0, self.source.findData(k.role)))
         elif k.role:
             self.role.setCurrentText(k.role)
-        self.value.setCurrentIndex(max(0, self.value.findData(k.value)))
+        self.value.setCurrentIndex(self.value.findData(k.value))
         self.duration.setValue(k.duration)
         self.smooth.setChecked(k.smooth)
         self.distance.setValue(k.distance)
@@ -814,6 +917,7 @@ class SceneTimeline(QWidget):
             self.order.copy(),
             self.starts.copy(),
             self.sources.copy(),
+            self.selected, self.index, self.time.value(),
         )
 
     def remember(self):
@@ -824,12 +928,15 @@ class SceneTimeline(QWidget):
     def restore(self, source, dest):
         self.stop()
         dest.append(self.snapshot())
-        self.keys, pauses, self.order, self.starts, self.sources = source.pop()
+        self.keys, pauses, self.order, self.starts, self.sources, selected, self.index, cursor = source.pop()
         self.selected = None
         for i, pause in enumerate(pauses):
             self.dialogue.table.cellWidget(i, 3).setValue(pause)
         self.sync()
         self.select_line(self.index)
+        if selected is not None:
+            self.select(selected)
+        self.seek(cursor)
 
     def edit(self, i, key):
         if i is not None and self.keys[i] == key:

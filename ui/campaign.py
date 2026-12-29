@@ -1,6 +1,6 @@
 """Campaign build progress and cross-chapter bindings."""
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QSignalBlocker
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -16,8 +15,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from core.campaign import build_campaign, candidates, read_script
+from core.campaign import build_campaign, candidates, preview_route, read_script
 from ui.trigger_icons import icon
+from ui.editor_tools import confirm_delete, message
 
 
 class HeroDialog(QDialog):
@@ -43,11 +43,13 @@ class HeroDialog(QDialog):
         add = QPushButton(icon("unit"), "Добавить героя")
         add.clicked.connect(lambda: self.append(""))
         remove = QPushButton(icon("delete"), "Убрать строку")
-        remove.clicked.connect(lambda: self.grid.removeRow(self.grid.currentRow()))
+        remove.clicked.connect(self.remove_binding)
         row.addWidget(add)
         row.addWidget(remove)
         row.addStretch()
         self.grid = QTableWidget(0, len(maps) + 1)
+        self.grid.setAccessibleName("Привязки героев по главам")
+        self.grid.currentCellChanged.connect(lambda row, *_: remove.setEnabled(row >= 0))
         self.grid.setHorizontalHeaderLabels(
             ["Имя для переноса", *[f"{i} · {m.title}" for i, m in enumerate(maps, 1)]]
         )
@@ -63,11 +65,17 @@ class HeroDialog(QDialog):
             "Список берётся из сохранённого JASS карты. Поддерживаются стандартные вызовы CreateUnit в функциях расстановки. Для переноса нужны одинаковые ID и доступный вызов CustomVictoryBJ в исходной главе."
         )
         hint.setWordWrap(True)
+        self.hint = hint
         box.addWidget(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         box.addWidget(buttons)
+
+    def remove_binding(self):
+        row = self.grid.currentRow()
+        if row >= 0 and confirm_delete(self, "Убрать героя из таблицы переноса во всех главах?"):
+            self.grid.removeRow(row)
 
     def append(self, slot):
         r = self.grid.rowCount()
@@ -120,7 +128,7 @@ class HeroDialog(QDialog):
         try:
             bindings = self.bindings()
         except ValueError as exc:
-            QMessageBox.warning(self, "Герои", str(exc))
+            message(self.hint, str(exc), error=True)
             return
         for chapter, values in zip(self.maps, bindings, strict=True):
             chapter.heroes = values
@@ -163,6 +171,83 @@ class BuildDialog(QDialog):
     def reject(self):
         if not self.job.isRunning():
             super().reject()
+
+
+class RouteDialog(QDialog):
+    def __init__(self, parent, maps, automatic):
+        super().__init__(parent)
+        self.maps = maps
+        self.setWindowTitle("Пробный путь по кампании")
+        self.setWindowIcon(icon("branch"))
+        self.resize(850, 445)
+        layout = QVBoxLayout(self)
+        hint = QLabel(
+            "Отметьте флаги, которые будут истинны при победе в каждой главе. "
+            "Проверяются переходы «Сюжета». Содержимое карт и сохранения не меняются."
+            if automatic else
+            "Автопереходы отключены. Показан возможный путь при их включении. "
+            "Переходы из пользовательского кода здесь не выполняются."
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        self.grid = QTableWidget(len(maps), 4)
+        self.grid.setHorizontalHeaderLabels(["Глава", "Флаг при победе", "Результат", "Следующая глава"])
+        self.grid.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.grid.setSelectionBehavior(QTableWidget.SelectRows)
+        self.grid.setSelectionMode(QTableWidget.SingleSelection)
+        self.grid.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.grid.setAccessibleName("Проверка переходов при победе")
+        for i, chapter in enumerate(maps):
+            title = QTableWidgetItem(chapter.title)
+            title.setToolTip(str(chapter.path))
+            self.grid.setItem(i, 0, title)
+            flag = QTableWidgetItem(chapter.condition or "—")
+            if chapter.condition:
+                flag.setCheckState(Qt.Unchecked)
+                flag.setToolTip(chapter.condition)
+            self.grid.setItem(i, 1, flag)
+            for col in (2, 3):
+                self.grid.setItem(i, col, QTableWidgetItem())
+        layout.addWidget(self.grid, 1)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        layout.addWidget(self.note)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.button(QDialogButtonBox.Close).setText("Закрыть")
+        jump = buttons.addButton("К выбранной главе", QDialogButtonBox.AcceptRole)
+        jump.setIcon(icon("map"))
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.grid.setCurrentCell(0, 1)
+        self.grid.itemChanged.connect(self.update_path)
+        self.update_path()
+
+    def update_path(self):
+        flags = {i for i in range(len(self.maps)) if self.grid.item(i, 1).checkState() == Qt.Checked}
+        try:
+            route = preview_route(self.maps, flags)
+        except ValueError as exc:
+            message(self.note, str(exc), error=True)
+            return
+        positions = {i: rank for rank, i in enumerate(route)}
+        with QSignalBlocker(self.grid):
+            for i, chapter in enumerate(self.maps):
+                result, target = "Пропущена", "—"
+                if i in positions:
+                    rank = positions[i]
+                    result = f"Шаг {rank+1}"
+                    if chapter.condition:
+                        result += " · да" if i in flags else " · нет"
+                    target = "Конец кампании"
+                    if rank + 1 < len(route):
+                        j = route[rank + 1]
+                        target = f"{j+1} · {self.maps[j].title}"
+                self.grid.item(i, 2).setText(result)
+                self.grid.item(i, 3).setText(target)
+                self.grid.item(i, 3).setToolTip(target)
+        message(self.note, f"Глав на пути · {len(route)} из {len(self.maps)}    "
+                f"Пропущено · {len(self.maps)-len(route)}")
 
 
 class StoryDialog(QDialog):
@@ -258,6 +343,7 @@ class StoryDialog(QDialog):
             "Для переноса создайте во всех картах одинаковые переменные udg_ типов boolean или integer. Для развилки достаточно флага в текущей главе. Можно перейти вперёд через главу или закончить кампанию."
         )
         note.setWordWrap(True)
+        self.note = note
         layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -275,9 +361,7 @@ class StoryDialog(QDialog):
             flag = self.routes.cellWidget(i, 1).currentData()
             dest = self.routes.cellWidget(i, 2).currentData() if flag else ""
             if flag is None or dest is None or any(n not in self.shared for n in names):
-                QMessageBox.warning(
-                    self, "Сюжет", "Замените недоступные переходы или переменные."
-                )
+                message(self.note, "Замените недоступные переходы или переменные.", error=True)
                 return
             routes.append((flag, dest))
         self.campaign.variables = {n: self.shared[n] for n in names}

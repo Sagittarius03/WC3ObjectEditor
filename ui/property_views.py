@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from math import isfinite
+import sys
 
 from PySide6.QtCore import QModelIndex, QSize, Qt, QSignalBlocker, QTimer
 from PySide6.QtGui import QColor, QIcon
@@ -128,20 +129,23 @@ class PropertyViews(QWidget):
         if self.selected not in codes:
             self.selected = ""
         with QSignalBlocker(self.tabs), QSignalBlocker(self.categories):
-            while self.tabs.count():
-                self.tabs.removeTab(0)
-            self.categories.clear()
-            width = 120
-            for key in codes:
-                name = tr(CATEGORIES.get(key, key))
-                index = self.tabs.addTab(name)
-                self.tabs.setTabData(index, key)
+            if codes != [self.tabs.tabData(i) for i in range(self.tabs.count())]:
+                while self.tabs.count():
+                    self.tabs.removeTab(0)
+                self.categories.clear()
+                width = 120
+                for key in codes:
+                    name = tr(CATEGORIES.get(key, key))
+                    index = self.tabs.addTab(name)
+                    self.tabs.setTabData(index, key)
+                    QListWidgetItem(name, self.categories)
+                    width = max(width, self.categories.fontMetrics().horizontalAdvance(name) + 40)
+                self.categories.setFixedWidth(width)
+            for index, key in enumerate(codes):
+                name = self.tabs.tabText(index)
                 tip = f"{name} · {counts[key] if key else len(fields)}"
                 self.tabs.setTabToolTip(index, tip)
-                item = QListWidgetItem(name, self.categories)
-                item.setToolTip(tip)
-                width = max(width, self.categories.fontMetrics().horizontalAdvance(name) + 40)
-            self.categories.setFixedWidth(width)
+                self.categories.item(index).setToolTip(tip)
         self.choose(codes.index(self.selected))
         if self.mode == "rpg":
             self.card.bind(self.model._kind, self.model._oid, fields)
@@ -220,6 +224,7 @@ class CharacterPreview(QFrame):
         self.grid.setVerticalSpacing(5)
         self.layout_main.addWidget(self.controls)
         self.spins = {}
+        self.control_keys = None
         self.color = QPushButton()
         self.color.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.color.setToolTip(tr("Цвет модели"))
@@ -238,9 +243,8 @@ class CharacterPreview(QFrame):
     def bind(self, kind, oid, fields):
         if (kind, oid) != (self.kind, self.oid):
             self.name.clear()
-            if self.preview:
-                self.preview.clear()
-                self.model_key = None
+            # ModelPreview.load already cancels the previous generation. Keep
+            # its WebEngine surface alive through rapid selection changes.
         self.kind, self.oid = kind, oid
         self.fields = {}
         for field in fields:
@@ -278,6 +282,11 @@ class CharacterPreview(QFrame):
                 self.preview.hide()
                 self.preview.deleteLater()
             self.preview = ModelPreview(*sources, parent=self, embedded=True)
+            if sys.platform == "win32":
+                # The first WebEngine frame switches its backing surface to
+                # Direct3D. Isolate that switch so Qt keeps the main HWND.
+                self.preview.setAttribute(Qt.WA_DontCreateNativeAncestors)
+                self.preview.setAttribute(Qt.WA_NativeWindow)
             self.layout_main.insertWidget(1, self.preview, 1)
             self.asset_key = sources
             self.model_key = None
@@ -313,6 +322,22 @@ class CharacterPreview(QFrame):
                                           QModelIndex(), self, self.owner.apply_field_edit)
 
     def rebuild_controls(self):
+        quick = [(self.scale_field, "Масштаб")]
+        if self.kind == "unit":
+            quick.extend((self.fields.get(key), label) for key, label in (
+                ("ua1b", "Атака"), ("ua1r", "Дальность"), ("uhpm", "Здоровье"), ("udef", "Защита")))
+        keys = (bool(all(self.rgb_fields)), tuple(f.field_id for f, _ in quick if f))
+        if self.control_keys == keys:
+            for field, _ in quick:
+                if field:
+                    box = self.spins[field.field_id]
+                    with QSignalBlocker(box):
+                        configure = configure_real_spin if field is self.scale_field else configure_int_spin
+                        configure(box, field.meta)
+                        self.set_value(field)
+            self.update_appearance()
+            return
+        self.control_keys = keys
         while self.grid.count():
             widget = self.grid.takeAt(0).widget()
             widget.hide()
@@ -335,10 +360,6 @@ class CharacterPreview(QFrame):
 
         if all(self.rgb_fields):
             add("Цвет", self.color)
-        quick = [(self.scale_field, "Масштаб")]
-        if self.kind == "unit":
-            quick.extend((self.fields.get(key), label) for key, label in (
-                ("ua1b", "Атака"), ("ua1r", "Дальность"), ("uhpm", "Здоровье"), ("udef", "Защита")))
         for field, label in quick:
             if not field:
                 continue
@@ -355,10 +376,15 @@ class CharacterPreview(QFrame):
             box.setToolTip(f"{field.meta.display_name if field.meta else label} ({field.field_id})")
             self.spins[field.field_id] = box
             self.set_value(field)
-            box.valueChanged.connect(lambda v, f=field: self.commit(f, v))
+            box.valueChanged.connect(lambda v, key=field.field_id, source=box: self.commit_current(key, source, v))
             add(label, box)
         self.controls.setVisible(row > 0)
         self.update_appearance()
+
+    def commit_current(self, key, source, value):
+        field = self.fields.get(key)
+        if field is not None and source is self.spins.get(key):
+            self.commit(field, value)
 
     def set_value(self, field):
         box = self.spins.get(field.field_id)

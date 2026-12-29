@@ -10,7 +10,7 @@ from threading import Event
 
 from core.map_file_import import import_assets
 from core.release_optimizer import read_import_table
-from core.scene_timeline import Key, montage, scene_length, schedule
+from core.scene_timeline import Key, montage, scene_length
 from core.voice_dialogue import RATE, Line
 
 VOICE_PATH = re.compile(r"Voice\\[a-z0-9_ -]+\.wav", re.IGNORECASE | re.ASCII)
@@ -167,7 +167,7 @@ def scene_action(
     cameras=None,
     triggers=(),
     spawned=None,
-    skip=False,finish="",waves=(),
+    skip=False, finish="", waves=(), steps=None,
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
@@ -183,7 +183,7 @@ def scene_action(
     extra = defaultdict(list)
     custom_animations = {}
     from core.scene_runtime import runtime,smooth_camera
-    from core.director import orders
+    from core.director import ai_plan, order_body
     smooth_fields={}
     shots={k.time:k for k in keys if isinstance(k,Key) and k.kind in ("preset","frame","camera")}
     changes=set(shots)
@@ -342,7 +342,13 @@ def scene_action(
     if finish:
         if any(k.kind=="trigger" and k.value==finish for k in keys):raise ValueError("Уберите финальный триггер со шкалы, чтобы он запускался только один раз.")
         completion.append(key_action(Key(0,"trigger",value=finish),actors,{},None,triggers))
-    if waves:completion.append(orders(waves))
+    if waves or steps:
+        plan = ai_plan(waves, steps, triggers)
+        if finish and any(step.get("trigger") == finish for step in steps or []):
+            raise ValueError("Финальный триггер уже вызывается в сценарии отрядов. Оставьте один вызов.")
+        # JASS locals precede all executable statements, even with Esc enabled.
+        declarations.extend(plan.declarations)
+        completion.append(order_body(plan))
     declarations.extend(f"local real ev{name}" for name in smooth_fields)
     body=runtime(events,total,skip,cleanup,"\n".join(completion),bool(smooth_fields))
     return "\n".join([*declarations,body]),files
@@ -361,11 +367,12 @@ def _install(session, folder, replace=False):
 
 
 def import_scene(session, lines, actors, prefix, **options):
-    if options.get("keys"):
+    if options.get("keys") or options.get("finish") or options.get("steps"):
         from core.scene_map import resources
 
         options["cameras"], options["triggers"], _ = resources(session.extracted_dir)
-        options["sounds"] = dict(map_voices(session.extracted_dir))
+        if options.get("keys"):
+            options["sounds"] = dict(map_voices(session.extracted_dir))
     code, files = scene_action(lines, actors, prefix, **options)
     if not files:
         return code

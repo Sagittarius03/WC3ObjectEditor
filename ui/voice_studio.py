@@ -1069,14 +1069,19 @@ class VoiceStudio(QDialog):
             default = self.current_voice()
         return dialogue(source, default, self.profiles, self.common)
 
-    def open_dialogue(self, checked=False, *, selected=False):
+    def open_dialogue(self, checked=False, *, selected=False, workspace=False):
         from ui.voice_dialogue import DialogueDialog
 
+        if self.proc:
+            self.status.setText("Дождитесь завершения текущей операции студии.")
+            return
         self.player.stop()
         self.sample_player.stop()
         paths = []
         try:
-            if selected:
+            if workspace:
+                tasks = []
+            elif selected:
                 items = sorted(self.takes.selectedItems(), key=self.takes.row)
                 if not items:
                     return
@@ -1087,7 +1092,7 @@ class VoiceStudio(QDialog):
                     tasks.append(data)
             else:
                 tasks = self.script_tasks(self.script.toPlainText())
-            dialog = DialogueDialog(self, tasks, paths)
+            dialog = DialogueDialog(self, tasks, paths, workspace=workspace)
         except (ValueError, OSError, EOFError, wave.Error) as exc:
             self.status.setText(str(exc))
             return

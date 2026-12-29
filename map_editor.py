@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QToolBar, QStatusBar, QProgressBar, QFileDialog, QMessageBox,
     QInputDialog, QMenu, QDialog, QDialogButtonBox, QCheckBox, QTableWidget,
     QTableWidgetItem, QStyledItemDelegate, QSpinBox, QDoubleSpinBox,
-    QAbstractItemView, QDockWidget, QToolButton, QAbstractItemDelegate,
+    QAbstractItemView, QDockWidget, QToolButton,
     QHeaderView, QTextEdit, QPlainTextEdit, QListWidget, QListWidgetItem,
 )
 
@@ -49,7 +49,7 @@ from core.trigger_project import verify_game_script
 from utils.undo_redo import UndoStack, UndoEntry
 from core.mpq import MPQ, open_mpyq_archive
 from ui.field_preview import HoverPreview, field_icon
-from ui.blp_picker import pick_blp, _blp_pixmap
+from ui.blp_picker import pick_blp
 from utils import asset_cache
 from ui.asset_warmup import AssetWarmup
 from ui.model_preview import invalidate_shared_assets, shared_assets
@@ -70,11 +70,10 @@ from ui.trigger_editor import TriggerEditorDialog, compile_map_script
 from core.api_inventory import audit, LibraryReport
 from ui.field_editors import (
     _guess_editor_kind, configure_int_spin, configure_real_spin,
-    populate_choices, DropdownPickerDialog, FlagsPopupDialog,
+    DropdownPickerDialog, FlagsPopupDialog,
     StringListDialog,
 )
 from utils.mdx_tools import process_mdx_extraction, texture_directory, texture_rules
-from utils.spellcheck import attach_spellchecker
 
 from core import portals
 from core.object_db import (
@@ -2765,7 +2764,7 @@ class MainWindow(QMainWindow):
         self._tool_windows = {}
         self._ref_check_task = None
         self._tree_tasks = {}
-        self._tree_contexts = {}
+        self._tree_preserve_fields = False
         self._tree_snapshots = {}
         self._tree_generation = 0
         self.undo = UndoStack()
@@ -3045,14 +3044,16 @@ class MainWindow(QMainWindow):
 
         self.act_voice = QAction(tr("Студия озвучки…"), self)
         self.act_voice.triggered.connect(self._open_voice_studio)
+        self.act_dialogues = QAction(tr("Диалоги…"), self)
+        self.act_dialogues.triggered.connect(self._open_dialogues)
         self.act_scene = QAction(tr("Катсцены…"), self)
         self.act_scene.triggered.connect(self._open_scene)
         self.act_campaign = QAction(tr("Кампания…"), self)
         self.act_campaign.triggered.connect(lambda: self._open_director(0))
-        self.act_waves = QAction(tr("ИИ · волны…"), self)
+        self.act_waves = QAction(tr("ИИ · волны и отряды…"), self)
         self.act_waves.triggered.connect(lambda: self._open_director(1))
         self._add_workbench_menu(tr("Инструменты"), [
-            self.act_voice, self.act_scene, self.act_campaign, self.act_waves,
+            self.act_voice, self.act_dialogues, self.act_scene, self.act_campaign, self.act_waves,
             self.act_test_map,
             self.act_balance,
             self.act_release_map,
@@ -3296,9 +3297,10 @@ class MainWindow(QMainWindow):
             (self.act_terrain, "terrain", tr("Ландшафт")),
             (self.act_trigger_editor, "triggers", tr("Редактор триггеров")),
             (self.act_voice, "voice", tr("Студия озвучки")),
+            (self.act_dialogues, "dialogue", tr("Диалоги")),
             (self.act_scene, "scene", tr("Катсцены")),
             (self.act_campaign, "campaign", tr("Кампания")),
-            (self.act_waves, "waves", tr("ИИ · волны")),
+            (self.act_waves, "waves", tr("ИИ · волны и отряды")),
             (self.act_notes, "notes", tr("Заметки к карте")),
             (self.act_settings, "settings", tr("Настройки")),
         ):
@@ -4251,6 +4253,10 @@ class MainWindow(QMainWindow):
             return
         self._show_tool("voice", self._make_voice_studio())
 
+    def _open_dialogues(self):
+        self._open_voice_studio()
+        self._tool_windows["voice"].open_dialogue(workspace=True)
+
     def _open_director(self, tab):
         from ui.director import Director
         if not self._raise_tool("director"):
@@ -4971,8 +4977,7 @@ class MainWindow(QMainWindow):
                 src_row = self.db.get_object(kind, src_id)
                 folder = src_row.folder_path if src_row else None
             try:
-                prefix = src_id[:2] if src_id else "X"
-                new_id = self.db.suggest_id(kind, source_id=src_id)  # ← было prefix
+                new_id = self.db.suggest_id(kind, source_id=src_id)
                 self.db.clone_object(kind, src_id, new_id, folder)
                 created.append((kind, new_id))
             except Exception as e:
@@ -5094,8 +5099,14 @@ class MainWindow(QMainWindow):
         obj: ObjectRow = node.data["obj"]
         self._selection = (obj.kind, obj.object_id)
         self.filter_widget.set_kind(obj.kind)
-        if self.db is not None:
+        # Restoring the tree's current index also emits currentChanged. Only a
+        # real object change should destroy an active delegate or RPG draft.
+        if self.db is not None and not self._showing_fields(self._selection):
             self._set_field_object(obj.kind, obj.object_id)
+
+    def _showing_fields(self, selection):
+        model = self.field_model
+        return model._db is self.db and (model._kind, model._oid) == selection
 
     def _on_tree_selection_changed(self, _selected, _deselected):
         self._selections = []
@@ -5177,7 +5188,7 @@ class MainWindow(QMainWindow):
         self._update_clipboard_actions()
         if items:
             self._selection = items[0]
-            if self.db is not None:
+            if self.db is not None and not self._showing_fields(items[0]):
                 k, o = items[0]
                 self._set_field_object(k, o)
 
@@ -5709,10 +5720,6 @@ class MainWindow(QMainWindow):
             self.tree_model.rebuild({})
             return
 
-        saved_expanded = (self._collect_tree_state()
-                          if self._tree_initialized else None)
-        sel = self._selection
-
         raw = self.search_edit.text().strip().lower().replace("ё", "е")
         tokens = [t for t in raw.split() if t]
         kind_filter = self._object_kind()
@@ -5732,18 +5739,17 @@ class MainWindow(QMainWindow):
             tokens, only_mod, only_cus, conditions, logic, self._tree_snapshots)
         task.signals.finished.connect(self._on_tree_load_finished)
         self._tree_tasks[generation] = task
-        self._tree_contexts[generation] = (saved_expanded, sel)
+        # Only the latest generation may apply its result.
+        self._tree_preserve_fields = preserve_selection_fields or reuse_objects
         self._data_pool.start(task)
 
     def _discard_queued_tree_loads(self):
         for generation, task in list(self._tree_tasks.items()):
             if self._data_pool.tryTake(task):
                 self._tree_tasks.pop(generation, None)
-                self._tree_contexts.pop(generation, None)
 
     def _on_tree_load_finished(self, generation, by_kind, snapshots, error):
         self._tree_tasks.pop(generation, None)
-        context = self._tree_contexts.pop(generation, (None, None))
         if generation != self._tree_generation:
             return
         self.progress.setVisible(False)
@@ -5754,7 +5760,12 @@ class MainWindow(QMainWindow):
             return
 
         self._tree_snapshots = snapshots
-        saved_expanded, sel = context
+        # The user may have selected another object or opened a folder while
+        # the worker was reading SQLite. Capture the live view before reset.
+        sel = self._selection
+        saved_expanded = self._collect_tree_state() if self._tree_initialized else None
+        scroll = self.tree.verticalScrollBar().value()
+        same = sel and self._showing_fields(sel)
         self.tree_model.rebuild(by_kind or {}, {k: self.db.list_folders(k) for k in EDITABLE_KINDS})
         if saved_expanded is not None:
             self._restore_tree_state(saved_expanded)
@@ -5764,6 +5775,10 @@ class MainWindow(QMainWindow):
         self._selections = []
         if sel:
             self._select_object(sel[0], sel[1])
+            if same and not self._tree_preserve_fields:
+                self._reload_field_table()
+            elif same:
+                self.tree.verticalScrollBar().setValue(scroll)
 
 
     def _matches_cached(self, obj, conditions, logic, cache):
@@ -6125,6 +6140,8 @@ class MainWindow(QMainWindow):
             self._dirty = True
             self._update_title()
             self._reload_tree(preserve_selection_fields=True)
+            if self._selection in targets:
+                self._reload_field_table()
             self.status.showMessage(f"Применено изменений: {len(changes)}", 4000)
         apply_one.clicked.connect(lambda: apply_rows([table.currentRow()] if table.currentRow() >= 0 else []))
         apply_all.clicked.connect(lambda: apply_rows(list(range(table.rowCount()))))
@@ -6195,6 +6212,8 @@ class MainWindow(QMainWindow):
                     self.field_table.isExpanded(view_index)
 
     def _set_field_object(self, kind, oid):
+        same = self._showing_fields((kind, oid))
+        scroll = self.field_table.verticalScrollBar().value()
         self._capture_field_group_expansion()
         if self._delegate is not None:
             self._delegate.set_kind(kind)
@@ -6209,9 +6228,11 @@ class MainWindow(QMainWindow):
                 view_index = self.field_proxy.mapFromSource(source_index)
                 if view_index.isValid():
                     self.field_table.setExpanded(view_index, False)
+        if same:
+            self.field_table.verticalScrollBar().setValue(scroll)
 
     def _reload_after_edit(self):
-        self._reload_tree()
+        self._reload_tree(preserve_selection_fields=True)
         self._reload_field_table()
 
     def _on_field_filter_change(self, text):

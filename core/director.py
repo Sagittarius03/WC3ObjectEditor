@@ -3,12 +3,12 @@
 import json
 import os
 import re
-from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from uuid import uuid4
 
 from core.scene_timeline import schedule
+from core.ai_script import plan_steps
 
 
 @dataclass
@@ -19,6 +19,7 @@ class Chapter:
     heroes: dict[str, str] = field(default_factory=dict)
     condition: str = ""
     destination: str = ""
+    steps: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -71,13 +72,16 @@ def dump_project(chapters, folder, campaign=None):
 
     return json.dumps(
         {
-            "version": 1,
+            # Older readers silently drop unknown fields. Require v2 only
+            # for documents which actually contain scripted squads.
+            "version": 2 if any(c.steps for c in chapters) else 1,
             "campaign": asdict(campaign or Campaign()),
             "missions": [
                 {
                     "title": c.title,
                     "path": relative(c.path),
                     "waves": c.waves,
+                    **({"steps": c.steps} if c.steps else {}),
                     "heroes": c.heroes,
                     "condition": c.condition,
                     "destination": c.destination,
@@ -95,7 +99,7 @@ def load_project(path, *, with_campaign=False):
     result = []
     if (
         isinstance(data, dict)
-        and data.get("version") == 1
+        and data.get("version") in (1, 2)
         and isinstance(data.get("missions"), list)
     ):
         for i, row in enumerate(data["missions"]):
@@ -136,9 +140,16 @@ def load_project(path, *, with_campaign=False):
                 or bool(flag) != bool(target)
             ):
                 break
+            steps = row.get("steps", [])
+            if steps and data["version"] != 2:
+                raise ValueError("Сценарий отрядов требует проекта версии 2.")
+            try:
+                plan_steps(steps)
+            except ValueError as exc:
+                raise ValueError(f"«{name}» · {exc}") from exc
             result.append(
                 Chapter(
-                    name, path.parent / p if p else None, waves, heroes, flag, target
+                    name, path.parent / p if p else None, waves, heroes, flag, target, steps
                 )
             )
         else:
@@ -152,32 +163,68 @@ def load_project(path, *, with_campaign=False):
     raise ValueError("Неверный формат проекта кампании.")
 
 
-def orders(waves):
-    events = defaultdict(list)
+def wave_error(row):
+    """Return the first invalid cell using the same limits as JASS generation."""
+    if not isinstance(row, (list, tuple)) or len(row) != 9:
+        return 0, "Ожидается девять полей."
+    limits = (
+        (0, 86400000, "Старт, мс"),
+        (1, 12, "Игрок"),
+        None,
+        (1, 100, "Количество"),
+        (-100000, 100000, "X"),
+        (-100000, 100000, "Y"),
+        None,
+        (-100000, 100000, "Цель X"),
+        (-100000, 100000, "Цель Y"),
+    )
+    for col, (value, limit) in enumerate(zip(row, limits, strict=True)):
+        if col == 2:
+            if not isinstance(value, str) or not re.fullmatch("[A-Za-z0-9]{4}", value):
+                return col, "ID юнита должен содержать 4 латинские буквы или цифры."
+        elif col == 6:
+            if value not in ("attack", "move", "patrol"):
+                return col, "Выберите приказ атаки, движения или патруля."
+        else:
+            low, high, label = limit
+            try:
+                if low <= int(value) <= high:
+                    continue
+            except (ValueError, TypeError, OverflowError):
+                pass
+            return col, f"{label} · целое число от {low} до {high}."
+    return None
+
+
+def ai_plan(waves, steps=None, triggers=None):
+    plan = plan_steps([] if steps is None else steps, triggers)
     for index, row in enumerate(waves, 1):
-        try:
-            at, player, raw, count, x, y, command, tx, ty = row
-            at, player, count, x, y, tx, ty = map(
-                int, (at, player, count, x, y, tx, ty)
-            )
-            if not (
-                0 <= at <= 86400000
-                and 1 <= player <= 12
-                and 1 <= count <= 100
-                and max(map(abs, (x, y, tx, ty))) <= 100000
-                and command in ("attack", "move", "patrol")
-                and re.fullmatch("[A-Za-z0-9]{4}", raw)
-            ):
-                raise ValueError
-        except (ValueError, TypeError):
-            raise ValueError(
-                f"Волна {index}. Проверьте время в мс, игрока 1–12, ID юнита, количество 1–100, приказ и координаты."
-            ) from None
+        error = wave_error(row)
+        if error:
+            raise ValueError(f"Волна {index}. {error[1]}")
+        at, player, raw, count, x, y, command, tx, ty = row
+        at, player, count, x, y, tx, ty = map(int, (at, player, count, x, y, tx, ty))
         unit = f"CreateUnit(Player({player - 1}), '{raw}', {x}.0, {y}.0, 270.0)"
-        events[at].extend(
+        plan.events.setdefault(at, []).extend(
             [f'call IssuePointOrder({unit}, "{command}", {tx}.0, {ty}.0)'] * count
         )
-    return schedule(events)
+        label = {"attack": "атака", "move": "марш", "patrol": "патруль"}[command]
+        plan.trace.append((at, f"Волна {index}", f"Игрок {player}",
+                           f"{count} × {raw} · {label} · ({x}, {y}) → ({tx}, {ty})"))
+        plan.origins.append(("wave", index - 1))
+    sequence = sorted(range(len(plan.trace)), key=lambda i: plan.trace[i][0])
+    plan.trace = [plan.trace[i] for i in sequence]
+    plan.origins = [plan.origins[i] for i in sequence]
+    return plan
+
+
+def order_body(plan):
+    return "\n".join(filter(None, [schedule(plan.events), *plan.cleanup]))
+
+
+def orders(waves, steps=None, triggers=None):
+    plan = ai_plan(waves, steps, triggers)
+    return "\n".join([*plan.declarations, order_body(plan)])
 
 
 def transition(chapters, index):

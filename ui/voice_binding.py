@@ -396,6 +396,9 @@ class SceneDialog(QDialog):
                 ).encode()
             ).hexdigest()
         )
+        previous_key = self.draft_key
+        if getattr(dialogue, "scene_id", ""):
+            self.draft_key += "/" + dialogue.scene_id
         self.note = QLabel(self.caption)
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
@@ -415,7 +418,7 @@ class SceneDialog(QDialog):
         )
         export.addWidget(self.go_trigger)
         self.refresh()
-        self.restore_draft()
+        self.restore_draft(self.draft_key if self.studio.settings.contains(self.draft_key) else previous_key)
 
     def open_trigger(self):
         if self.timeline.isEnabled():
@@ -458,10 +461,10 @@ class SceneDialog(QDialog):
             self.show3d.setChecked(False)
             self.note.setText(f"3D-предпросмотр недоступен. {exc}")
 
-    def restore_draft(self):
+    def restore_draft(self, key=None):
         try:
             draft = json.loads(
-                self.studio.settings.value(self.draft_key, "{}", type=str)
+                self.studio.settings.value(key or self.draft_key, "{}", type=str)
             )
             if not isinstance(draft, dict) or not draft:
                 return
@@ -518,7 +521,8 @@ class SceneDialog(QDialog):
                 raise ValueError
             pauses = draft.get("pauses", [])
             if (
-                isinstance(pauses, list)
+                not self.dialogue.has_timing
+                and isinstance(pauses, list)
                 and len(pauses) == len(order)
                 and all(type(n) is int and 0 <= n <= 60000 for n in pauses)
             ):
@@ -655,7 +659,7 @@ class SceneDialog(QDialog):
                 **self.options,
             )
         except (OSError, ValueError, wave.Error, EOFError, RuntimeError) as exc:
-            QMessageBox.warning(self, "Импорт сцены", str(exc))
+            self.note.setText(f"Не удалось импортировать сцену · {exc}")
             return
         for role, (unit, gesture) in self.actors.items():
             if unit not in self.spawned:

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from core.campaign import build_campaign, candidates, patch, read_script
+from core.campaign import build_campaign, candidates, patch, preview_route, read_script
 from core.director import Campaign, Chapter, dump_project, load_project
 from core.mpq import open_mpyq_archive
 from core.new_map import create_map
@@ -148,6 +148,8 @@ class CampaignTests(unittest.TestCase):
         self.campaign.variables = {"udg_Score": "integer", "udg_Choice": "boolean"}
         maps[0].condition = "udg_Choice"
         maps[0].destination = "c.w3x"
+        self.assertEqual(preview_route(maps, set()), [0, 1, 2])
+        self.assertEqual(preview_route(maps, {0}), [0, 2])
         first, _ = patch(script, self.campaign, maps, names, 0)
         self.assertIn("if udg_Choice then", first)
         self.assertIn('SetNextLevelBJ("c.w3x")', first)
@@ -159,10 +161,13 @@ class CampaignTests(unittest.TestCase):
             last.index("call InitGlobals()"), last.index("call EvialCampaignValues()")
         )
         maps[0].destination = "@end"
+        self.assertEqual(preview_route(maps, {0}), [0])
         self.assertIn(
             'SetNextLevelBJ("")', patch(script, self.campaign, maps, names, 0)[0]
         )
         maps[0].destination = "a.w3x"
+        with self.assertRaises(ValueError):
+            preview_route(maps, set())
         with self.assertRaises(ValueError):
             patch(script, self.campaign, maps, names, 0)
         with self.assertRaises(ValueError):

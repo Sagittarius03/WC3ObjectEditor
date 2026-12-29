@@ -201,6 +201,30 @@ def _victory(cache, edge, heroes, name, button, values, *, reset=False):
     ]
 
 
+def branch_target(maps, index):
+    """Resolve the true branch just as the W3N builder will. None means victory."""
+    chapter = maps[index]
+    if index + 1 >= len(maps) or not re.fullmatch(r"udg_[a-zA-Z0-9_]+", chapter.condition):
+        raise ValueError(f"«{chapter.title}» · проверьте условие перехода и порядок глав.")
+    if chapter.destination == "@end":
+        return None
+    matches = [i for i, m in enumerate(maps) if m.path.name == chapter.destination]
+    if len(matches) != 1 or matches[0] <= index + 1:
+        raise ValueError(f"«{chapter.title}» · выберите в «Сюжете» одну главу после следующей.")
+    return matches[0]
+
+
+def preview_route(maps, true_at_victory):
+    """A flag can change between victories, so inputs are indexed by chapter."""
+    alternatives = {i: branch_target(maps, i) for i, m in enumerate(maps) if m.condition}
+    route = []
+    i = 0
+    while i is not None and i < len(maps):
+        route.append(i)
+        i = alternatives[i] if i in alternatives and i in true_at_victory else i + 1
+    return route
+
+
 def patch(script, campaign, maps, names, index):
     """Link adjacent chapters. A lone binding or a changed hero type is an error."""
     chapter = maps[index]
@@ -217,17 +241,9 @@ def patch(script, campaign, maps, names, index):
             raise ValueError(f"В карте требуется {kind} {name}.")
     alt = None
     if chapter.condition:
-        if declared.get(chapter.condition) != "boolean" or index + 1 == len(maps):
+        if declared.get(chapter.condition) != "boolean":
             raise ValueError("Проверьте условие перехода и порядок глав.")
-        if chapter.destination != "@end":
-            alt = next(
-                (i for i, m in enumerate(maps) if m.path.name == chapter.destination),
-                None,
-            )
-            if alt is None or alt <= index + 1:
-                raise ValueError(
-                    "Альтернативная глава должна идти после следующей. Проверьте ветвление."
-                )
+        alt = branch_target(maps, index)
     if "function EvialCampaign" in script:
         raise ValueError("Используйте исходную карту без внедрённого кода кампании.")
     available = candidates(script) if chapter.heroes else {}
