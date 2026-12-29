@@ -145,3 +145,111 @@ class SceneTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 scene_action(self.lines, self.actors, "Scene_Path", moves=bad)
+
+    def test_keys_split_wait_and_share_instant(self):
+        from core.scene_timeline import Key
+
+        keys = [
+            Key(900, "animation", "chief", "spell"),
+            Key(300, "camera", "chief", duration=250),
+            Key(300, "move", "chief", x=11, y=-3),
+        ]
+        code, _ = scene_action(self.lines, self.actors, "Scene_Keys", keys=keys)
+        self.assertIn("TriggerSleepAction(0.300)\ncall PanCameraToTimed", code)
+        self.assertIn(
+            '0.250)\ncall IssuePointOrder(gg_unit_O001_0002, "move", 11.0, -3.0)', code
+        )
+        self.assertIn("TriggerSleepAction(0.600)\ncall SetUnitAnimation", code)
+        self.assertIn("TriggerSleepAction(0.550)", code)
+        self.assertNotIn('"talk"', code)
+        self.assertTrue(code.endswith("ResetUnitAnimation(gg_unit_O001_0002)"))
+
+    def test_keys_validate_and_import_rechecks_audio(self):
+        from core.scene_timeline import Key
+
+        sound = r"Voice\Test.wav"
+        keys = [Key(500, "sound", value=sound)]
+        code, _ = scene_action(
+            self.lines, self.actors, "Scene_Sound", keys=keys, sounds={sound: 345}
+        )
+        self.assertIn("SetSoundDuration(bj_lastPlayedSound, 345)", code)
+        with self.assertRaises(ValueError):
+            import_scene(
+                self.session,
+                self.lines,
+                self.actors,
+                "Scene_Sound",
+                keys=keys,
+                sounds={sound: 345},
+            )
+        self.assertFalse((self.root / "war3map.imp").exists())
+        for key in (
+            Key(3000, "camera", "chief"),
+            Key(100, "camera", "story"),
+            Key(50, "animation", "chief", 'bad"'),
+            Key(100, "place", "other"),
+        ):
+            with self.assertRaises(ValueError):
+                scene_action(self.lines, self.actors, "Scene_Bad", keys=[key])
+        for invalid in (-10, True, 0.3):
+            with self.assertRaises(ValueError):
+                Key(invalid, "camera", "chief")
+
+    def test_timeline_uses_cumulative_frame_positions(self):
+        from core.scene_timeline import spans
+        from core.voice_dialogue import timeline
+
+        self.lines[0].frames = 30012
+        self.lines[0].pause = 137
+        self.lines[1].frames = 13942
+        times = list(spans(self.lines))
+        for (a, b), (start, end, _) in zip(timeline(self.lines), times, strict=True):
+            self.assertEqual(
+                (start, end), (round(a * 1000 / 22050), round(b * 1000 / 22050))
+            )
+        self.assertEqual(times[0][2], times[1][0])
+
+    def test_editor_reopens_and_keeps_absolute_time(self):
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication, QDialog
+
+        from ui.voice_binding import SceneDialog
+        from ui.voice_dialogue import DialogueDialog
+
+        app = QApplication.instance() or QApplication([])
+        studio = QDialog()
+        studio.session = self.session
+        studio.settings = QSettings(
+            str(self.root / "timeline.ini"), QSettings.IniFormat
+        )
+        studio.add_to_map = None
+        (self.root / "war3map.j").write_text("unit gg_unit_O001_0002 = null")
+        tasks = [{"role": role, "text": "Проверка"} for role in ("chief", "story")]
+        dialog = DialogueDialog(studio, tasks, [self.audio, self.audio])
+        scene = SceneDialog(dialog)
+        scene.rows["chief"][0].setCurrentIndex(1)
+        ed = scene.timeline
+        ed.seek(1250)
+        ed.add.click()
+        ed.pause.setValue(800)
+        self.assertEqual(ed.times[1][0], 1800)
+        self.assertEqual(ed.keys[0].time, 1250)
+        ed.back.click()
+        self.assertEqual(ed.times[1][0], 1300)
+        ed.forward.click()
+        self.assertTrue(scene.add.isEnabled())
+        scene.reject()
+        restored = SceneDialog(dialog)
+        self.assertEqual(restored.timeline.keys, ed.keys)
+        self.assertEqual(restored.actors["chief"][0], "gg_unit_O001_0002")
+        self.assertIn("TriggerSleepAction(1.250)", restored.preview.toPlainText())
+        restored.timeline.select(0)
+        restored.timeline.delete.click()
+        self.assertFalse(restored.timeline.keys)
+        restored.reject()
+        dialog.reject()
+        studio.deleteLater()
+        app.processEvents()

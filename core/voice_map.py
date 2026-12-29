@@ -3,12 +3,14 @@
 import re
 import shutil
 import wave
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 
 from core.map_file_import import import_assets
 from core.release_optimizer import read_import_table
+from core.scene_timeline import Key, schedule, spans
 from core.voice_dialogue import RATE, Line
 
 VOICE_PATH = re.compile(r"Voice\\[a-z0-9_ -]+\.wav", re.IGNORECASE | re.ASCII)
@@ -90,6 +92,35 @@ def placed_units(script):
     return sorted(set(re.findall(r"(?m)^\s*unit\s+(gg_unit_[A-Za-z0-9_]+)\b", script)))
 
 
+def key_action(key, actors, sounds):
+    if key.kind == "sound":
+        if key.value not in sounds:
+            raise ValueError("Звук ключа отсутствует в карте. Выберите другой WAV.")
+        return sound_action(key.value, sounds[key.value])
+    unit = actors.get(key.role, (None, ""))[0]
+    if not unit or not UNIT.fullmatch(unit):
+        raise ValueError(f"Назначьте юнита для роли «{key.role}».")
+    if key.kind == "camera":
+        return f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), {key.duration / 1000:.3f})"
+    if key.kind == "place":
+        return f"call SetUnitPosition({unit}, {key.x:.1f}, {key.y:.1f})"
+    if key.kind == "move":
+        return f'call IssuePointOrder({unit}, "move", {key.x:.1f}, {key.y:.1f})'
+    if key.value == "reset":
+        return f"call ResetUnitAnimation({unit})"
+    if key.value not in (
+        "talk",
+        "stand",
+        "attack",
+        "spell",
+        "walk",
+        "stand victory",
+        "stand ready",
+    ):
+        raise ValueError("Выберите анимацию.")
+    return f'call SetUnitAnimation({unit}, "{key.value}")'
+
+
 def scene_action(
     lines,
     actors,
@@ -100,18 +131,39 @@ def scene_action(
     captions=True,
     looks=None,
     moves=None,
+    keys=(),
+    sounds=None,
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
         raise ValueError("Проверьте название и реплики сцены.")
-    code = []
+    events = defaultdict(list)
     files = {}
+    times = list(spans(lines))
+    total = times[-1][2]
+    extra = defaultdict(list)
+    custom_animations = {}
+    for key in keys:
+        if not isinstance(key, Key) or key.time >= total:
+            raise ValueError(
+                "Ключ за пределами сцены. Сдвиньте его или увеличьте последнюю паузу."
+            )
+        extra[key.time].append(key_action(key, actors, sounds or {}))
+        if key.kind == "animation":
+            unit = actors[key.role][0]
+            if (
+                unit not in custom_animations
+                or key.time >= custom_animations[unit].time
+            ):
+                custom_animations[unit] = key
     if looks is not None and len(looks) != len(lines):
         raise ValueError("Число направлений взгляда не совпадает с числом реплик.")
     moves = moves or {}
     if any(type(i) is not int or not 0 <= i < len(lines) for i in moves):
         raise ValueError("Неизвестная реплика маршрута.")
     for i, line in enumerate(lines):
+        start, _, stop = times[i]
+        code = events[start]
         role = line.task["role"]
         unit, animation = actors[role]
         if (unit is not None and not UNIT.fullmatch(unit)) or animation not in (
@@ -161,7 +213,7 @@ def scene_action(
             code.append(
                 f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), 0.50)"
             )
-        if unit and animation:
+        if unit and animation and unit not in custom_animations:
             code.append(f'call SetUnitAnimation({unit}, "{animation}")')
         text = (line.translation if translated else line.subtitle).strip()
         if captions and text:
@@ -173,12 +225,17 @@ def scene_action(
                 f'call DisplayTimedTextToPlayer(GetLocalPlayer(), 0.0, 0.0, {ms / 1000:.3f}, "{label}")'
             )
         code.append(sound_action("Voice\\" + name, ms, unit=unit))
-        code.append(f"call TriggerSleepAction({(ms + line.pause) / 1000:.3f})")
+        code = events[stop]
         if target and mode == "head":
             code.append(f"call ResetUnitLookAt({unit})")
-        if unit and animation:
+        if unit and animation and unit not in custom_animations:
             code.append(f"call ResetUnitAnimation({unit})")
-    return "\n".join(code), files
+    for at, commands in extra.items():
+        events[at].extend(commands)
+    for unit, last in custom_animations.items():
+        if last.value != "reset":
+            events[total].append(f"call ResetUnitAnimation({unit})")
+    return schedule(events), files
 
 
 def _install(session, folder, replace=False):
@@ -194,6 +251,8 @@ def _install(session, folder, replace=False):
 
 
 def import_scene(session, lines, actors, prefix, **options):
+    if options.get("keys"):
+        options["sounds"] = dict(map_voices(session.extracted_dir))
     code, files = scene_action(lines, actors, prefix, **options)
     with TemporaryDirectory(dir=session.work_dir) as tmp:
         folder = Path(tmp) / "Voice"

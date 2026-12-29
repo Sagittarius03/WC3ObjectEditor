@@ -3,6 +3,7 @@
 import hashlib
 import json
 import wave
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.release_optimizer import read_import_table
+from core.scene_timeline import Key
 from core.trigger_project import decode
 from core.unit_voices import map_units
 from core.voice_dialogue import timeline, timestamp
@@ -335,25 +337,103 @@ class SceneDialog(QDialog):
             tabs.addTab(self.movement, "Расстановка и движение")
             self.movement.changed.connect(self.refresh)
             self.resize(940, 745)
+        from ui.scene_timeline import SceneTimeline
+
+        self.resize(1050, 735)
+        self.timeline = SceneTimeline(self)
+        tabs.addTab(self.timeline, "Шкала времени")
         self.preview = QPlainTextEdit(readOnly=True)
-        layout.addWidget(self.preview, 2)
-        self.note = QLabel(
-            "Вставьте JASS в действия триггера после local. Игровые паузы приблизительны."
+        tabs.addTab(self.preview, "Код JASS")
+        self.tabs = tabs
+        self.caption = "Вставьте JASS в действия триггера после local. Игровые паузы приблизительны."
+        self.draft_key = (
+            self.key
+            + "/timeline/"
+            + hashlib.sha256(
+                json.dumps(
+                    [(l.task["role"], l.task["text"]) for l in dialogue.lines]
+                ).encode()
+            ).hexdigest()
         )
+        self.note = QLabel(self.caption)
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
         self.add = QPushButton("Импортировать реплики и скопировать JASS")
         self.add.clicked.connect(self.save)
         layout.addWidget(self.add)
         self.refresh()
+        self.restore_draft()
+
+    def restore_draft(self):
+        try:
+            draft = json.loads(
+                self.studio.settings.value(self.draft_key, "{}", type=str)
+            )
+            if not isinstance(draft, dict) or not draft:
+                return
+            keys = [Key(**item) for item in draft["keys"]]
+            for role, (source, gesture) in self.rows.items():
+                unit, action = draft["actors"][role]
+                source.setCurrentIndex(source.findData(unit) if unit else 0)
+                gesture.setCurrentIndex(max(0, gesture.findData(action)))
+            for (target, mode), (role, kind) in zip(
+                self.looks, draft["looks"], strict=True
+            ):
+                target.setCurrentIndex(max(0, target.findData(role)))
+                mode.setCurrentIndex(max(0, mode.findData(kind)))
+            if self.movement:
+                for i, r, action, x, y in draft["moves"]:
+                    if (
+                        r in self.rows
+                        and type(i) is int
+                        and 0 <= i < len(self.looks)
+                        and action in ("move", "place")
+                        and all(
+                            type(n) in (int, float) and abs(n) <= 100000 for n in (x, y)
+                        )
+                    ):
+                        self.movement.moves[i, r] = (action, x, y)
+            self.camera.setChecked(draft["camera"])
+            self.captions.setChecked(draft["captions"])
+            self.timeline.keys = keys
+            self.timeline.sync()
+        except (ValueError, KeyError, TypeError):
+            self.note.setText("Не удалось загрузить черновик.")
+
+    def done(self, result):
+        self.timeline.stop()
+        draft = {
+            "keys": [asdict(k) for k in self.timeline.keys],
+            "actors": {
+                role: [source.currentData(), gesture.currentData()]
+                for role, (source, gesture) in self.rows.items()
+            },
+            "looks": [
+                [target.currentData(), mode.currentData()]
+                for target, mode in self.looks
+            ],
+            "moves": [[i, r, *point] for (i, r), point in self.movement.moves.items()]
+            if self.movement
+            else [],
+            "camera": self.camera.isChecked(),
+            "captions": self.captions.isChecked(),
+        }
+        self.studio.settings.setValue(self.draft_key, json.dumps(draft))
+        super().done(result)
+
+    def error(self, message):
+        self.preview.setPlainText(message)
+        self.note.setText(message)
 
     def refresh(self):
+        self.timeline.tracks.viewport().update()
+        self.note.setText(self.caption)
         self.actors = {}
         self.add.setEnabled(False)
         for role, (source, gesture) in self.rows.items():
             gesture.setEnabled(bool(source.currentData()))
             if source.currentIndex() < 0:
-                self.preview.setPlainText(
+                self.error(
                     f"Юнит для роли «{role}» больше не найден. Выберите источник."
                 )
                 return
@@ -363,13 +443,15 @@ class SceneDialog(QDialog):
             role = target.currentData()
             mode.setEnabled(bool(role))
             if role and not self.actors[role][0]:
-                self.preview.setPlainText(
+                self.error(
                     f"Реплика {i + 1}. Назначьте юнита для роли «{role}» или уберите поворот."
                 )
                 return
             looks.append((self.actors[role][0] if role else None, mode.currentData()))
         self.options = {
             "looks": looks,
+            "keys": self.timeline.keys,
+            "sounds": self.timeline.sounds,
             "translated": bool(self.dialogue.language.currentIndex()),
             "camera": self.camera.isChecked(),
             "captions": self.captions.isChecked(),
@@ -381,7 +463,7 @@ class SceneDialog(QDialog):
                 self.dialogue.lines, self.actors, self.prefix, **self.options
             )
         except ValueError as exc:
-            self.preview.setPlainText(str(exc))
+            self.error(str(exc))
             return
         self.preview.setPlainText(code)
         self.add.setEnabled(True)
@@ -403,6 +485,9 @@ class SceneDialog(QDialog):
         self.studio.settings.setValue(self.key, json.dumps(self.saved))
         if self.movement:
             self.movement.setEnabled(False)
+        self.timeline.stop()
+        self.timeline.setEnabled(False)
+        self.tabs.setCurrentWidget(self.preview)
         QApplication.clipboard().setText(code)
         for w in (self.table, self.cues, self.camera, self.captions, self.add):
             w.setEnabled(False)
