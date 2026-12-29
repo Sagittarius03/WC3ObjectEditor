@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygon
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
-    QComboBox,
+    QComboBox,QCheckBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -448,6 +448,8 @@ class SceneTimeline(QWidget):
                 spin.setSingleStep(100)
             else:
                 spin.setSuffix("°")
+        self.smooth=QCheckBox("Плавно")
+        self.smooth.setToolTip("Мягкий разгон и торможение камеры. Для мгновенной смены задайте 0 мс.")
         self.duration.setRange(0, 60000)
         self.duration.setValue(500)
         self.duration.setSuffix(" мс")
@@ -458,7 +460,7 @@ class SceneTimeline(QWidget):
             self.value,
             self.x,
             self.y,
-            self.duration,
+            self.duration,self.smooth,
             self.distance,
             self.pitch,
             self.rotation,
@@ -590,6 +592,7 @@ class SceneTimeline(QWidget):
         for field in (self.duration, self.distance, self.pitch, self.rotation):
             field.setVisible(kind in ("camera", "frame"))
         self.duration.setVisible(kind in ("preset", "camera", "frame"))
+        self.smooth.setVisible(kind in ("preset","camera","frame"))
         self.source.setVisible(kind == "sound")
         self.source_fields()
         self.hint.setText(
@@ -771,6 +774,7 @@ class SceneTimeline(QWidget):
             self.role.setCurrentText(k.role)
         self.value.setCurrentIndex(max(0, self.value.findData(k.value)))
         self.duration.setValue(k.duration)
+        self.smooth.setChecked(k.smooth)
         self.distance.setValue(k.distance)
         self.pitch.setValue(k.pitch)
         self.rotation.setValue(k.rotation)
@@ -796,6 +800,7 @@ class SceneTimeline(QWidget):
             self.distance.value() if kind in ("camera", "frame") else 0,
             self.pitch.value(),
             self.rotation.value(),
+            self.smooth.isChecked() and kind in ("camera","frame","preset"),
         )
 
     def add_key(self):

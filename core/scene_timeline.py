@@ -17,10 +17,11 @@ class Key:
     distance: int = 0
     pitch: int = 35
     rotation: int = 90
+    smooth:bool=False
 
     def __post_init__(self):
         if (
-            any(type(n) is not int for n in (self.time, self.x, self.y, self.duration))
+            type(self.smooth) is not bool or any(type(n) is not int for n in (self.time, self.x, self.y, self.duration))
             or any(
                 type(n) is not int for n in (self.distance, self.pitch, self.rotation)
             )
@@ -46,6 +47,11 @@ class Key:
             )
         ):
             raise ValueError("Некорректный ключ сцены.")
+
+
+def ease(fraction):
+    t=max(0,min(1,fraction))
+    return t*t*(3-2*t)
 
 
 def spans(lines):

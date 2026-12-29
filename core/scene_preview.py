@@ -1,6 +1,8 @@
 """Stateless pose evaluation for play, pause and backward seeking in a cutscene."""
 
 from math import atan2, degrees, hypot
+from bisect import bisect_right
+from core.scene_timeline import ease
 
 
 def blend(a, b, f):
@@ -111,6 +113,48 @@ class Playback:
         ]:
             events.sort(key=lambda e: e[0])
 
+        # Keep the last shot at each instant, just like the JASS scheduler.
+        self.cameras=list({item[0]:item for item in self.cameras}.values())
+        curves={k.time:k.smooth for k in keys if k.kind in ("frame","preset","camera")}
+        self.camera_times=[]
+        self.shots=[]
+        self.initial=next((p[:2] for p in self.origins.values()),None)
+        for a,u,ms,framing in self.cameras:
+            camera,lens=self.camera_at(a)
+            target=u if isinstance(u,tuple) else self.state(u,a)[:2]
+            before=list(lens)
+            if framing:
+                if len(framing)==3:framing=(*framing,*lens[3:])
+                for i in (2,4):
+                    before[i]=framing[i]+(before[i]-framing[i]+180)%360-180
+                if not before[5]:before[5:]=framing[5:]
+            self.shots.append((a,ms,camera or target,target,before,framing or lens,curves.get(a,False)))
+            self.camera_times.append(a)
+
+    def camera_at(self,t):
+        index=bisect_right(self.camera_times,t)-1
+        if index<0:return self.initial,(820,35,90,0,0,0,0)
+        start,ms,origin,target,before,after,smooth=self.shots[index]
+        f=(t-start)/ms if ms else 1
+        if smooth:f=ease(f)
+        return blend(origin,target,f),blend(before,after,f)
+
+    def routes(self,limit):
+        """Segments in world space. A later command cuts the previous leg short."""
+        for unit,commands in self.moves.items():
+            x,y=self.origins[unit][:2]
+            for i,(at,kind,tx,ty) in enumerate(commands):
+                stop=min(limit,commands[i+1][0]) if i+1<len(commands) else limit
+                if kind=="place":end=(tx,ty)
+                else:end=pose((x,y,0),[(at,kind,tx,ty)],stop,max(1,self.speeds.get(unit,270)))[:2]
+                yield unit,at,kind,(x,y),end,(tx,ty)
+                x,y=end
+        for i,(at,ms,origin,target,*_) in enumerate(self.shots):
+            stop=min(limit,self.camera_times[i+1]) if i+1<len(self.shots) else limit
+            f=(stop-at)/ms if ms else 1
+            end=blend(origin,target,ease(f) if self.shots[i][-1] else f)
+            yield None,at,"camera" if ms else "cut",origin,end,target
+
     def state(self, u, t):
         return pose(self.origins[u], self.moves[u], t, max(1, self.speeds.get(u, 270)))
 
@@ -130,23 +174,7 @@ class Playback:
                     if action != "reset":
                         states[u][3:] = [action, t - start]
                     break
-        camera = next((p[:2] for p in self.origins.values()), None)
-        lens = (820, 35, 90, 0, 0, 0, 0)
-        for i, (a, u, ms, framing) in enumerate(self.cameras):
-            if t < a:
-                break
-            end = min(t, self.cameras[i + 1][0]) if i + 1 < len(self.cameras) else t
-            fraction = (end - a) / ms if ms else 1
-            target = u if isinstance(u, tuple) else self.state(u, a)[:2]
-            camera = blend(camera or target, target, fraction)
-            if framing:
-                if len(framing) == 3:
-                    framing = (*framing, *lens[3:])
-                before = list(lens)
-                before[2] = framing[2] + (before[2] - framing[2] + 180) % 360 - 180
-                if not before[5]:
-                    before[5:] = framing[5:]
-                lens = blend(before, framing, fraction)
+        camera,lens=self.camera_at(t)
         caption = "   •   ".join(
             f"{role} · {text}" for a, b, role, text in self.captions if a <= t < b
         )

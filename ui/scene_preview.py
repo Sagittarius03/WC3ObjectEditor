@@ -1,6 +1,7 @@
 """Read-only 3D preview backed by a private copy of the map placements."""
 
 import copy
+import json
 import struct
 
 from PySide6.QtCore import Qt
@@ -79,6 +80,15 @@ class ScenePreview(QWidget):
         trigger.setAutoDefault(False)
         trigger.clicked.connect(lambda: self.inspector("trigger"))
         bar.addWidget(trigger)
+        self.routes=QComboBox()
+        self.routes.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.routes.setMinimumWidth(126)
+        self.routes.setToolTip("Мятный · актёры, голубой · камера. Щёлкните по метке в режиме обзора.")
+        for text,key in (("Маршруты","all"),("Только роль","actor"),("Камера","camera"),("Скрыть","hide")):
+            self.routes.addItem(icon("move" if key!="camera" else "camera"),text,key)
+        self.routes.currentIndexChanged.connect(self.draw_paths)
+        self.actor.currentTextChanged.connect(self.draw_paths)
+        bar.addWidget(self.routes)
         self.label = QLabel("Подготовка ландшафта…")
         self.label.setTextFormat(Qt.PlainText)
         self.label.setAlignment(Qt.AlignCenter)
@@ -112,6 +122,7 @@ class ScenePreview(QWidget):
             self.entries[name] = entry
             self.origins[name] = (*entry.xy, entry.angle)
         v.bridge.scenePicked.connect(self.picked)
+        v.bridge.routeSelected.connect(self.jump)
         v.bridge.sceneFrame.connect(self.capture)
         v.initialReady.connect(self.ready)
         v.failed.connect(self.failed)
@@ -147,6 +158,7 @@ class ScenePreview(QWidget):
             distance=min(8000, max(1, round(distance))),
             pitch=max(10, min(85, round(pitch))),
             rotation=round(rotation) % 360,
+            smooth=ed.smooth.isChecked(),
         )
         self.scene.follow.setChecked(True)
         ed.edit(None, key)
@@ -371,7 +383,35 @@ class ScenePreview(QWidget):
             self.focus = None
         v.moving = new
         v.scene_poses.clear()
+        self.draw_paths()
         self.seek(s.timeline.time.value())
+
+    def jump(self,ms,role):
+        ed=self.scene.timeline
+        self.scene.tabs.setCurrentWidget(ed)
+        kinds=("place","move") if role else ("preset","camera","frame")
+        for i in range(len(ed.keys)-1,-1,-1):
+            k=ed.keys[i]
+            if k.time==ms and k.kind in kinds and (not role or k.role==role):
+                ed.select(i)
+                return
+        ed.seek(ms)
+
+    def draw_paths(self):
+        if not self.host or not self.view.ready:return
+        mode=self.routes.currentData()
+        s=self.scene
+        data=[]
+        if self.plan and mode!="hide":
+            terrain=self.host.terrain
+            def point(pos):
+                return [(pos[0]-terrain.x)/TILE_SIZE,(pos[1]-terrain.y)/TILE_SIZE]
+            roles={u:role for role,(u,_) in s.actors.items() if u}
+            for u,ms,kind,origin,end,target in self.plan.routes(s.timeline.limit+1):
+                role=roles.get(u,"")
+                if mode=="camera" and u or mode=="actor" and role!=self.actor.currentText():continue
+                data.append([ms,role,kind,point(origin),point(end),point(target)])
+        self.view.bridge.sceneRoutes.emit(json.dumps(data))
 
     def seek(self, t):
         if self.plan is None or not self.isVisible():

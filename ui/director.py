@@ -52,6 +52,7 @@ def toolbar(layout, *actions):
             "Открыть проект…": "open",
             "Добавить WAV…": "wave",
             "Открыть монтаж": "scene",
+            "Серия…":"loop",
             "Волны ИИ": "action",
             "Маршрут на карте…": "move",
             "Применить": "check",
@@ -402,6 +403,7 @@ class Director(QDialog):
         toolbar(
             layout,
             ("Добавить волну", self.new_wave),
+            ("Серия…",self.repeat_wave),
             ("Маршрут на карте…", self.route),
             ("Убрать волну", self.drop_wave),
         )
@@ -659,6 +661,29 @@ class Director(QDialog):
         self.units.blockSignals(False)
         self.units.selectRow(self.units.rowCount() - 1)
         self.update_waves()
+
+    def repeat_wave(self):
+        r=self.units.currentRow()
+        if r<0:
+            QMessageBox.information(self,"Серия","Выберите исходную волну.")
+            return
+        wave=self.chapters[self.target.currentIndex()].waves[r]
+        try:orders([wave])
+        except ValueError as exc:
+            QMessageBox.warning(self,"Серия",str(exc))
+            return
+        count,ok=QInputDialog.getInt(self,"Серия волн","Сколько дополнительных волн создать?",3,1,100)
+        if not ok:return
+        gap,ok=QInputDialog.getInt(self,"Серия волн","Интервал между стартами, мс",30000,1,86400000)
+        if not ok:return
+        if int(wave[0])+count*gap>86400000:
+            QMessageBox.warning(self,"Серия","Последняя волна выходит за пределы суток.")
+            return
+        self.units.blockSignals(True)
+        for i in range(1,count+1):self.append_wave([str(int(wave[0])+i*gap),*wave[1:]])
+        self.units.blockSignals(False)
+        self.update_waves()
+        self.units.scrollToBottom()
 
     def route(self):
         from ui.voice_blocking import Stage

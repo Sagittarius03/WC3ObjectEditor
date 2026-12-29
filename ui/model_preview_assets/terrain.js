@@ -1462,6 +1462,70 @@ function drawRegionOverlays() {
     display.restore();
 }
 
+let sceneRoutes=[], scenePins=[];
+function drawSceneRoutes() {
+    scenePins=[];
+    if (!sceneRoutes.length) return;
+    const scale=canvas.width/canvas.clientWidth;
+    const project=([x,y])=>{
+        const z=groundHeight(x,y);
+        if (z===undefined) return;
+        const q=projectionPoint(x,y,z+.14);
+        if(q) return [(1+q[0])*canvas.width/2,(1-q[1])*canvas.height/2];
+    };
+    display.save();
+    display.lineCap="round";
+    display.font="bold "+Math.round(11*scale)+"px sans-serif";
+    display.textBaseline="middle";
+    const labels=[];
+    for (const [ms,role,kind,origin,end,target] of sceneRoutes) {
+        const color=role ? "#72f1c2" : "#70ceff";
+        const jump=kind==="place" || kind==="cut";
+        const distance=Math.hypot(end[0]-origin[0],end[1]-origin[1]);
+        const count=Math.max(1,Math.min(100,Math.ceil(distance*2)));
+        let prev,tip;
+        display.beginPath();
+        for(let i=0;i<=count;i++) {
+            const f=i/count;
+            const point=project([origin[0]+f*(end[0]-origin[0]),origin[1]+f*(end[1]-origin[1])]);
+            prev=tip; tip=point;
+            if (point) {
+                if(prev) display.lineTo(...point);
+                else display.moveTo(...point);
+            }
+        }
+        display.setLineDash(jump ? [5*scale,6*scale] : []);
+        display.lineWidth=4*scale; display.strokeStyle="#08151dcc"; display.stroke();
+        display.lineWidth=2*scale; display.strokeStyle=color; display.stroke();
+        display.setLineDash([]);
+        if (prev && tip && distance>.05) {
+            const angle=Math.atan2(tip[1]-prev[1],tip[0]-prev[0]);
+            display.beginPath();
+            for(const a of [angle-.5,angle+.5]) {
+                display.moveTo(...tip);
+                display.lineTo(tip[0]-12*scale*Math.cos(a),tip[1]-12*scale*Math.sin(a));
+            }
+            display.stroke();
+        }
+        if (!tip || tip[0]<0 || tip[1]<0 || tip[0]>=canvas.width || tip[1]>=canvas.height) continue;
+        const [x,y]=tip;
+        display.fillStyle="#0a1823"; display.beginPath();display.arc(x,y,4*scale,0,2*Math.PI);display.fill();display.stroke();
+        const title=(role ? role.slice(0,20) : "Камера")+" · "+(ms/1000).toFixed(2);
+        const w=display.measureText(title).width+14*scale, h=19*scale;
+        const left=Math.max(0,Math.min(x+8*scale,canvas.width-w));
+        let top=y-(role ? 26 : -6)*scale;
+        const clash=()=>labels.some(b=>left<b[0]+b[2] && left+w>b[0] && top<b[1]+h && top+h>b[1]);
+        for(let i=0;i<5 && clash();i++) top+=(role ? -1 : 1)*(h+2*scale);
+        if (top<0 || top+h>canvas.height || clash()) continue;
+        labels.push([left,top,w,h]);
+        display.fillStyle="#0b1825e6"; display.fillRect(left,top,w,h);
+        display.fillStyle=color; display.fillRect(left,top,3*scale,h);
+        display.fillText(title,left+8*scale,top+h/2);
+        scenePins.push({left,top,w,h,ms,role});
+    }
+    display.restore();
+}
+
 function drawMarkOverlays() {
     const width=canvas.width, height=canvas.height;
     const sx=width/canvas.clientWidth, sy=height/canvas.clientHeight;
@@ -1699,6 +1763,7 @@ function draw() {
         }
         drawRegionOverlays();
         drawMarkOverlays();
+        drawSceneRoutes();
         if (selected.length) drawSelectionRings(selected);
         drawAxes();
     }
@@ -2023,6 +2088,11 @@ canvas.addEventListener("pointerdown",event=>{
         schedule();
         return;
     }
+    if (!sceneTool && event.button===0 && !event.shiftKey && scenePins.length) {
+        const x=event.offsetX*canvas.width/canvas.clientWidth,y=event.offsetY*canvas.height/canvas.clientHeight;
+        const pin=scenePins.find(p=>x>=p.left && x<=p.left+p.w && y>=p.top && y<=p.top+p.h);
+        if(pin) {bridge.jumpScene(pin.ms,pin.role);return;}
+    }
     if (sceneTool && event.button===0 && !event.shiftKey) {
         const hit=sceneTool==="pick" ? pickObject(event) : null;
         const point=pickGround(event);
@@ -2236,6 +2306,10 @@ new QWebChannel(qt.webChannelTransport,channel=>{
         });
         bridge.captureScene.connect(()=>{
             bridge.cameraFrame(cx,cy,distance*128,elevation*180/Math.PI,azimuth*180/Math.PI+180);
+        });
+        bridge.sceneRoutes.connect(encoded=>{
+            sceneRoutes=JSON.parse(encoded);
+            schedule();
         });
         bridge.sceneTool.connect(tool=>{
             sceneTool=tool;

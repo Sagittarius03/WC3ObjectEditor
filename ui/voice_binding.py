@@ -359,6 +359,9 @@ class SceneDialog(QDialog):
         self.resize(1050, 735)
         self.timeline = SceneTimeline(self)
         tabs.addTab(self.timeline, "Шкала времени")
+        from ui.scene_ending import Ending
+        self.ending=Ending(self)
+        tabs.addTab(self.ending,icon("event"),"Финал и ИИ")
         self.preview = QPlainTextEdit(readOnly=True)
         tabs.addTab(self.preview, "Код JASS")
         self.tabs = tabs
@@ -488,6 +491,7 @@ class SceneDialog(QDialog):
                         )
                     ):
                         self.movement.moves[i, r] = (action, x, y)
+            self.ending.restore(draft)
             self.camera.setChecked(draft["camera"])
             self.captions.setChecked(draft["captions"])
             from core.scene_timeline import montage
@@ -533,6 +537,7 @@ class SceneDialog(QDialog):
         self.show3d.setChecked(False)
         self.timeline.player.setSource(QUrl())
         draft = {
+            **self.ending.options(),"wave_source":self.ending.source,
             "pauses": [line.pause for line in self.dialogue.lines],
             "spawned": self.spawned,
             "keys": [asdict(k) for k in self.timeline.keys],
@@ -578,6 +583,7 @@ class SceneDialog(QDialog):
     def error(self, message):
         if self.preview3d:
             self.preview3d.plan = None
+            self.preview3d.draw_paths()
         self.preview.setPlainText(message)
         self.note.setText(message)
 
@@ -606,6 +612,7 @@ class SceneDialog(QDialog):
                 return
             looks.append((self.actors[role][0] if role else None, mode.currentData()))
         self.options = {
+            **self.ending.options(),
             "looks": looks,
             "keys": self.timeline.keys,
             "starts": self.timeline.starts,
@@ -657,6 +664,7 @@ class SceneDialog(QDialog):
         if self.movement:
             self.movement.setEnabled(False)
         self.timeline.stop()
+        self.ending.setEnabled(False)
         self.timeline.setEnabled(False)
         self.show3d.setChecked(False)
         self.show3d.setEnabled(False)

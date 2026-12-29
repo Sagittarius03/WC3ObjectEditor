@@ -217,6 +217,13 @@ class TerrainBridge(QObject):
     unavailableModel = Signal(int)
     retire = Signal(str)
     texture = Signal(int, str, str)
+    sceneRoutes = Signal(str)
+    routeSelected = Signal(int, str)
+
+    @Slot(int, str)
+    def jumpScene(self, ms, role):
+        self.routeSelected.emit(ms, role)
+
     captureScene = Signal()
     sceneFrame = Signal(float,float,float,float,float)
 

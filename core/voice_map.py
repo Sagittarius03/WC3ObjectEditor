@@ -167,6 +167,7 @@ def scene_action(
     cameras=None,
     triggers=(),
     spawned=None,
+    skip=False,finish="",waves=(),
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
@@ -181,12 +182,26 @@ def scene_action(
     total = scene_length(times, keys, sounds or {})
     extra = defaultdict(list)
     custom_animations = {}
+    from core.scene_runtime import runtime,smooth_camera
+    from core.director import orders
+    smooth_fields={}
+    shots={k.time:k for k in keys if isinstance(k,Key) and k.kind in ("preset","frame","camera")}
+    changes=set(shots)
+    if camera:changes.update(a for i,(a,_,_) in enumerate(times) if actors[lines[i].task["role"]][0])
     for key in keys:
         if not isinstance(key, Key) or key.time >= total:
             raise ValueError(
                 "Ключ за пределами сцены. Сдвиньте его или увеличьте последнюю паузу."
             )
-        extra[key.time].append(key_action(key, actors, sounds or {}, cameras, triggers))
+        action=key_action(key,actors,sounds or {},cameras,triggers)
+        is_shot=key.kind in ("camera","frame","preset")
+        if is_shot and shots[key.time] is not key:continue
+        if is_shot and key.smooth and key.duration:
+            end=min((t for t in changes if t>key.time),default=total)
+            unit=actors[key.role][0] if key.kind=="camera" else None
+            cam=cameras[key.value] if key.kind=="preset" else None
+            for field in smooth_camera(key,unit,cam,end,extra):smooth_fields[field]=None
+        else:extra[key.time].append(action)
         if key.kind == "animation":
             unit = actors[key.role][0]
             if (
@@ -250,7 +265,7 @@ def scene_action(
                 code.append(
                     f"call SetUnitFacingTimed({unit}, Atan2BJ(GetUnitY({target}) - GetUnitY({unit}), GetUnitX({target}) - GetUnitX({unit})), 0.35)"
                 )
-        if unit and camera:
+        if unit and camera and start not in shots:
             code.append(
                 f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), 0.50)"
             )
@@ -306,7 +321,31 @@ def scene_action(
             f"local unit {unit} = CreateUnit(Player({owner}), '{raw}', {x}.0, {y}.0, 270.0)"
         )
         events[total].extend([f"call RemoveUnit({unit})", f"set {unit} = null"])
-    return "\n".join([*declarations, schedule(events)]), files
+    cleanup=[]
+    if skip:
+        targets={}
+        for i,points in moves.items():
+            for actor,(_,x,y) in points.items():
+                if actor not in targets or targets[actor][0]<=times[i][0]:targets[actor]=(times[i][0],x,y)
+        for key in keys:
+            if key.kind in ("place","move"):
+                actor=actors[key.role][0]
+                if actor not in targets or targets[actor][0]<=key.time:targets[actor]=(key.time,key.x,key.y)
+        for actor in dict.fromkeys(u for u,_ in actors.values() if u and u not in (spawned or {})):
+            if actor in targets:
+                _,x,y=targets[actor]
+                cleanup.extend([f'call IssueImmediateOrder({actor}, "stop")',f"call SetUnitPosition({actor}, {x:.1f}, {y:.1f})"])
+            cleanup.extend([f"call ResetUnitLookAt({actor})",f"call ResetUnitAnimation({actor})"])
+        if captions:cleanup.append("call ClearTextMessages()")
+        if changes:cleanup.append("call ResetToGameCamera(0.25)")
+    completion=[]
+    if finish:
+        if any(k.kind=="trigger" and k.value==finish for k in keys):raise ValueError("Уберите финальный триггер со шкалы, чтобы он запускался только один раз.")
+        completion.append(key_action(Key(0,"trigger",value=finish),actors,{},None,triggers))
+    if waves:completion.append(orders(waves))
+    declarations.extend(f"local real ev{name}" for name in smooth_fields)
+    body=runtime(events,total,skip,cleanup,"\n".join(completion),bool(smooth_fields))
+    return "\n".join([*declarations,body]),files
 
 
 def _install(session, folder, replace=False):
