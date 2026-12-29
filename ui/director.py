@@ -1,0 +1,586 @@
+"""Entry points for cutscenes, campaign chapters and scripted AI waves."""
+
+import hashlib
+import json
+import wave
+from pathlib import Path
+
+from PySide6.QtCore import QIODevice, QSaveFile, Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.director import Chapter, dump_project, load_project, orders, transition
+
+
+def toolbar(layout, *actions):
+    row = QHBoxLayout()
+    for name, slot in actions:
+        button = QPushButton(name)
+        button.setAutoDefault(False)
+        button.clicked.connect(slot)
+        row.addWidget(button)
+    row.addStretch()
+    layout.addLayout(row)
+
+
+def table(layout, names):
+    grid = QTableWidget(0, len(names))
+    grid.setHorizontalHeaderLabels(names)
+    grid.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    grid.setSelectionBehavior(QAbstractItemView.SelectRows)
+    grid.setSelectionMode(QAbstractItemView.SingleSelection)
+    layout.addWidget(grid, 1)
+    return grid
+
+
+def add_row(grid, values):
+    row = grid.rowCount()
+    grid.insertRow(row)
+    for col, text in enumerate(values):
+        grid.setItem(row, col, QTableWidgetItem(text))
+    return row
+
+
+class Cast(QDialog):
+    def __init__(self, studio):
+        super().__init__(studio)
+        self.studio = studio
+        self.setWindowTitle("Катсцены · выбор реплик")
+        self.resize(850, 540)
+        box = QVBoxLayout(self)
+        box.addWidget(
+            QLabel(
+                "Отметьте дубли или добавьте WAV · моно, 16 бит, 22 050 Гц, до 5 минут. Роль и текст можно изменить двойным щелчком."
+            )
+        )
+        map_id = hashlib.sha256(
+            str(studio.session.map_path.resolve()).encode()
+        ).hexdigest()
+        self.key = "studio/cast/" + map_id
+        try:
+            self.sets = json.loads(studio.settings.value(self.key, "{}", type=str))
+            if not isinstance(self.sets, dict):
+                self.sets = {}
+        except ValueError:
+            self.sets = {}
+        self.names = QComboBox()
+        self.names.addItem("Все дубли студии")
+        self.names.addItems(sorted(self.sets))
+        self.names.activated.connect(self.restore)
+        box.addWidget(self.names)
+        toolbar(
+            box,
+            ("Добавить WAV…", self.wav),
+            ("Сохранить набор…", self.store),
+            ("Удалить набор", self.remove),
+            ("Открыть монтаж", self.edit),
+        )
+        self.grid = table(box, ["Роль", "Реплика", "Файл"])
+        self.grid.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeToContents
+        )
+        self.restore(0)
+
+    def restore(self, index):
+        studio = self.studio
+        self.grid.setRowCount(0)
+        used = set()
+        if index:
+            rows = self.sets[self.names.itemText(index)]
+            if isinstance(rows, list):
+                for row in rows:
+                    if (
+                        isinstance(row, list)
+                        and len(row) == 3
+                        and all(isinstance(v, str) for v in row)
+                    ):
+                        name, role, text = row
+                        self.append(name, {"role": role, "text": text}, True)
+                        used.add(name)
+        for i in range(studio.takes.count()):
+            item = studio.takes.item(i)
+            name, data = item.data(Qt.UserRole)
+            if name not in used:
+                self.append(name, data, not index and item.isSelected())
+
+    def persist(self):
+        self.studio.settings.setValue(
+            self.key, json.dumps(self.sets, ensure_ascii=False)
+        )
+
+    def store(self):
+        rows = [
+            [
+                self.grid.item(i, 2).data(Qt.UserRole)[0],
+                self.grid.item(i, 0).text().strip(),
+                self.grid.item(i, 1).text(),
+            ]
+            for i in range(self.grid.rowCount())
+            if self.grid.item(i, 0).checkState() == Qt.Checked
+        ]
+        if not rows:
+            QMessageBox.information(self, "Набор", "Отметьте реплики для сохранения.")
+            return
+        name, ok = QInputDialog.getText(
+            self,
+            "Набор реплик",
+            "Название для этой карты",
+            text=self.names.currentText() if self.names.currentIndex() else "",
+        )
+        name = name.strip()
+        if not ok or not name or name == self.names.itemText(0):
+            return
+        if name in self.sets:
+            if (
+                QMessageBox.question(
+                    self, "Набор", "Заменить сохранённый набор реплик?"
+                )
+                != QMessageBox.Yes
+            ):
+                return
+        else:
+            self.names.addItem(name)
+        self.sets[name] = rows
+        self.persist()
+        self.names.setCurrentText(name)
+
+    def remove(self):
+        idx = self.names.currentIndex()
+        if (
+            idx > 0
+            and QMessageBox.question(
+                self, "Набор", "Удалить набор? Все файлы останутся на диске."
+            )
+            == QMessageBox.Yes
+        ):
+            del self.sets[self.names.currentText()]
+            self.persist()
+            self.names.removeItem(idx)
+            self.names.setCurrentIndex(0)
+            self.restore(0)
+
+    def append(self, name, data, active):
+        row = add_row(
+            self.grid,
+            [data["role"], data.get("original", data["text"]), Path(name).name],
+        )
+        self.grid.item(row, 0).setCheckState(Qt.Checked if active else Qt.Unchecked)
+        item = self.grid.item(row, 2)
+        item.setToolTip(name)
+        item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+        item.setData(Qt.UserRole, (name, data))
+
+    def wav(self):
+        names, _ = QFileDialog.getOpenFileNames(self, "Реплики", "", "WAV (*.wav)")
+        for name in names:
+            self.append(name, {"role": "Рассказчик", "text": Path(name).stem}, True)
+        if names:
+            self.grid.scrollToBottom()
+
+    def edit(self):
+        from ui.voice_binding import SceneDialog
+        from ui.voice_dialogue import DialogueDialog
+
+        tasks, paths = [], []
+        for i in range(self.grid.rowCount()):
+            role = self.grid.item(i, 0)
+            if role.checkState() != Qt.Checked:
+                continue
+            name, data = self.grid.item(i, 2).data(Qt.UserRole)
+            title = role.text().strip()
+            if not title or title == "@point":
+                QMessageBox.warning(self, "Роль", "Укажите имя персонажа.")
+                return
+            text = self.grid.item(i, 1).text()
+            tasks.append(dict(data, role=title, text=text, original=text))
+            paths.append(Path(name))
+        if not tasks:
+            QMessageBox.information(
+                self, "Катсцены", "Отметьте хотя бы одну реплику в столбце «Роль»."
+            )
+            return
+        try:
+            signature = json.dumps(
+                [
+                    (str(p), t["role"], t["text"])
+                    for p, t in zip(paths, tasks, strict=True)
+                ]
+            )
+            draft = (
+                self.key + "/dialogue/" + hashlib.sha256(signature.encode()).hexdigest()
+            )
+            dialogue = DialogueDialog(self.studio, tasks, paths, draft_key=draft)
+            scene = SceneDialog(dialogue)
+        except (OSError, ValueError, EOFError, wave.Error) as exc:
+            QMessageBox.warning(self, "Катсцены", str(exc))
+            return
+        scene.tabs.setCurrentWidget(scene.timeline)
+        scene.show3d.setChecked(scene.show3d.isEnabled())
+        scene.setWindowState(scene.windowState() | Qt.WindowMaximized)
+        scene.exec()
+        dialogue.reject()
+        dialogue.deleteLater()
+
+
+class Director(QDialog):
+    def __init__(self, main):
+        super().__init__(main)
+        self.main = main
+        self.resize(940, 640)
+        self.file = None
+        self.dirty = False
+        self.chapters = [Chapter("Отдельная карта")]
+        box = QVBoxLayout(self)
+        toolbar(
+            box,
+            ("Открыть проект…", self.load),
+            ("Сохранить", self.save),
+            ("Сохранить как…", lambda: self.save(True)),
+        )
+        self.tabs = QTabWidget()
+        box.addWidget(self.tabs)
+        campaign = QWidget()
+        self.tabs.addTab(campaign, "Кампания")
+        layout = QVBoxLayout(campaign)
+        toolbar(
+            layout,
+            ("Добавить карты…", self.add),
+            ("↑", lambda: self.move(-1)),
+            ("↓", lambda: self.move(1)),
+            ("Убрать главу", self.remove),
+            ("Открыть карту", self.open_map),
+            ("Волны ИИ", self.ai),
+        )
+        self.grid = table(layout, ["Глава", "Карта"])
+        self.grid.cellChanged.connect(self.rename)
+        layout.addWidget(
+            QLabel(
+                "Переход после победы игрока 1 · карты должны лежать рядом под уникальными именами."
+            )
+        )
+        ai = QWidget()
+        self.tabs.addTab(ai, "ИИ · волны")
+        layout = QVBoxLayout(ai)
+        self.target = QComboBox()
+        layout.addWidget(self.target)
+        self.target.currentIndexChanged.connect(self.waves)
+        toolbar(
+            layout,
+            ("Добавить волну", self.new_wave),
+            ("Маршрут на карте…", self.route),
+            ("Убрать волну", self.drop_wave),
+        )
+        self.units = table(
+            layout,
+            [
+                "Старт, мс",
+                "Игрок",
+                "ID",
+                "Кол-во",
+                "X",
+                "Y",
+                "Приказ",
+                "Цель X",
+                "Цель Y",
+            ],
+        )
+        self.units.cellChanged.connect(self.update_waves)
+        layout.addWidget(
+            QLabel(
+                "Время от начала триггера. Координаты в единицах карты. Укажите ID существующего юнита."
+            )
+        )
+        self.code = QPlainTextEdit(readOnly=True)
+        self.code.setMaximumHeight(150)
+        box.addWidget(self.code)
+        self.copy = QPushButton("Скопировать действия JASS для триггера")
+        self.copy.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.code.toPlainText())
+        )
+        box.addWidget(self.copy)
+        self.grid.currentCellChanged.connect(self.preview)
+        self.tabs.currentChanged.connect(self.preview)
+        self.rebuild()
+
+    def mark(self):
+        self.dirty = True
+        self.title()
+
+    def title(self):
+        self.setWindowTitle(
+            "Кампания и ИИ · "
+            + (self.file.name if self.file else "Новый проект")
+            + (" *" if self.dirty else "")
+        )
+
+    def rebuild(self, row=0):
+        previous = self.target.currentIndex()
+        self.grid.blockSignals(True)
+        self.target.blockSignals(True)
+        self.grid.setRowCount(0)
+        self.target.clear()
+        for i, c in enumerate(self.chapters):
+            self.target.addItem(f"{i} · {c.title}" if i else c.title)
+            if i:
+                r = add_row(self.grid, [c.title, str(c.path)])
+                cell = self.grid.item(r, 1)
+                cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                cell.setToolTip(str(c.path))
+        self.grid.setCurrentCell(min(row, self.grid.rowCount() - 1), 0)
+        self.grid.blockSignals(False)
+        self.target.setCurrentIndex(max(0, min(previous, len(self.chapters) - 1)))
+        self.target.blockSignals(False)
+        self.waves()
+        self.title()
+
+    def rename(self, row, col):
+        if col:
+            return
+        c = self.chapters[row + 1]
+        c.title = self.grid.item(row, 0).text().strip() or c.path.stem
+        self.target.setItemText(row + 1, f"{row + 1} · {c.title}")
+        self.mark()
+
+    def add(self):
+        names, _ = QFileDialog.getOpenFileNames(
+            self, "Добавить главы", "", "Карты (*.w3x *.w3m)"
+        )
+        if names:
+            for name in names:
+                self.chapters.append(Chapter(Path(name).stem, Path(name)))
+            self.mark()
+            self.rebuild(len(self.chapters) - 2)
+
+    def move(self, delta):
+        i = self.grid.currentRow() + 1
+        j = i + delta
+        if i and 0 < j < len(self.chapters):
+            self.chapters[i], self.chapters[j] = self.chapters[j], self.chapters[i]
+            self.mark()
+            self.rebuild(j - 1)
+
+    def remove(self):
+        i = self.grid.currentRow() + 1
+        if (
+            i
+            and QMessageBox.question(
+                self,
+                "Убрать главу",
+                "Убрать главу вместе с её волнами ИИ из проекта? Файл карты сохранится.",
+            )
+            == QMessageBox.Yes
+        ):
+            self.chapters.pop(i)
+            self.mark()
+            self.rebuild(i - 1)
+
+    def open_map(self):
+        i = self.grid.currentRow() + 1
+        if not i:
+            return
+        path = str(self.chapters[i].path)
+        if not Path(path).is_file():
+            QMessageBox.warning(self, "Глава", "Файл карты не найден.")
+            return
+        m = self.main
+        if m._close_tool_windows() and m._maybe_save(lambda: m._open_path(path)):
+            m._open_path(path)
+
+    def ai(self):
+        self.target.setCurrentIndex(self.grid.currentRow() + 1)
+        self.tabs.setCurrentIndex(1)
+
+    def waves(self):
+        self.units.blockSignals(True)
+        self.units.setRowCount(0)
+        for values in self.chapters[self.target.currentIndex()].waves:
+            self.append_wave(values)
+        self.units.blockSignals(False)
+        self.preview()
+
+    def append_wave(self, values):
+        row = add_row(self.units, values)
+        cmd = QComboBox()
+        for label, name in [
+            ("Атака", "attack"),
+            ("Идти", "move"),
+            ("Патруль", "patrol"),
+        ]:
+            cmd.addItem(label, name)
+        cmd.setCurrentIndex(cmd.findData(values[6]))
+        self.units.setCellWidget(row, 6, cmd)
+        cmd.currentIndexChanged.connect(self.update_waves)
+
+    def new_wave(self):
+        self.units.blockSignals(True)
+        self.append_wave(["0", "2", "hfoo", "3", "0", "0", "attack", "512", "0"])
+        self.units.blockSignals(False)
+        self.units.selectRow(self.units.rowCount() - 1)
+        self.update_waves()
+
+    def route(self):
+        from ui.voice_blocking import Stage
+
+        row = self.units.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Маршрут", "Сначала выберите волну.")
+            return
+        chapter = self.chapters[self.target.currentIndex()]
+        session = self.main.session
+        if not session or (
+            chapter.path and chapter.path.resolve() != Path(session.map_path).resolve()
+        ):
+            QMessageBox.information(
+                self, "Маршрут", "Сначала откройте карту выбранной главы в редакторе."
+            )
+            return
+        try:
+            stage = Stage(session.extracted_dir)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "Ландшафт", str(exc))
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Маршрут волны · выберите точки щелчком")
+        layout = QVBoxLayout(dlg)
+        mode = QComboBox()
+        mode.addItems(["Появление отряда", "Цель приказа"])
+        layout.addWidget(mode)
+        layout.addWidget(stage)
+        coords = QLabel()
+        layout.addWidget(coords)
+        values = []
+        for col in (4, 5, 7, 8):
+            try:
+                values.append(int(self.units.item(row, col).text()))
+            except ValueError:
+                values.append(0)
+
+        def show_route():
+            x, y, a, b = values
+            stage.origin = (x, y)
+            stage.route = [(0, ("move", a, b))]
+            stage.focus = 0
+            coords.setText(f"Появление ({x}, {y})     →     Цель ({a}, {b})")
+            stage.update()
+
+        def pick(x, y):
+            i = mode.currentIndex() * 2
+            values[i : i + 2] = [round(x), round(y)]
+            mode.setCurrentIndex(1)
+            show_route()
+
+        stage.picked.connect(pick)
+        show_route()
+        toolbar(layout, ("Применить", dlg.accept), ("Отмена", dlg.reject))
+        dlg.resize(620, 590)
+        if dlg.exec():
+            for col, n in zip((4, 5, 7, 8), values, strict=True):
+                self.units.item(row, col).setText(str(n))
+        dlg.deleteLater()
+
+    def drop_wave(self):
+        if self.units.currentRow() >= 0:
+            self.units.removeRow(self.units.currentRow())
+            self.update_waves()
+
+    def update_waves(self):
+        chapter = self.chapters[self.target.currentIndex()]
+        chapter.waves = [
+            [
+                self.units.cellWidget(r, c).currentData() or ""
+                if c == 6
+                else self.units.item(r, c).text().strip()
+                for c in range(9)
+            ]
+            for r in range(self.units.rowCount())
+        ]
+        self.mark()
+        self.preview()
+
+    def preview(self):
+        try:
+            code = (
+                orders(self.chapters[self.target.currentIndex()].waves)
+                if self.tabs.currentIndex()
+                else transition(self.chapters, self.grid.currentRow() + 1)
+            )
+            self.code.setPlainText(code or "Добавьте волну.")
+            self.copy.setEnabled(bool(code))
+        except ValueError as exc:
+            self.code.setPlainText(str(exc))
+            self.copy.setEnabled(False)
+
+    def save(self, choose=False):
+        path = self.file
+        if choose or not path:
+            name, _ = QFileDialog.getSaveFileName(
+                self, "Сохранить проект", "campaign.json", "Проект (*.json)"
+            )
+            if not name:
+                return False
+            path = Path(name)
+        data = dump_project(self.chapters, path.parent).encode()
+        out = QSaveFile(str(path))
+        if (
+            not out.open(QIODevice.WriteOnly)
+            or out.write(data) != len(data)
+            or not out.commit()
+        ):
+            QMessageBox.warning(self, "Проект", out.errorString())
+            return False
+        self.file = path
+        self.dirty = False
+        self.title()
+        return True
+
+    def confirm(self):
+        if not self.dirty:
+            return True
+        choice = QMessageBox.question(
+            self,
+            "Проект",
+            "Сохранить изменения кампании и ИИ?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+        )
+        return choice == QMessageBox.Discard or (
+            choice == QMessageBox.Save and self.save()
+        )
+
+    def reject(self):
+        if self.confirm():
+            super().reject()
+
+    def load(self):
+        name, _ = QFileDialog.getOpenFileName(
+            self, "Открыть проект", "", "Проект (*.json)"
+        )
+        if not name:
+            return
+        try:
+            chapters = load_project(Path(name))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Проект", str(exc))
+            return
+        if self.confirm():
+            self.chapters = chapters
+            self.file = Path(name)
+            self.dirty = False
+            self.target.setCurrentIndex(0)
+            self.rebuild()

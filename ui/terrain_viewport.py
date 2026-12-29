@@ -208,6 +208,7 @@ class TerrainBridge(QObject):
     toolPreview = Signal(str)
     placements = Signal(str)
     placementTransforms = Signal(str)
+    sceneLens=Signal(float,float,float)
     tile = Signal(int, str, str, bool)
     groundDecal = Signal(str, str)
     waterArt = Signal(int, int, str)
@@ -530,6 +531,7 @@ class TerrainViewport(QWidget):
         self.buckets = None
         self.pending_models = {}
         self.moving = ()
+        self.scene_poses = {}
         self.keys_by_entry = {}
         self.area = None
         self.view_bounds = None
@@ -882,7 +884,7 @@ class TerrainViewport(QWidget):
                 scale = self.describe(entry)[2]
                 updates.append([key, x, y, self.placement_height(entry),
                                 entry.angle if math.isfinite(entry.angle) else 0.,
-                                self.scene_scales(entry, scale)])
+                                self.scene_scales(entry, scale), *self.scene_poses.get(id(entry), ())])
             elif key is not None and self.area[0] <= x <= self.area[2] and self.area[1] <= y <= self.area[3]:
                 self.send_placements()
                 return
@@ -1134,7 +1136,8 @@ class TerrainViewport(QWidget):
                 halls[entry.owner] = (hall.casefold(), (0, ""), "")
                 keep.setdefault(halls[entry.owner], False)
             if path:
-                keep.setdefault((path.casefold(), replacement, animation),
+                variant = ("actor", id(entry)) if id(entry) in self.scene_poses else animation
+                keep.setdefault((path.casefold(), replacement, variant),
                                 id(entry) in selected_entries)
             else:
                 self.missing_assets.add(f"{entry.rawcode}: путь модели отсутствует в данных объекта")
@@ -1148,7 +1151,8 @@ class TerrainViewport(QWidget):
                 tilt = radians(entry.tilt)
             if entry.rawcode == "sloc":
                 name = f"Исходная позиция · игрок {entry.owner+1}"
-            identity = path.casefold(), replacement, animation
+            variant = ("actor", id(entry)) if id(entry) in self.scene_poses else animation
+            identity = path.casefold(), replacement, variant
             selected = id(entry) in selected_entries
             model = -1 if helper else model_keys.get(identity, -1)
             manifest.append([
@@ -1161,6 +1165,7 @@ class TerrainViewport(QWidget):
                 self.editor.portal_target(entry) if selected else None,
                 self.editor.collision_radius(entry)/TILE_SIZE if selected else 0,
                 model_keys[halls[entry.owner]] if entry.rawcode == "sloc" else None,
+                *self.scene_poses.get(id(entry), ()),
             ])
         editor = self.editor
         if editor.marks_visible:

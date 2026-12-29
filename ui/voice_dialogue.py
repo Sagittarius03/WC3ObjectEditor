@@ -89,7 +89,7 @@ class Timeline(QWidget):
 
 
 class DialogueDialog(QDialog):
-    def __init__(self, studio, tasks, selected):
+    def __init__(self, studio, tasks, selected, *, draft_key=None):
         super().__init__(studio)
         self.studio = studio
         self.setWindowTitle("Монтаж диалога")
@@ -103,7 +103,9 @@ class DialogueDialog(QDialog):
         self.revision = 0
         self.total = 0
         self.busy = False
-        self.draft_key = "studio/selection" if selected else "studio/dialogue"
+        self.draft_key = draft_key or (
+            "studio/selection" if selected else "studio/dialogue"
+        )
         self.roles = list(dict.fromkeys(t["role"] for t in tasks))
         self.lines = [
             Line(

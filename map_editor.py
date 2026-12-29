@@ -3045,8 +3045,14 @@ class MainWindow(QMainWindow):
 
         self.act_voice = QAction(tr("Студия озвучки…"), self)
         self.act_voice.triggered.connect(self._open_voice_studio)
+        self.act_scene = QAction(tr("Катсцены…"), self)
+        self.act_scene.triggered.connect(self._open_scene)
+        self.act_campaign = QAction(tr("Кампания…"), self)
+        self.act_campaign.triggered.connect(lambda: self._open_director(0))
+        self.act_waves = QAction(tr("ИИ · волны…"), self)
+        self.act_waves.triggered.connect(lambda: self._open_director(1))
         self._add_workbench_menu(tr("Инструменты"), [
-            self.act_voice,
+            self.act_voice, self.act_scene, self.act_campaign, self.act_waves,
             self.act_test_map,
             self.act_balance,
             self.act_release_map,
@@ -3290,6 +3296,9 @@ class MainWindow(QMainWindow):
             (self.act_terrain, "terrain", tr("Ландшафт")),
             (self.act_trigger_editor, "triggers", tr("Редактор триггеров")),
             (self.act_voice, "voice", tr("Студия озвучки")),
+            (self.act_scene, "scene", tr("Катсцены")),
+            (self.act_campaign, "campaign", tr("Кампания")),
+            (self.act_waves, "waves", tr("ИИ · волны")),
             (self.act_notes, "notes", tr("Заметки к карте")),
             (self.act_settings, "settings", tr("Настройки")),
         ):
@@ -4240,6 +4249,30 @@ class MainWindow(QMainWindow):
     def _open_voice_studio(self):
         if self._raise_tool("voice"):
             return
+        self._show_tool("voice", self._make_voice_studio())
+
+    def _open_director(self, tab):
+        from ui.director import Director
+        if not self._raise_tool("director"):
+            self._show_tool("director", Director(self))
+        self._tool_windows["director"].tabs.setCurrentIndex(tab)
+
+    def _open_scene(self):
+        from ui.director import Cast
+        if self.session is None:
+            QMessageBox.information(self, tr("Катсцены"), tr("Сначала откройте карту."))
+            return
+        current = self._tool_windows.get("voice")
+        studio = current or self._make_voice_studio()
+        studio.player.stop()
+        studio.sample_player.stop()
+        cast = Cast(studio)
+        cast.exec()
+        cast.deleteLater()
+        if current is None:
+            studio.deleteLater()
+
+    def _make_voice_studio(self):
         from ui.voice_studio import VoiceStudio
         from core.voice_studio import import_take
 
@@ -4264,7 +4297,8 @@ class MainWindow(QMainWindow):
         dialog.object_db = self.db
         dialog.game_icons = self.icons or IconCache(
             dialog.root / "game-icons", self.app_settings.discovered_game_mpqs())
-        self._show_tool("voice", dialog)
+        dialog.terrain_archives = self._terrain_archives(session) if session else None
+        return dialog
 
     def _open_files(self):
         if self.session is None or self._raise_tool("files"):

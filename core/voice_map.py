@@ -10,7 +10,7 @@ from threading import Event
 
 from core.map_file_import import import_assets
 from core.release_optimizer import read_import_table
-from core.scene_timeline import Key, schedule, spans
+from core.scene_timeline import Key, montage, scene_length, schedule
 from core.voice_dialogue import RATE, Line
 
 VOICE_PATH = re.compile(r"Voice\\[a-z0-9_ -]+\.wav", re.IGNORECASE | re.ASCII)
@@ -96,12 +96,25 @@ def key_action(key, actors, sounds):
     if key.kind == "sound":
         if key.value not in sounds:
             raise ValueError("Звук ключа отсутствует в карте. Выберите другой WAV.")
-        return sound_action(key.value, sounds[key.value])
+        if key.role == "@point":
+            return sound_action(key.value, sounds[key.value], point=(key.x, key.y, 0))
+        unit = actors.get(key.role, (None, ""))[0] if key.role else None
+        if key.role and not unit:
+            raise ValueError(f"Назначьте юнита для источника «{key.role}».")
+        return sound_action(key.value, sounds[key.value], unit=unit)
     unit = actors.get(key.role, (None, ""))[0]
     if not unit or not UNIT.fullmatch(unit):
         raise ValueError(f"Назначьте юнита для роли «{key.role}».")
     if key.kind == "camera":
-        return f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), {key.duration / 1000:.3f})"
+        command = f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), {key.duration / 1000:.3f})"
+        if key.distance:
+            for field, value in (
+                ("TARGET_DISTANCE", key.distance),
+                ("ANGLE_OF_ATTACK", 360 - key.pitch),
+                ("ROTATION", key.rotation),
+            ):
+                command += f"\ncall SetCameraField(CAMERA_FIELD_{field}, {value:.1f}, {key.duration / 1000:.3f})"
+        return command
     if key.kind == "place":
         return f"call SetUnitPosition({unit}, {key.x:.1f}, {key.y:.1f})"
     if key.kind == "move":
@@ -133,14 +146,21 @@ def scene_action(
     moves=None,
     keys=(),
     sounds=None,
+    order=None,
+    starts=None,
+    sources=None,
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
         raise ValueError("Проверьте название и реплики сцены.")
     events = defaultdict(list)
     files = {}
-    times = list(spans(lines))
-    total = times[-1][2]
+    times = montage(lines, order, starts)
+    if sources is None:
+        sources = [("role", 0, 0)] * len(lines)
+    if len(sources) != len(lines):
+        raise ValueError("Проверьте источники звука.")
+    total = scene_length(times, keys, sounds or {})
     extra = defaultdict(list)
     custom_animations = {}
     for key in keys:
@@ -161,7 +181,8 @@ def scene_action(
     moves = moves or {}
     if any(type(i) is not int or not 0 <= i < len(lines) for i in moves):
         raise ValueError("Неизвестная реплика маршрута.")
-    for i, line in enumerate(lines):
+    for i in sorted(range(len(lines)), key=lambda n: times[n][0]):
+        line = lines[i]
         start, _, stop = times[i]
         code = events[start]
         role = line.task["role"]
@@ -224,12 +245,26 @@ def scene_action(
             code.append(
                 f'call DisplayTimedTextToPlayer(GetLocalPlayer(), 0.0, 0.0, {ms / 1000:.3f}, "{label}")'
             )
-        code.append(sound_action("Voice\\" + name, ms, unit=unit))
+        mode_sound, x, y = sources[i]
+        if mode_sound not in ("role", "global", "point") or not all(
+            type(n) is int and abs(n) <= 100000 for n in (x, y)
+        ):
+            raise ValueError("Проверьте источник реплики.")
+        point = (x, y, 0) if mode_sound == "point" else None
+        code.append(
+            sound_action(
+                "Voice\\" + name,
+                ms,
+                unit=unit if mode_sound == "role" else None,
+                point=point,
+            )
+        )
         code = events[stop]
         if target and mode == "head":
             code.append(f"call ResetUnitLookAt({unit})")
         if unit and animation and unit not in custom_animations:
             code.append(f"call ResetUnitAnimation({unit})")
+    events.setdefault(total, [])
     for at, commands in extra.items():
         events[at].extend(commands)
     for unit, last in custom_animations.items():

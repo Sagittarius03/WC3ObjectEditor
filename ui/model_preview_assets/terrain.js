@@ -1163,13 +1163,13 @@ function drawObjects(interacting) {
         if (!model?.readySent || model.textureFailed || model.retryAfter>now) continue;
         const previous = animationTargets.get(model);
         if (!previous || (selected && !previous.selected))
-            animationTargets.set(model, {key:entry[3],tags:String(entry[15] || ""),selected});
+            animationTargets.set(model, {key:entry[3],tags:String(entry[25] || entry[15] || ""),elapsed:entry[26],selected});
     }
     const animationNow = performance.now();
     const delta = lastAnimationUpdate ? Math.min(50, animationNow-lastAnimationUpdate) : 16;
     lastAnimationUpdate = animationNow;
     needsAnimationFrame = false;
-    for (const [model, {key,tags,selected}] of animationTargets) {
+    for (const [model, {key,tags,selected,elapsed}] of animationTargets) {
         try {
             const sequences = model.renderer.model.Sequences;
             let changed = false;
@@ -1180,6 +1180,12 @@ function drawObjects(interacting) {
                 model.sequenceTags = tags;
                 model.animated = hasModelAnimation(model.renderer.model,sequence);
                 changed = true;
+            }
+            if (Number.isFinite(elapsed) && sequences[model.sequence]) {
+                const [first,last] = sequences[model.sequence].Interval;
+                model.renderer.setFrame(first + elapsed % Math.max(1,last-first));
+                model.renderer.update(0);
+                continue;
             }
             // Keep unselected meshes still while the camera is moving.
             const animate = model.animated && (!interacting || selected);
@@ -2217,6 +2223,12 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             catch (error) { console.warn("Unit lighting profile",error); }
             schedule();
         });
+        bridge.sceneLens.connect((range,pitch,rotation)=>{
+            distance=Math.max(1, range/128);
+            elevation=pitch*Math.PI/180;
+            azimuth=(rotation-180)*Math.PI/180;
+            schedule();
+        });
         bridge.camera.connect((x,y,z,resetZoom)=>{
             cx=x; cy=y; cz=z; hover=undefined;
             if (!resetZoom) {
@@ -2260,12 +2272,13 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             schedule();
         });
         bridge.placementTransforms.connect(json=>{
-            for (const [key,x,y,z,angle,scale] of JSON.parse(json)) {
+            for (const [key,x,y,z,angle,scale,animation,elapsed] of JSON.parse(json)) {
                 const entry=placesByKey.get(key);
                 if (!entry) continue;
                 heatCache=null;
                 entry[0]=x; entry[1]=y; entry[2]=z; entry[7]=angle;
                 if (scale) entry[8]=scale;
+                if (animation) {entry[25]=animation; entry[26]=elapsed;}
                 entry[13]=null;
             }
             schedule();

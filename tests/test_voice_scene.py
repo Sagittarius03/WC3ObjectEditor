@@ -270,3 +270,38 @@ class SceneTests(unittest.TestCase):
         SceneTimeline.stop(editor)
         SceneTimeline.loaded(editor, QMediaPlayer.LoadedMedia)
         editor.player.play.assert_called_once()
+
+    def test_reorder_overlap_sources_and_sound_tail(self):
+        import wave
+
+        from core.scene_timeline import Key, mix_scene, montage, scene_length
+
+        times = montage(self.lines, [1, 0], [500, None])
+        self.assertEqual([a for a, _, _ in times], [500, 0])
+        with self.assertRaises(ValueError):
+            montage(self.lines, [1, 1])
+        name = r"Voice\fx.wav"
+        keys = [Key(2500, "sound", "@point", name, 42, 3)]
+        length = scene_length(times, keys, {name: 800})
+        self.assertEqual(length, 3300)
+        path = self.root / "mix.wav"
+        mix_scene(self.lines, times, length, path)
+        with wave.open(str(path)) as audio:
+            samples = np.frombuffer(audio.readframes(audio.getnframes()), "<i2")
+        self.assertEqual(list(samples[[100, 15000, 25000, -1]]), [300, 600, 300, 0])
+        actors = {"chief": ("gg_unit_O001_0001", ""), "story": (None, "")}
+        code, _ = scene_action(
+            self.lines,
+            actors,
+            "Scene_A",
+            order=[1, 0],
+            starts=[500, None],
+            sources=[("point", 7, 9), ("global", 0, 0)],
+            keys=keys,
+            sounds={name: 800},
+        )
+        self.assertLess(code.index("story:"), code.index("chief:"))
+        self.assertNotIn("AttachSoundToUnit", code)
+        self.assertIn("7.0, 9.0, 0.0", code)
+        self.assertIn("42.0, 3.0, 0.0", code)
+        self.assertTrue(code.endswith("TriggerSleepAction(0.800)"))

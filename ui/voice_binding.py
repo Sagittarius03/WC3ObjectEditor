@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, QThreadPool, QUrl
+from PySide6.QtCore import Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -209,7 +210,8 @@ class SceneDialog(QDialog):
         super().__init__(dialogue)
         self.dialogue = dialogue
         self.studio = dialogue.studio
-        self.setWindowTitle("Актёры диалога")
+        self.setWindowTitle("Редактор катсцен")
+        self.preview3d = None
         self.resize(800, 610)
         self.prefix = "Scene_" + uuid4().hex[:10]
         session = self.studio.session
@@ -241,7 +243,9 @@ class SceneDialog(QDialog):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         tabs = QTabWidget()
         tabs.addTab(self.table, "Роли и жесты")
-        layout.addWidget(tabs)
+        self.split = QSplitter(Qt.Vertical)
+        self.split.addWidget(tabs)
+        layout.addWidget(self.split, 1)
         # Keep one list even for large maps with many speaking roles.
         self.sources = QStandardItemModel(self)
         self.sources.appendRow(QStandardItem("За кадром · 2D"))
@@ -319,6 +323,15 @@ class SceneDialog(QDialog):
                 self.cues.setCellWidget(i, col, widget)
                 widget.currentIndexChanged.connect(self.refresh)
         row = QHBoxLayout()
+        self.show3d = QCheckBox("3D-предпросмотр")
+        self.show3d.setEnabled(getattr(self.studio, "object_db", None) is not None)
+        self.show3d.toggled.connect(self.toggle3d)
+        self.follow = QCheckBox("Камера сцены")
+        self.follow.setChecked(True)
+        self.follow.setEnabled(False)
+        self.follow.toggled.connect(self.follow_camera)
+        row.addWidget(self.show3d)
+        row.addWidget(self.follow)
         self.captions = QCheckBox("Субтитры на выбранном языке")
         self.captions.setChecked(True)
         self.camera = QCheckBox("Камера на говорящего")
@@ -364,6 +377,37 @@ class SceneDialog(QDialog):
         self.refresh()
         self.restore_draft()
 
+    def follow_camera(self, enabled):
+        if enabled and self.preview3d:
+            self.preview3d.focus = None
+            self.preview3d.seek(self.timeline.time.value())
+
+    def toggle3d(self, on):
+        from ui.scene_preview import ScenePreview
+
+        self.follow.setEnabled(on)
+        if not on:
+            if self.preview3d:
+                self.preview3d.shutdown()
+                self.preview3d.hide()
+                self.preview3d.deleteLater()
+                self.preview3d = None
+            return
+        self.preview3d = ScenePreview(self)
+        self.split.insertWidget(0, self.preview3d)
+        self.split.setSizes([400, 445])
+        self.preview3d.show()
+        QTimer.singleShot(0, self, self.load3d)
+
+    def load3d(self):
+        if not self.preview3d:
+            return
+        try:
+            self.preview3d.load()
+        except Exception as exc:  # noqa: BLE001 - unsupported terrain or native renderer
+            self.show3d.setChecked(False)
+            self.note.setText(f"3D-предпросмотр недоступен. {exc}")
+
     def restore_draft(self):
         try:
             draft = json.loads(
@@ -395,6 +439,39 @@ class SceneDialog(QDialog):
                         self.movement.moves[i, r] = (action, x, y)
             self.camera.setChecked(draft["camera"])
             self.captions.setChecked(draft["captions"])
+            from core.scene_timeline import montage
+
+            order = draft.get("order", self.timeline.order)
+            starts = draft.get("starts", self.timeline.starts)
+            if (
+                not isinstance(order, list)
+                or not isinstance(starts, list)
+                or len(starts) != len(order)
+            ):
+                raise ValueError
+            montage(self.dialogue.lines, order, starts)
+            sources = draft.get("sources", self.timeline.sources)
+            if (
+                not isinstance(sources, list)
+                or len(sources) != len(order)
+                or any(
+                    mode not in ("role", "global", "point")
+                    or not all(type(n) is int and abs(n) <= 100000 for n in (x, y))
+                    for mode, x, y in sources
+                )
+            ):
+                raise ValueError
+            pauses = draft.get("pauses", [])
+            if (
+                isinstance(pauses, list)
+                and len(pauses) == len(order)
+                and all(type(n) is int and 0 <= n <= 60000 for n in pauses)
+            ):
+                for i, n in enumerate(pauses):
+                    self.dialogue.table.cellWidget(i, 3).setValue(n)
+            self.timeline.sources = sources
+            self.timeline.order = order
+            self.timeline.starts = starts
             self.timeline.keys = keys
             self.timeline.sync()
         except (ValueError, KeyError, TypeError):
@@ -402,8 +479,14 @@ class SceneDialog(QDialog):
 
     def done(self, result):
         self.timeline.stop()
+        self.show3d.setChecked(False)
+        self.timeline.player.setSource(QUrl())
         draft = {
+            "pauses": [line.pause for line in self.dialogue.lines],
             "keys": [asdict(k) for k in self.timeline.keys],
+            "starts": self.timeline.starts,
+            "sources": self.timeline.sources,
+            "order": self.timeline.order,
             "actors": {
                 role: [source.currentData(), gesture.currentData()]
                 for role, (source, gesture) in self.rows.items()
@@ -422,6 +505,8 @@ class SceneDialog(QDialog):
         super().done(result)
 
     def error(self, message):
+        if self.preview3d:
+            self.preview3d.plan = None
         self.preview.setPlainText(message)
         self.note.setText(message)
 
@@ -451,6 +536,9 @@ class SceneDialog(QDialog):
         self.options = {
             "looks": looks,
             "keys": self.timeline.keys,
+            "starts": self.timeline.starts,
+            "sources": self.timeline.sources,
+            "order": self.timeline.order,
             "sounds": self.timeline.sounds,
             "translated": bool(self.dialogue.language.currentIndex()),
             "camera": self.camera.isChecked(),
@@ -467,6 +555,8 @@ class SceneDialog(QDialog):
             return
         self.preview.setPlainText(code)
         self.add.setEnabled(True)
+        if self.preview3d:
+            self.preview3d.refresh()
 
     def save(self):
         try:

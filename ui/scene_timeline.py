@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.scene_timeline import Key, spans
+from core.scene_timeline import Key, mix_scene, montage, scene_length, spans
 from core.voice_map import map_voices
 from core.voice_takes import read_pcm
 
@@ -55,6 +55,7 @@ class Tracks(QAbstractScrollArea):
         self.ed = editor
         self.scale = 0.12
         self.drag = None
+        self.clip_drag = None
         self.peaks = {}
         self.hits = []
         self.setMinimumHeight(228)
@@ -164,6 +165,9 @@ class Tracks(QAbstractScrollArea):
         self.hits = []
         markers = [[] for _ in range(4)]
         for i, (a, b, _) in enumerate(e.times):
+            if self.clip_drag and self.clip_drag[0] == i:
+                b += self.clip_drag[2] - a
+                a = self.clip_drag[2]
             line = e.dialogue.lines[i]
             role = line.task["role"]
             row = e.dialogue.roles.index(role) + 4
@@ -244,14 +248,33 @@ class Tracks(QAbstractScrollArea):
                         self.drag = i
                         return
                     self.ed.select_line(i)
+                    self.clip_drag = (i, pos.x(), self.ed.times[i][0])
                     break
         self.ed.seek(self.at(pos.x()))
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.LeftButton:
-            self.ed.seek(self.at(event.position().x()))
+            if self.clip_drag:
+                i, x, _ = self.clip_drag
+                start = max(
+                    0,
+                    min(
+                        86400000,
+                        self.ed.times[i][0]
+                        + round((event.position().x() - x) / self.scale),
+                    ),
+                )
+                self.clip_drag = (i, x, start)
+                self.viewport().update()
+            else:
+                self.ed.seek(self.at(event.position().x()))
 
     def mouseReleaseEvent(self, event):
+        if self.clip_drag:
+            i, x, t = self.clip_drag
+            self.clip_drag = None
+            if abs(event.position().x() - x) > 3:
+                self.ed.pin(t)
         if self.drag is not None:
             i = self.drag
             self.drag = None
@@ -275,7 +298,13 @@ class SceneTimeline(QWidget):
         super().__init__()
         self.scene = scene
         self.dialogue = d = scene.dialogue
-        self.player = d.player
+        self.player = QMediaPlayer(self)
+        self.output = QAudioOutput(self)
+        self.player.setAudioOutput(self.output)
+        self.mix_path = None
+        self.order = list(range(len(d.lines)))
+        self.sources = [("role", 0, 0)] * len(d.lines)
+        self.starts = [None] * len(d.lines)
         self.root = d.studio.session.extracted_dir
         self.sounds = dict(map_voices(self.root))
         self.extra = {}
@@ -331,6 +360,13 @@ class SceneTimeline(QWidget):
             self.kind.addItem(v, k)
         self.role = QComboBox()
         self.role.addItems(d.roles)
+        self.source = QComboBox()
+        self.source.addItem("Общий · 2D", "")
+        self.source.addItem("Точка · 3D", "@point")
+        for name in d.roles:
+            self.source.addItem(name, name)
+        self.source.currentIndexChanged.connect(self.source_fields)
+        edit.addWidget(self.source)
         self.value = QComboBox()
         self.value.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.value.setMinimumWidth(145)
@@ -338,11 +374,35 @@ class SceneTimeline(QWidget):
         for field, prefix in ((self.x, "X "), (self.y, "Y ")):
             field.setRange(-100000, 100000)
             field.setPrefix(prefix)
+        self.distance, self.pitch, self.rotation = QSpinBox(), QSpinBox(), QSpinBox()
+        for spin, title, low, high, initial in (
+            (self.distance, "Дистанция", 0, 8000, 820),
+            (self.pitch, "Наклон", 10, 85, 35),
+            (self.rotation, "Поворот", 0, 360, 90),
+        ):
+            spin.setToolTip(title)
+            spin.setRange(low, high)
+            spin.setValue(initial)
+            if spin is self.distance:
+                spin.setSpecialValueText("Авто")
+                spin.setSingleStep(100)
+            else:
+                spin.setSuffix("°")
         self.duration.setRange(0, 60000)
         self.duration.setValue(500)
         self.duration.setSuffix(" мс")
         self.duration.setToolTip("Длительность перехода камеры")
-        for w in (self.kind, self.role, self.value, self.x, self.y, self.duration):
+        for w in (
+            self.kind,
+            self.role,
+            self.value,
+            self.x,
+            self.y,
+            self.duration,
+            self.distance,
+            self.pitch,
+            self.rotation,
+        ):
             edit.addWidget(w)
         self.map_button = button(edit, "На карте…", self.map_point)
         edit.addStretch()
@@ -357,6 +417,19 @@ class SceneTimeline(QWidget):
         for i, l in enumerate(d.lines):
             self.line.addItem(f"{i + 1} · {l.task['role']} · {l.subtitle}")
         bottom.addWidget(self.line, 1)
+        self.origin = button(bottom, "Источник…", self.choose_source)
+        self.earlier = button(bottom, "← Раньше", lambda: self.shift(-1))
+        self.later = button(bottom, "Позже →", lambda: self.shift(1))
+        bottom.addWidget(QLabel("Начало"))
+        self.start = QSpinBox()
+        self.start.setRange(-1, 86400000)
+        self.start.setSpecialValueText("Авто")
+        self.start.setSuffix(" мс")
+        self.start.setSingleStep(100)
+        self.start.setKeyboardTracking(False)
+        self.start.valueChanged.connect(self.pin)
+        bottom.addWidget(self.start)
+        button(bottom, "Авто", lambda: self.pin(-1))
         bottom.addWidget(QLabel("Пауза после"))
         self.pause = QSpinBox()
         self.pause.setRange(0, 60000)
@@ -368,7 +441,9 @@ class SceneTimeline(QWidget):
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         self.time.valueChanged.connect(self.seek)
-        self.line.currentIndexChanged.connect(self.select_line)
+        self.line.currentIndexChanged.connect(
+            lambda rank: self.select_line(self.order[rank])
+        )
         self.pause.valueChanged.connect(self.change_pause)
         self.kind.currentIndexChanged.connect(self.fields)
         self.pending = None
@@ -446,15 +521,13 @@ class SceneTimeline(QWidget):
         if kind == "sound":
             for name in self.sounds:
                 self.value.addItem(name.split(chr(92))[-1], name)
-        self.duration.setVisible(kind == "camera")
-        self.map_button.setVisible(
-            kind in ("move", "place") and self.scene.movement is not None
-        )
-        for field in (self.x, self.y):
-            field.setVisible(kind in ("move", "place"))
+        for field in (self.duration, self.distance, self.pitch, self.rotation):
+            field.setVisible(kind == "camera")
+        self.source.setVisible(kind == "sound")
+        self.source_fields()
         self.hint.setText(
             {
-                "camera": "Камера переходит к актёру за указанное время.",
+                "camera": "Камера · время перехода, дистанция, наклон, поворот. При «Авто» меняется только цель.",
                 "sound": "Выберите WAV, ранее добавленный в карту из студии.",
                 "animation": "Ключи заменяют жест роли. Добавьте «Сбросить», чтобы завершить анимацию.",
                 "move": "Приказ идти к координатам карты. Следующий приказ может прервать движение.",
@@ -462,6 +535,95 @@ class SceneTimeline(QWidget):
             }[kind]
         )
         self.buttons()
+
+    def source_fields(self):
+        show = self.kind.currentData() in ("move", "place") or (
+            self.kind.currentData() == "sound" and self.source.currentData() == "@point"
+        )
+        self.map_button.setVisible(show and self.scene.movement is not None)
+        for field in (self.x, self.y):
+            field.setVisible(show)
+
+    def choose_source(self):
+        from ui.voice_blocking import Stage
+
+        self.stop()
+        mode, x, y = self.sources[self.index]
+        dlg = QDialog(self)
+        dlg.setWindowTitle(
+            "Источник звука · " + self.dialogue.lines[self.index].task["role"]
+        )
+        box = QVBoxLayout(dlg)
+        combo = QComboBox()
+        for title, kind in [
+            ("Как у роли", "role"),
+            ("За кадром · 2D", "global"),
+            ("Точка на карте · 3D", "point"),
+        ]:
+            combo.addItem(title, kind)
+        combo.setCurrentIndex(combo.findData(mode))
+        box.addWidget(combo)
+        panel = QWidget()
+        coords = QVBoxLayout(panel)
+        row = QHBoxLayout()
+        coords.addLayout(row)
+        sx, sy = QSpinBox(), QSpinBox()
+        for w, label, value in ((sx, "X ", x), (sy, "Y ", y)):
+            w.setRange(-100000, 100000)
+            w.setPrefix(label)
+            w.setValue(value)
+            row.addWidget(w)
+        if self.scene.movement:
+            stage = Stage(self.root)
+            coords.addWidget(stage)
+            stage.picked.connect(
+                lambda a, b: (sx.setValue(round(a)), sy.setValue(round(b)))
+            )
+
+            def update():
+                stage.route = [(0, ("place", sx.value(), sy.value()))]
+                stage.focus = 0
+                stage.update()
+
+            sx.valueChanged.connect(update)
+            sy.valueChanged.connect(update)
+            update()
+        box.addWidget(panel)
+        combo.currentIndexChanged.connect(
+            lambda: panel.setVisible(combo.currentData() == "point")
+        )
+        panel.setVisible(mode == "point")
+        apply = QPushButton("Применить")
+        apply.clicked.connect(dlg.accept)
+        box.addWidget(apply)
+        dlg.resize(510, 490 if mode == "point" else 110)
+        if dlg.exec():
+            self.remember()
+            self.sources[self.index] = (combo.currentData(), sx.value(), sy.value())
+            self.sync()
+        dlg.deleteLater()
+
+    def pin(self, value):
+        pin = value if value >= 0 else None
+        if self.starts[self.index] == pin:
+            return
+        self.remember()
+        self.starts[self.index] = pin
+        self.sync()
+        self.seek(self.times[self.index][0])
+
+    def shift(self, delta):
+        self.remember()
+        i = self.order.index(self.index)
+        j = i + delta
+        other = self.order[j]
+        self.order[i], self.order[j] = other, self.index
+        self.starts[self.index], self.starts[other] = (
+            self.starts[other],
+            self.starts[self.index],
+        )
+        self.sync()
+        self.select_line(self.index)
 
     def list_keys(self):
         self.picker.clear()
@@ -485,6 +647,22 @@ class SceneTimeline(QWidget):
         valid = self.kind.currentData() != "sound" or bool(self.sounds)
         self.apply.setEnabled(self.selected is not None and valid)
         self.delete.setEnabled(self.selected is not None)
+        mode, x, y = self.sources[self.index]
+        self.origin.setText(
+            {"role": "От роли…", "global": "За кадром…", "point": "Точка…"}[mode]
+        )
+        self.origin.setToolTip(
+            f"Источник реплики · X {x}, Y {y}"
+            if mode == "point"
+            else "Выбрать источник реплики"
+        )
+        self.earlier.setEnabled(self.order[0] != self.index)
+        self.later.setEnabled(self.order[-1] != self.index)
+        self.start.blockSignals(True)
+        self.start.setValue(
+            -1 if self.starts[self.index] is None else self.starts[self.index]
+        )
+        self.start.blockSignals(False)
         self.add.setEnabled(valid)
         self.back.setEnabled(bool(self.undo))
         self.forward.setEnabled(bool(self.redo))
@@ -493,7 +671,7 @@ class SceneTimeline(QWidget):
     def select_line(self, i):
         self.index = i
         self.line.blockSignals(True)
-        self.line.setCurrentIndex(i)
+        self.line.setCurrentIndex(self.order.index(i))
         self.line.blockSignals(False)
         self.pause.blockSignals(True)
         self.pause.setValue(self.dialogue.lines[i].pause)
@@ -507,10 +685,15 @@ class SceneTimeline(QWidget):
         k = self.keys[i]
         self.selected = i
         self.kind.setCurrentIndex(self.kind.findData(k.kind))
-        if k.role:
+        if k.kind == "sound":
+            self.source.setCurrentIndex(max(0, self.source.findData(k.role)))
+        elif k.role:
             self.role.setCurrentText(k.role)
         self.value.setCurrentIndex(max(0, self.value.findData(k.value)))
         self.duration.setValue(k.duration)
+        self.distance.setValue(k.distance)
+        self.pitch.setValue(k.pitch)
+        self.rotation.setValue(k.rotation)
         self.x.setValue(k.x)
         self.y.setValue(k.y)
         self.seek(k.time)
@@ -521,11 +704,14 @@ class SceneTimeline(QWidget):
         return Key(
             self.time.value(),
             kind,
-            self.role.currentText() if kind != "sound" else "",
+            self.role.currentText() if kind != "sound" else self.source.currentData(),
             self.value.currentData() or "",
             self.x.value(),
             self.y.value(),
             self.duration.value(),
+            self.distance.value() if kind == "camera" else 0,
+            self.pitch.value(),
+            self.rotation.value(),
         )
 
     def add_key(self):
@@ -533,7 +719,13 @@ class SceneTimeline(QWidget):
             self.edit(None, self.make_key())
 
     def snapshot(self):
-        return (self.keys.copy(), [l.pause for l in self.dialogue.lines])
+        return (
+            self.keys.copy(),
+            [l.pause for l in self.dialogue.lines],
+            self.order.copy(),
+            self.starts.copy(),
+            self.sources.copy(),
+        )
 
     def remember(self):
         self.undo.append(self.snapshot())
@@ -543,7 +735,7 @@ class SceneTimeline(QWidget):
     def restore(self, source, dest):
         self.stop()
         dest.append(self.snapshot())
-        self.keys, pauses = source.pop()
+        self.keys, pauses, self.order, self.starts, self.sources = source.pop()
         self.selected = None
         for i, pause in enumerate(pauses):
             self.dialogue.table.cellWidget(i, 3).setValue(pause)
@@ -572,12 +764,20 @@ class SceneTimeline(QWidget):
 
     def sync(self):
         self.stop()
-        self.times = list(spans(self.dialogue.lines))
+        self.player.setSource(QUrl())
+        self.times = montage(self.dialogue.lines, self.order, self.starts)
+        for rank, i in enumerate(self.order):
+            line = self.dialogue.lines[i]
+            self.line.setItemText(
+                rank,
+                f"{rank + 1} · {clock(self.times[i][0])} · {line.task['role']} · {line.subtitle}",
+            )
         self.limit = max(
-            self.times[-1][2] - 1, max((k.time for k in self.keys), default=0)
+            scene_length(self.times, self.keys, self.sounds) - 1,
+            max((k.time for k in self.keys), default=0),
         )
         self.time.setMaximum(self.limit)
-        self.length.setText("/ " + clock(self.times[-1][2]))
+        self.length.setText("/ " + clock(self.limit + 1))
         for i, (start, _, _) in enumerate(self.times):
             self.scene.cues.item(i, 0).setText(clock(start))
             if self.scene.movement:
@@ -587,6 +787,9 @@ class SceneTimeline(QWidget):
                     f"{i + 1} · {clock(start)} · "
                     + combo.itemText(i).split(" · ", 2)[-1],
                 )
+        self.line.blockSignals(True)
+        self.line.setCurrentIndex(self.order.index(self.index))
+        self.line.blockSignals(False)
         self.list_keys()
         self.tracks.ranges()
         self.buttons()
@@ -605,6 +808,8 @@ class SceneTimeline(QWidget):
             )
 
     def position(self, t):
+        if self.scene.preview3d:
+            self.scene.preview3d.seek(t)
         self.time.blockSignals(True)
         self.time.setValue(t)
         self.time.blockSignals(False)
@@ -665,8 +870,25 @@ class SceneTimeline(QWidget):
             self.stop()
         else:
             t = self.time.value()
-            if self.dialogue.prepare():
-                self.pending = t if t < self.times[-1][2] - 1 else 0
+            if self.player.source().isEmpty():
+                from pathlib import Path
+                from uuid import uuid4
+
+                path = Path(self.dialogue.temp.name) / (uuid4().hex + ".wav")
+                try:
+                    mix_scene(self.dialogue.lines, self.times, self.limit + 1, path)
+                    if self.mix_path:
+                        try:
+                            self.mix_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass  # Windows may still hold the previous file.
+                except (OSError, ValueError, wave.Error, EOFError) as exc:
+                    self.hint.setText(str(exc))
+                    return
+                self.mix_path = path
+                self.player.setSource(QUrl.fromLocalFile(str(path)))
+            if not self.player.source().isEmpty():
+                self.pending = t if t < self.limit else 0
                 self.play.setText("Отменить")
                 self.loaded(self.player.mediaStatus())
             else:
