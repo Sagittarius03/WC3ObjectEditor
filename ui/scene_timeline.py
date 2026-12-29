@@ -371,6 +371,8 @@ class SceneTimeline(QWidget):
         self.line.currentIndexChanged.connect(self.select_line)
         self.pause.valueChanged.connect(self.change_pause)
         self.kind.currentIndexChanged.connect(self.fields)
+        self.pending = None
+        self.player.mediaStatusChanged.connect(self.loaded)
         self.player.positionChanged.connect(self.position)
         self.player.playingChanged.connect(self.playing)
         self.list_keys()
@@ -591,7 +593,7 @@ class SceneTimeline(QWidget):
         self.scene.refresh()
 
     def seek(self, t):
-        if self.player.isPlaying():
+        if self.pending is not None or self.player.isPlaying():
             self.stop()
         self.position(t)
         if (
@@ -623,28 +625,55 @@ class SceneTimeline(QWidget):
                     player = QMediaPlayer(self)
                     output = QAudioOutput(player)
                     player.setAudioOutput(output)
+                    self.extra[i] = (player, output)
+                    player.mediaStatusChanged.connect(self.loaded_extra)
                     player.setSource(
                         QUrl.fromLocalFile(
                             str(self.root.joinpath(*k.value.split(chr(92))))
                         )
                     )
-                    player.setPosition(t - k.time)
+
+        self.tracks.viewport().update()
+
+    def loaded_extra(self, status):
+        if status != QMediaPlayer.LoadedMedia:
+            return
+        player = self.sender()
+        for i, (item, _) in self.extra.items():
+            if item is player and self.player.isPlaying():
+                offset = self.player.position() - self.keys[i].time
+                if 0 <= offset < self.sounds[self.keys[i].value]:
+                    player.setPosition(offset)
                     player.play()
-                    self.extra[i] = (player, output)
+                break
+
+    def loaded(self, status):
+        if self.pending is None or status == QMediaPlayer.LoadingMedia:
+            return
+        t = self.pending
+        self.pending = None
+        if status in (QMediaPlayer.InvalidMedia, QMediaPlayer.NoMedia):
+            self.playing(False)
+            self.hint.setText("Не удалось загрузить WAV для прослушивания.")
+            return
+        self.player.setPosition(t)
+        self.player.play()
         self.tracks.viewport().update()
 
     def listen(self):
-        if self.player.isPlaying():
+        if self.pending is not None or self.player.isPlaying():
             self.stop()
         else:
             t = self.time.value()
             if self.dialogue.prepare():
-                self.player.setPosition(t if t < self.times[-1][2] - 1 else 0)
-                self.player.play()
+                self.pending = t if t < self.times[-1][2] - 1 else 0
+                self.play.setText("Отменить")
+                self.loaded(self.player.mediaStatus())
             else:
                 self.hint.setText(self.dialogue.status.text())
 
     def stop(self):
+        self.pending = None
         if self.player.isPlaying():
             self.player.pause()
         self.playing(False)

@@ -253,3 +253,20 @@ class SceneTests(unittest.TestCase):
         dialog.reject()
         studio.deleteLater()
         app.processEvents()
+
+    def test_first_seek_waits_for_audio_and_can_be_cancelled(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+
+        from ui.scene_timeline import SceneTimeline
+
+        editor = Mock()
+        editor.pending = 3200
+        SceneTimeline.loaded(editor, QMediaPlayer.LoadingMedia)
+        editor.player.setPosition.assert_not_called()
+        SceneTimeline.loaded(editor, QMediaPlayer.LoadedMedia)
+        editor.player.setPosition.assert_called_once_with(3200)
+        editor.player.play.assert_called_once()
+        editor.pending = 1200
+        SceneTimeline.stop(editor)
+        SceneTimeline.loaded(editor, QMediaPlayer.LoadedMedia)
+        editor.player.play.assert_called_once()
