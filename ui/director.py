@@ -9,13 +9,16 @@ from PySide6.QtCore import QIODevice, QSaveFile, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -26,7 +29,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.director import Chapter, dump_project, load_project, orders, transition
+from core.director import (
+    Campaign,
+    Chapter,
+    dump_project,
+    load_project,
+    orders,
+    transition,
+)
 
 
 def toolbar(layout, *actions):
@@ -247,6 +257,7 @@ class Director(QDialog):
         self.file = None
         self.dirty = False
         self.chapters = [Chapter("Отдельная карта")]
+        self.campaign = Campaign()
         box = QVBoxLayout(self)
         toolbar(
             box,
@@ -259,6 +270,38 @@ class Director(QDialog):
         campaign = QWidget()
         self.tabs.addTab(campaign, "Кампания")
         layout = QVBoxLayout(campaign)
+        params = QGridLayout()
+        layout.addLayout(params)
+        self.details = {}
+        for i, (attr, label) in enumerate(
+            [
+                ("title", "Кампания"),
+                ("author", "Автор"),
+                ("description", "Описание"),
+                ("difficulty", "Сложность"),
+            ]
+        ):
+            value = QLineEdit(getattr(self.campaign, attr))
+            params.addWidget(QLabel(label), i // 2, 2 * (i % 2))
+            params.addWidget(value, i // 2, 2 * (i % 2) + 1)
+            self.details[attr] = value
+            value.textEdited.connect(lambda text, a=attr: self.set_option(a, text))
+        options = QHBoxLayout()
+        layout.addLayout(options)
+        self.automatic = QCheckBox("Автопереход при победе")
+        self.automatic.setChecked(True)
+        self.locked = QCheckBox("Открывать главы по порядку")
+        for attr, box_ in (("automatic", self.automatic), ("locked", self.locked)):
+            options.addWidget(box_)
+            box_.clicked.connect(lambda state, a=attr: self.set_option(a, state))
+        options.addStretch()
+        for title, slot in [
+            ("Перенос героев…", self.heroes),
+            ("Собрать W3N…", self.build),
+        ]:
+            btn = QPushButton(title)
+            btn.clicked.connect(slot)
+            options.addWidget(btn)
         toolbar(
             layout,
             ("Добавить карты…", self.add),
@@ -268,11 +311,11 @@ class Director(QDialog):
             ("Открыть карту", self.open_map),
             ("Волны ИИ", self.ai),
         )
-        self.grid = table(layout, ["Глава", "Карта"])
+        self.grid = table(layout, ["Глава", "Карта", "Герои"])
         self.grid.cellChanged.connect(self.rename)
         layout.addWidget(
             QLabel(
-                "Переход после победы игрока 1 · карты должны лежать рядом под уникальными именами."
+                "Для автоперехода нужен вызов CustomVictoryBJ. Сборка меняет только копии сохранённых карт."
             )
         )
         ai = QWidget()
@@ -319,6 +362,90 @@ class Director(QDialog):
         self.tabs.currentChanged.connect(self.preview)
         self.rebuild()
 
+    def set_option(self, name, value):
+        setattr(self.campaign, name, value)
+        self.mark()
+        self.preview()
+
+    def heroes(self):
+        from ui.campaign import HeroDialog
+
+        if len(self.chapters) < 3:
+            QMessageBox.information(self, "Герои", "Сначала добавьте две главы.")
+            return
+        try:
+            dialog = HeroDialog(self, self.chapters[1:])
+        except ValueError as exc:
+            QMessageBox.warning(self, "Герои", str(exc))
+            return
+        if dialog.exec():
+            if any(c.heroes for c in self.chapters):
+                self.campaign.automatic = True
+                self.automatic.setChecked(True)
+            self.mark()
+            self.rebuild(self.grid.currentRow())
+        dialog.deleteLater()
+
+    def build(self):
+        from ui.campaign import BuildDialog
+
+        if len(self.chapters) < 2:
+            QMessageBox.information(self, "Кампания", "Сначала добавьте карту.")
+            return
+        session = getattr(self.main, "session", None)
+        if (
+            session
+            and any(
+                c.path.resolve() == Path(session.map_path).resolve()
+                for c in self.chapters[1:]
+            )
+            and (self.main._dirty or self.main._save_task)
+        ):
+            QMessageBox.warning(
+                self,
+                "Кампания",
+                "Сначала сохраните открытую карту и дождитесь завершения записи.",
+            )
+            return
+        if (self.dirty or not self.file) and not self.save():
+            return
+        name, _ = QFileDialog.getSaveFileName(
+            self,
+            "Собрать кампанию",
+            str(self.file.with_suffix(".w3n")),
+            "Кампания Warcraft III (*.w3n)",
+        )
+        if not name:
+            return
+        path = Path(name)
+        if path.suffix.lower() != ".w3n":
+            path = Path(name + ".w3n")
+            if (
+                path.exists()
+                and QMessageBox.question(self, "Сборка", "Заменить существующий W3N?")
+                != QMessageBox.Yes
+            ):
+                return
+        if path.resolve() == self.file.resolve():
+            QMessageBox.warning(
+                self, "Кампания", "Файлы кампании и проекта должны различаться."
+            )
+            return
+        dialog = BuildDialog(self, self.chapters, self.campaign, path)
+        dialog.job.start()
+        dialog.exec()
+        dialog.job.wait()
+        if dialog.job.error:
+            QMessageBox.warning(self, "Сборка не завершена", dialog.job.error)
+        else:
+            details = "\n".join(dialog.job.warnings)
+            QMessageBox.information(
+                self,
+                "Кампания собрана",
+                f"{path}\nГлав — {len(self.chapters) - 1}\n{details}".strip(),
+            )
+        dialog.deleteLater()
+
     def mark(self):
         self.dirty = True
         self.title()
@@ -339,7 +466,11 @@ class Director(QDialog):
         for i, c in enumerate(self.chapters):
             self.target.addItem(f"{i} · {c.title}" if i else c.title)
             if i:
-                r = add_row(self.grid, [c.title, str(c.path)])
+                r = add_row(
+                    self.grid, [c.title, str(c.path), ", ".join(c.heroes) or "—"]
+                )
+                item = self.grid.item(r, 2)
+                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 cell = self.grid.item(r, 1)
                 cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                 cell.setToolTip(str(c.path))
@@ -536,7 +667,19 @@ class Director(QDialog):
             if not name:
                 return False
             path = Path(name)
-        data = dump_project(self.chapters, path.parent).encode()
+        if path.suffix.lower() in (".w3m", ".w3x", ".w3n") or any(
+            c.path.resolve() == path.resolve() for c in self.chapters[1:]
+        ):
+            QMessageBox.warning(
+                self, "Проект", "Сохраните проект в отдельный файл JSON."
+            )
+            return False
+        try:
+            self.campaign.validate()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Кампания", str(exc))
+            return False
+        data = dump_project(self.chapters, path.parent, self.campaign).encode()
         out = QSaveFile(str(path))
         if (
             not out.open(QIODevice.WriteOnly)
@@ -574,12 +717,17 @@ class Director(QDialog):
         if not name:
             return
         try:
-            chapters = load_project(Path(name))
+            chapters, campaign = load_project(Path(name), with_campaign=True)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Проект", str(exc))
             return
         if self.confirm():
             self.chapters = chapters
+            self.campaign = campaign
+            for attr, edit in self.details.items():
+                edit.setText(getattr(campaign, attr))
+            self.automatic.setChecked(campaign.automatic)
+            self.locked.setChecked(campaign.locked)
             self.file = Path(name)
             self.dirty = False
             self.target.setCurrentIndex(0)

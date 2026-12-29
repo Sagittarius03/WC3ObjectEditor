@@ -4,8 +4,9 @@ import json
 import os
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 from core.scene_timeline import schedule
 
@@ -15,9 +16,43 @@ class Chapter:
     title: str
     path: Path | None = None
     waves: list = field(default_factory=list)
+    heroes: dict[str, str] = field(default_factory=dict)
 
 
-def dump_project(chapters, folder):
+@dataclass
+class Campaign:
+    title: str = "Новая кампания"
+    author: str = ""
+    description: str = ""
+    difficulty: str = "Обычная"
+    cache_id: str = field(default_factory=lambda: uuid4().hex[:16])
+    automatic: bool = True
+    locked: bool = False
+
+    def validate(self):
+        if (
+            not all(
+                isinstance(s, str) and "\0" not in s
+                for s in (
+                    self.title,
+                    self.author,
+                    self.description,
+                    self.difficulty,
+                    self.cache_id,
+                )
+            )
+            or not re.fullmatch("[a-f0-9]{16}", self.cache_id)
+            or type(self.automatic) is not bool
+            or type(self.locked) is not bool
+            or not self.title.strip()
+            or len(self.title.encode()) > 108
+        ):
+            raise ValueError(
+                "Проверьте параметры кампании и название (до 108 байт UTF-8)."
+            )
+
+
+def dump_project(chapters, folder, campaign=None):
     def relative(path):
         if path is None:
             return None
@@ -29,8 +64,14 @@ def dump_project(chapters, folder):
     return json.dumps(
         {
             "version": 1,
+            "campaign": asdict(campaign or Campaign()),
             "missions": [
-                {"title": c.title, "path": relative(c.path), "waves": c.waves}
+                {
+                    "title": c.title,
+                    "path": relative(c.path),
+                    "waves": c.waves,
+                    "heroes": c.heroes,
+                }
                 for c in chapters
             ],
         },
@@ -39,7 +80,7 @@ def dump_project(chapters, folder):
     )
 
 
-def load_project(path):
+def load_project(path, *, with_campaign=False):
     data = json.loads(path.read_text(encoding="utf8"))
     result = []
     if (
@@ -73,10 +114,20 @@ def load_project(path):
                 or Path(p).suffix.lower() not in (".w3x", ".w3m")
             ):
                 break
-            result.append(Chapter(name, path.parent / p if p else None, waves))
+            heroes = row.get("heroes", {})
+            if not isinstance(heroes, dict) or not all(
+                k.strip() and isinstance(v, str) and v for k, v in heroes.items()
+            ):
+                break
+            result.append(Chapter(name, path.parent / p if p else None, waves, heroes))
         else:
             if result:
-                return result
+                try:
+                    campaign = Campaign(**data.get("campaign", {}))
+                except TypeError as exc:
+                    raise ValueError("Неизвестный формат параметров кампании.") from exc
+                campaign.validate()
+                return (result, campaign) if with_campaign else result
     raise ValueError("Неверный формат проекта кампании.")
 
 

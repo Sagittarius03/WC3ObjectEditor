@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shutil
 import struct
 import zlib
 from pathlib import Path
@@ -171,6 +172,13 @@ def write_mpq(files: Iterable[tuple[str, Path]], output: Path | str, *,
             stream.write(b"\0" * _HEADER.size)
             for name, source in entries:
                 offset = stream.tell()
+                if not compress and isinstance(source, Path):
+                    # Campaign chapters are already compressed MPQs.
+                    with source.open("rb") as member:
+                        shutil.copyfileobj(member, stream, length=1024 * 1024)
+                    size = stream.tell() - offset
+                    block_entries.append((offset, size, size, _MPQ_FILE_EXISTS))
+                    continue
                 raw = source if isinstance(source, bytes) else source.read_bytes()
                 stored, compression_flags = _packed_data(
                     raw, compress, sector_size=sector_size)
