@@ -23,9 +23,13 @@ from PySide6.QtWidgets import (
 from core.scene_timeline import Key, mix_scene, montage, scene_length, spans
 from core.voice_map import map_voices
 from core.voice_takes import read_pcm
+from ui.trigger_icons import icon
 
 KINDS = {
-    "camera": "Камера",
+    "camera": "Камера на актёра",
+    "preset": "Камера карты",
+    "frame": "Ракурс",
+    "trigger": "Триггер",
     "move": "Идти",
     "place": "Поставить",
     "animation": "Анимация",
@@ -41,7 +45,7 @@ GESTURES = {
     "stand victory": "Победа",
     "reset": "Сбросить",
 }
-COLORS = ["#65c4ff", "#60d7ad", "#ffbe60", "#cc9ffa"]
+COLORS = ["#65c4ff", "#60d7ad", "#ffbe60", "#cc9ffa", "#ff8a91"]
 LEFT, TOP, H = 145, 32, 36
 
 
@@ -78,7 +82,7 @@ class Tracks(QAbstractScrollArea):
             0,
             max(
                 0,
-                H * (4 + len(self.ed.dialogue.roles)) + TOP - self.viewport().height(),
+                H * (5 + len(self.ed.dialogue.roles)) + TOP - self.viewport().height(),
             ),
         )
         self.viewport().update()
@@ -131,14 +135,21 @@ class Tracks(QAbstractScrollArea):
         p = QPainter(self.viewport())
         p.fillRect(self.viewport().rect(), QColor("#111820"))
         offset = self.verticalScrollBar().value()
-        rows = ["Камера", "Движение", "Анимация", "Звук карты", *e.dialogue.roles]
+        rows = [
+            "Камера",
+            "Движение",
+            "Анимация",
+            "Звук карты",
+            "Триггеры",
+            *e.dialogue.roles,
+        ]
 
         def y(i):
             return TOP + i * H - offset
 
         for i, label in enumerate(rows):
             p.fillRect(0, y(i), w, H - 1, QColor("#1b242f" if i % 2 else "#171f29"))
-            color = QColor(COLORS[i] if i < 4 else "#9fbbdb")
+            color = QColor(COLORS[i] if i < 5 else "#9fbbdb")
             p.fillRect(6, y(i) + 9, 3, 18, color)
             p.setPen(color)
             p.drawText(
@@ -163,25 +174,26 @@ class Tracks(QAbstractScrollArea):
             p.drawText(x + 4, 19, clock(ms)[:-2])
         p.setClipRect(LEFT, TOP, w - LEFT, h - TOP)
         self.hits = []
-        markers = [[] for _ in range(4)]
+        markers = [[] for _ in range(5)]
         for i, (a, b, _) in enumerate(e.times):
             if self.clip_drag and self.clip_drag[0] == i:
                 b += self.clip_drag[2] - a
                 a = self.clip_drag[2]
             line = e.dialogue.lines[i]
             role = line.task["role"]
-            row = e.dialogue.roles.index(role) + 4
+            row = e.dialogue.roles.index(role) + 5
             rect = QRect(
                 self.x(a) + 1, y(row) + 3, max(3, self.x(b) - self.x(a) - 2), H - 6
             )
             p.fillRect(rect, QColor("#296484" if i == e.index else "#29445f"))
-            self.waveform(p, rect, line.path)
+            if not line.task.get("silent"):
+                self.waveform(p, rect, line.path)
             p.setPen(QColor("#e4effb"))
             p.drawText(
                 rect.adjusted(6, 0, -3, -13),
                 Qt.AlignVCenter,
                 p.fontMetrics().elidedText(
-                    f"{i + 1}  {line.subtitle}",
+                    f"{i + 1}  {line.subtitle or role}",
                     Qt.ElideRight,
                     max(0, rect.width() - 10),
                 ),
@@ -191,7 +203,16 @@ class Tracks(QAbstractScrollArea):
                 markers[track].append(self.x(a))
                 p.fillRect(self.x(a), y(track) + 8, 5, 20, QColor(COLORS[track]))
         p.setRenderHint(QPainter.Antialiasing)
-        rows = {"camera": 0, "move": 1, "place": 1, "animation": 2, "sound": 3}
+        rows = {
+            "camera": 0,
+            "move": 1,
+            "place": 1,
+            "animation": 2,
+            "sound": 3,
+            "preset": 0,
+            "frame": 0,
+            "trigger": 4,
+        }
         for k in e.keys:
             markers[rows[k.kind]].append(self.x(k.time))
         for points in markers:
@@ -200,7 +221,7 @@ class Tracks(QAbstractScrollArea):
             row = rows[k.kind]
             x = self.x(e.time.value() if self.drag == i else k.time)
             cy = y(row) + H // 2
-            if k.kind in ("camera", "sound"):
+            if k.kind in ("camera", "preset", "frame", "sound"):
                 duration = k.duration if row == 0 else e.sounds.get(k.value, 0)
                 p.fillRect(
                     x, cy - 11, round(duration * self.scale), 22, QColor("#344051")
@@ -219,6 +240,10 @@ class Tracks(QAbstractScrollArea):
             )
             p.setPen(QColor(COLORS[row]))
             label = k.role if row != 3 else k.value.split(chr(92))[-1]
+            if k.kind == "frame":
+                label = f"{k.x}, {k.y}"
+            if k.kind in ("trigger", "preset"):
+                label = k.value.removeprefix("gg_trg_")
             if row == 2:
                 label += " · " + GESTURES.get(k.value, "")
             j = bisect_right(markers[row], x)
@@ -285,10 +310,12 @@ class Tracks(QAbstractScrollArea):
         if (
             event.position().x() >= LEFT
             and event.position().y() >= TOP
-            and 0 <= row < 4
+            and 0 <= row < 5
         ):
             self.ed.kind.setCurrentIndex(
-                self.ed.kind.findData(("camera", "move", "animation", "sound")[row])
+                self.ed.kind.findData(
+                    ("camera", "move", "animation", "sound", "trigger")[row]
+                )
             )
             self.ed.add_key()
 
@@ -306,6 +333,9 @@ class SceneTimeline(QWidget):
         self.sources = [("role", 0, 0)] * len(d.lines)
         self.starts = [None] * len(d.lines)
         self.root = d.studio.session.extracted_dir
+        from core.scene_map import resources
+
+        self.cameras, self.triggers, self.warning = resources(self.root)
         self.sounds = dict(map_voices(self.root))
         self.extra = {}
         self.times = list(spans(d.lines))
@@ -323,7 +353,22 @@ class SceneTimeline(QWidget):
             return box
 
         def button(box, name, callback):
+            keys = {
+                "▶ Слушать": "play",
+                "В начало": "rewind",
+                "Отменить": "undo",
+                "Повторить": "redo",
+                "+ Ключ": "add",
+                "Изменить": "edit",
+                "Удалить": "delete",
+                "На карте…": "map",
+                "Источник…": "wave",
+            }
             b = QPushButton(name)
+            if name in keys:
+                b.setIcon(icon(keys[name]))
+            if name == "▶ Слушать":
+                b.setText("Пуск")
             b.setAutoDefault(False)
             b.clicked.connect(callback)
             box.addWidget(b)
@@ -357,7 +402,22 @@ class SceneTimeline(QWidget):
         edit = row()
         self.kind = QComboBox()
         for k, v in KINDS.items():
-            self.kind.addItem(v, k)
+            self.kind.addItem(
+                icon(
+                    {
+                        "camera": "camera",
+                        "preset": "map",
+                        "frame": "camera",
+                        "trigger": "event",
+                        "move": "move",
+                        "place": "pin",
+                        "animation": "unit",
+                        "sound": "wave",
+                    }[k]
+                ),
+                v,
+                k,
+            )
         self.role = QComboBox()
         self.role.addItems(d.roles)
         self.source = QComboBox()
@@ -512,9 +572,15 @@ class SceneTimeline(QWidget):
 
     def fields(self):
         kind = self.kind.currentData()
-        self.role.setVisible(kind != "sound")
-        self.value.setVisible(kind in ("animation", "sound"))
+        self.role.setVisible(kind not in ("sound", "preset", "trigger", "frame"))
+        self.value.setVisible(kind in ("animation", "sound", "preset", "trigger"))
         self.value.clear()
+        if kind == "preset":
+            for name in self.cameras:
+                self.value.addItem(icon("camera"), name, name)
+        if kind == "trigger":
+            for name in self.triggers:
+                self.value.addItem(icon("event"), name[7:], name)
         if kind == "animation":
             for key, name in GESTURES.items():
                 self.value.addItem(name, key)
@@ -522,11 +588,19 @@ class SceneTimeline(QWidget):
             for name in self.sounds:
                 self.value.addItem(name.split(chr(92))[-1], name)
         for field in (self.duration, self.distance, self.pitch, self.rotation):
-            field.setVisible(kind == "camera")
+            field.setVisible(kind in ("camera", "frame"))
+        self.duration.setVisible(kind in ("preset", "camera", "frame"))
         self.source.setVisible(kind == "sound")
         self.source_fields()
         self.hint.setText(
             {
+                "trigger": "Игровой триггер с проверкой условий. В предпросмотре код не запускается."
+                if self.triggers
+                else "В скрипте карты нет триггеров gg_trg_*.",
+                "frame": "Поверните вид и нажмите «Снять ракурс» над картой. Точку можно выбрать на схеме.",
+                "preset": "Камера карты · выберите ракурс и длительность перехода."
+                if self.cameras
+                else self.warning or "Камер карты пока нет.",
                 "camera": "Камера · время перехода, дистанция, наклон, поворот. При «Авто» меняется только цель.",
                 "sound": "Выберите WAV, ранее добавленный в карту из студии.",
                 "animation": "Ключи заменяют жест роли. Добавьте «Сбросить», чтобы завершить анимацию.",
@@ -540,7 +614,10 @@ class SceneTimeline(QWidget):
         show = self.kind.currentData() in ("move", "place") or (
             self.kind.currentData() == "sound" and self.source.currentData() == "@point"
         )
-        self.map_button.setVisible(show and self.scene.movement is not None)
+        self.map_button.setVisible(
+            (show or self.kind.currentData() == "frame")
+            and self.scene.movement is not None
+        )
         for field in (self.x, self.y):
             field.setVisible(show)
 
@@ -644,7 +721,10 @@ class SceneTimeline(QWidget):
         self.picker.setCurrentIndex(
             self.picker.findData(self.selected) if self.selected is not None else 0
         )
-        valid = self.kind.currentData() != "sound" or bool(self.sounds)
+        valid = (
+            self.kind.currentData() not in ("sound", "preset", "trigger")
+            or self.value.currentIndex() >= 0
+        )
         self.apply.setEnabled(self.selected is not None and valid)
         self.delete.setEnabled(self.selected is not None)
         mode, x, y = self.sources[self.index]
@@ -704,12 +784,16 @@ class SceneTimeline(QWidget):
         return Key(
             self.time.value(),
             kind,
-            self.role.currentText() if kind != "sound" else self.source.currentData(),
+            ""
+            if kind in ("preset", "trigger", "frame")
+            else self.role.currentText()
+            if kind != "sound"
+            else self.source.currentData(),
             self.value.currentData() or "",
             self.x.value(),
             self.y.value(),
             self.duration.value(),
-            self.distance.value() if kind == "camera" else 0,
+            self.distance.value() if kind in ("camera", "frame") else 0,
             self.pitch.value(),
             self.rotation.value(),
         )
@@ -901,7 +985,8 @@ class SceneTimeline(QWidget):
         self.playing(False)
 
     def playing(self, active):
-        self.play.setText("Ⅱ Пауза" if active else "▶ Слушать")
+        self.play.setIcon(icon("pause" if active else "play"))
+        self.play.setText("Пауза" if active else "Пуск")
         if not active:
             for player, _ in self.extra.values():
                 player.stop()

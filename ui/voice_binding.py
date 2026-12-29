@@ -210,7 +210,10 @@ class SceneDialog(QDialog):
         super().__init__(dialogue)
         self.dialogue = dialogue
         self.studio = dialogue.studio
-        self.setWindowTitle("Редактор катсцен")
+        from ui.trigger_icons import icon
+
+        self.setWindowIcon(icon("scene"))
+        self.setWindowTitle("Монтаж катсцены · " + self.studio.session.map_path.name)
         self.preview3d = None
         self.resize(800, 610)
         self.prefix = "Scene_" + uuid4().hex[:10]
@@ -232,9 +235,9 @@ class SceneDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(
             QLabel(
-                "Для звука в 3D выберите юнита. Жест зависит от анимаций модели."
+                "Выберите роль, затем «Назначить» для юнита на карте или «Актёр» для временного персонажа."
                 if units
-                else "В war3map.j нет объявленных gg_unit_*. Доступен закадровый звук."
+                else "В карте нет доступных переменных юнитов. Добавьте временного актёра из библиотеки или используйте закадровый звук."
             )
         )
         self.table = QTableWidget(len(dialogue.roles), 3)
@@ -247,6 +250,7 @@ class SceneDialog(QDialog):
         self.split.addWidget(tabs)
         layout.addWidget(self.split, 1)
         # Keep one list even for large maps with many speaking roles.
+        self.spawned = {}
         self.sources = QStandardItemModel(self)
         self.sources.appendRow(QStandardItem("За кадром · 2D"))
         db = getattr(self.studio, "object_db", None)
@@ -358,13 +362,34 @@ class SceneDialog(QDialog):
         self.preview = QPlainTextEdit(readOnly=True)
         tabs.addTab(self.preview, "Код JASS")
         self.tabs = tabs
-        self.caption = "Вставьте JASS в действия триггера после local. Игровые паузы приблизительны."
+        for widget, key in (
+            (self.table, "unit"),
+            (self.movement, "map"),
+            (self.timeline, "scene"),
+            (self.preview, "jass"),
+        ):
+            if widget is not None:
+                tabs.setTabIcon(tabs.indexOf(widget), icon(key))
+        tabs.setTabIcon(1, icon("condition"))
+        tabs.tabBar().moveTab(tabs.indexOf(self.timeline), 0)
+        tabs.setCurrentWidget(self.timeline)
+        self.caption = "Пробел · пуск и пауза на шкале времени. Игровые триггеры исполняются только в игре."
+        from PySide6.QtGui import QKeySequence, QShortcut
+
+        self.play_shortcut = QShortcut(QKeySequence("Space"), self.timeline)
+        self.play_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self.play_shortcut.activated.connect(self.timeline.listen)
         self.draft_key = (
             self.key
             + "/timeline/"
             + hashlib.sha256(
                 json.dumps(
                     [(l.task["role"], l.task["text"]) for l in dialogue.lines]
+                    + [
+                        ("extra", role)
+                        for role in dialogue.roles
+                        if not any(l.task["role"] == role for l in dialogue.lines)
+                    ]
                 ).encode()
             ).hexdigest()
         )
@@ -372,10 +397,32 @@ class SceneDialog(QDialog):
         self.note.setWordWrap(True)
         layout.addWidget(self.note)
         self.add = QPushButton("Импортировать реплики и скопировать JASS")
+        if all(l.task.get("silent") for l in dialogue.lines):
+            self.add.setText("Подготовить сцену для триггера")
+        self.add.setIcon(icon("import"))
         self.add.clicked.connect(self.save)
-        layout.addWidget(self.add)
+        export = QHBoxLayout()
+        layout.addLayout(export)
+        export.addWidget(self.add, 1)
+        self.go_trigger = QPushButton(icon("action"), "К триггерам")
+        self.go_trigger.setToolTip("Подготовить сцену и открыть редактор триггеров")
+        self.go_trigger.clicked.connect(self.open_trigger)
+        self.go_trigger.setVisible(
+            hasattr(self.studio.parent(), "_open_trigger_editor")
+        )
+        export.addWidget(self.go_trigger)
         self.refresh()
         self.restore_draft()
+
+    def open_trigger(self):
+        if self.timeline.isEnabled():
+            if not self.add.isEnabled():
+                return
+            self.save()
+            if self.timeline.isEnabled():
+                return
+        self.studio.goto_trigger = True
+        self.accept()
 
     def follow_camera(self, enabled):
         if enabled and self.preview3d:
@@ -416,6 +463,10 @@ class SceneDialog(QDialog):
             if not isinstance(draft, dict) or not draft:
                 return
             keys = [Key(**item) for item in draft["keys"]]
+            if not isinstance(draft.get("spawned", {}), dict):
+                raise TypeError
+            for unit, spec in draft.get("spawned", {}).items():
+                self.register_actor(unit, spec)
             for role, (source, gesture) in self.rows.items():
                 unit, action = draft["actors"][role]
                 source.setCurrentIndex(source.findData(unit) if unit else 0)
@@ -483,6 +534,7 @@ class SceneDialog(QDialog):
         self.timeline.player.setSource(QUrl())
         draft = {
             "pauses": [line.pause for line in self.dialogue.lines],
+            "spawned": self.spawned,
             "keys": [asdict(k) for k in self.timeline.keys],
             "starts": self.timeline.starts,
             "sources": self.timeline.sources,
@@ -504,6 +556,25 @@ class SceneDialog(QDialog):
         self.studio.settings.setValue(self.draft_key, json.dumps(draft))
         super().done(result)
 
+    def register_actor(self, unit, spec):
+        import re
+
+        raw, x, y, owner = spec
+        if (
+            not isinstance(raw, str)
+            or not re.fullmatch("[A-Za-z0-9]{4}", raw)
+            or not re.fullmatch(f"gg_unit_{raw}_9[0-9]{{7}}", unit)
+            or not all(type(v) is int for v in (x, y, owner))
+            or max(abs(x), abs(y)) > 100000
+            or not 0 <= owner <= 15
+        ):
+            raise ValueError("Проверьте актёра.")
+        if unit not in self.spawned:
+            item = QStandardItem(f"На время сцены · {raw} · {x}, {y}")
+            item.setData(unit, Qt.UserRole)
+            self.spawned[unit] = spec
+            self.sources.appendRow(item)
+
     def error(self, message):
         if self.preview3d:
             self.preview3d.plan = None
@@ -515,6 +586,7 @@ class SceneDialog(QDialog):
         self.note.setText(self.caption)
         self.actors = {}
         self.add.setEnabled(False)
+        self.go_trigger.setEnabled(False)
         for role, (source, gesture) in self.rows.items():
             gesture.setEnabled(bool(source.currentData()))
             if source.currentIndex() < 0:
@@ -539,7 +611,14 @@ class SceneDialog(QDialog):
             "starts": self.timeline.starts,
             "sources": self.timeline.sources,
             "order": self.timeline.order,
+            "spawned": {
+                unit: self.spawned[unit]
+                for unit, _ in self.actors.values()
+                if unit in self.spawned
+            },
             "sounds": self.timeline.sounds,
+            "cameras": self.timeline.cameras,
+            "triggers": self.timeline.triggers,
             "translated": bool(self.dialogue.language.currentIndex()),
             "camera": self.camera.isChecked(),
             "captions": self.captions.isChecked(),
@@ -555,6 +634,7 @@ class SceneDialog(QDialog):
             return
         self.preview.setPlainText(code)
         self.add.setEnabled(True)
+        self.go_trigger.setEnabled(True)
         if self.preview3d:
             self.preview3d.refresh()
 
@@ -571,16 +651,20 @@ class SceneDialog(QDialog):
             QMessageBox.warning(self, "Импорт сцены", str(exc))
             return
         for role, (unit, gesture) in self.actors.items():
-            self.saved[role] = {"unit": unit, "gesture": gesture}
+            if unit not in self.spawned:
+                self.saved[role] = {"unit": unit, "gesture": gesture}
         self.studio.settings.setValue(self.key, json.dumps(self.saved))
         if self.movement:
             self.movement.setEnabled(False)
         self.timeline.stop()
         self.timeline.setEnabled(False)
+        self.show3d.setChecked(False)
+        self.show3d.setEnabled(False)
         self.tabs.setCurrentWidget(self.preview)
+        self.studio.session.scene_jass = code
         QApplication.clipboard().setText(code)
         for w in (self.table, self.cues, self.camera, self.captions, self.add):
             w.setEnabled(False)
         self.note.setText(
-            "Реплики импортированы. Вставьте скопированный код в действия триггера и сохраните карту."
+            "Код готов. В редакторе триггеров выберите «Действия → Вставить катсцену» в начале функции после local."
         )

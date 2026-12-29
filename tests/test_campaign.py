@@ -137,3 +137,33 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Не найден герой"):
             build_campaign(self.chapters, self.campaign, self.output)
         self.assertEqual(self.output.read_bytes(), b"original")
+
+    def test_flag_branch_and_shared_score(self):
+        script = SCRIPT.replace(
+            "globals\nunit",
+            "globals\nboolean udg_Choice = false\ninteger udg_Score = 0\nunit",
+        )
+        maps = self.chapters[1:] + [Chapter("III", self.root / "c.w3x")]
+        names = [c.path.name for c in maps]
+        self.campaign.variables = {"udg_Score": "integer", "udg_Choice": "boolean"}
+        maps[0].condition = "udg_Choice"
+        maps[0].destination = "c.w3x"
+        first, _ = patch(script, self.campaign, maps, names, 0)
+        self.assertIn("if udg_Choice then", first)
+        self.assertIn('SetNextLevelBJ("c.w3x")', first)
+        self.assertIn('SetNextLevelBJ("b.w3x")', first)
+        self.assertIn("StoreBoolean(gc", first)
+        last, _ = patch(script, self.campaign, maps, names, 2)
+        self.assertIn("set udg_Score = GetStoredInteger", last)
+        self.assertLess(
+            last.index("call InitGlobals()"), last.index("call EvialCampaignValues()")
+        )
+        maps[0].destination = "@end"
+        self.assertIn(
+            'SetNextLevelBJ("")', patch(script, self.campaign, maps, names, 0)[0]
+        )
+        maps[0].destination = "a.w3x"
+        with self.assertRaises(ValueError):
+            patch(script, self.campaign, maps, names, 0)
+        with self.assertRaises(ValueError):
+            patch(SCRIPT, self.campaign, maps, names, 1)

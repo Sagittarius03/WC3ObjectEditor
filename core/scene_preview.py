@@ -51,14 +51,15 @@ class Playback:
             line = lines[i]
             role = line.task["role"]
             unit, gesture = actors[role]
-            self.captions.append(
-                (
-                    a,
-                    b,
-                    role,
-                    line.translation if options["translated"] else line.subtitle,
+            if line.subtitle or line.translation:
+                self.captions.append(
+                    (
+                        a,
+                        b,
+                        role,
+                        line.translation if options["translated"] else line.subtitle,
+                    )
                 )
-            )
             for actor, point in options.get("moves", {}).get(i, {}).items():
                 if actor in origins:
                     self.moves[actor].append((a, *point))
@@ -72,6 +73,20 @@ class Playback:
             if target in origins:
                 self.turns.append((a, end, unit, target, kind))
         for k in keys:
+            if k.kind == "frame":
+                self.cameras.append(
+                    (
+                        k.time,
+                        (k.x, k.y),
+                        k.duration,
+                        (k.distance, k.pitch, k.rotation) if k.distance else None,
+                    )
+                )
+                continue
+            if k.kind == "preset":
+                cam = options["cameras"][k.value]
+                self.cameras.append((k.time, (cam.x, cam.y), k.duration, cam.framing()))
+                continue
             unit = actors.get(k.role, (None, None))[0]
             if unit not in origins:
                 continue
@@ -116,15 +131,22 @@ class Playback:
                         states[u][3:] = [action, t - start]
                     break
         camera = next((p[:2] for p in self.origins.values()), None)
-        lens = (820, 35, 90)
+        lens = (820, 35, 90, 0, 0, 0, 0)
         for i, (a, u, ms, framing) in enumerate(self.cameras):
             if t < a:
                 break
             end = min(t, self.cameras[i + 1][0]) if i + 1 < len(self.cameras) else t
             fraction = (end - a) / ms if ms else 1
-            camera = blend(camera, self.state(u, a)[:2], fraction)
+            target = u if isinstance(u, tuple) else self.state(u, a)[:2]
+            camera = blend(camera or target, target, fraction)
             if framing:
-                lens = blend(lens, framing, fraction)
+                if len(framing) == 3:
+                    framing = (*framing, *lens[3:])
+                before = list(lens)
+                before[2] = framing[2] + (before[2] - framing[2] + 180) % 360 - 180
+                if not before[5]:
+                    before[5:] = framing[5:]
+                lens = blend(before, framing, fraction)
         caption = "   •   ".join(
             f"{role} · {text}" for a, b, role, text in self.captions if a <= t < b
         )

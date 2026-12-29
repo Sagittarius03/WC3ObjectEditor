@@ -1451,6 +1451,8 @@ class TriggerEditorDialog(QDialog):
         self.read_button = QPushButton(icon("import"), tr("Загрузить из VS Code"))
         self.object_button = QPushButton(icon("game"), tr("Вставить ID объекта…"))
         self.region_button = QPushButton(icon("map"), tr("Вставить область…"))
+        self.scene_button = QPushButton(icon("scene"), tr("Вставить катсцену"))
+        self.scene_button.clicked.connect(self._insert_scene)
         self.voice_button = QPushButton(icon("play"), tr("Вставить озвучку…"))
         self.draft_button = QPushButton(icon("save"), tr("Сохранить черновик"))
         self.goto_object_button = QPushButton(icon("search"), tr("Перейти к объекту"))
@@ -1460,7 +1462,7 @@ class TriggerEditorDialog(QDialog):
         more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(more)
         for button in (self.check_button, self.runtime_button, settings, self.folder_button,
-                       self.file_button, self.import_button, self.object_button, self.region_button, self.voice_button, self.draft_button,
+                       self.file_button, self.import_button, self.object_button, self.region_button, self.voice_button, self.scene_button, self.draft_button,
                        self.vscode_button, self.read_button, self.goto_object_button):
             button.setParent(self)
             button.hide()
@@ -2946,6 +2948,23 @@ class TriggerEditorDialog(QDialog):
         if len(raw) == 4 and raw.isascii() and raw.isalnum():
             editor.insertPlainText(f"'{raw}'")
             editor.setFocus()
+
+    def _insert_scene(self):
+        editor = self._active_editor()
+        code = getattr(getattr(self.parent(), "session", None), "scene_jass", "")
+        if not code:
+            QMessageBox.information(self, "Катсцены", "Подготовьте сцену в монтаже для открытой карты.")
+            return
+        if editor is None or editor.isReadOnly() or self.language.currentData() == "cjass":
+            QMessageBox.information(self, "Катсцены", "Откройте редактируемый JASS-триггер и установите курсор после local.")
+            return
+        cursor = editor.textCursor()
+        if cursor.hasSelection() or cursor.block().text().strip():
+            QMessageBox.information(self, "Катсцены", "Выберите пустую строку в начале действий после local.")
+            return
+        indent = cursor.block().text()[:cursor.positionInBlock()]
+        editor.insertPlainText(code.replace("\n", "\n" + indent) + "\n" + indent)
+        editor.setFocus()
 
     def _insert_voice(self):
         from core.voice_map import map_voices

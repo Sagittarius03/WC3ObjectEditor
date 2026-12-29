@@ -208,7 +208,7 @@ class TerrainBridge(QObject):
     toolPreview = Signal(str)
     placements = Signal(str)
     placementTransforms = Signal(str)
-    sceneLens=Signal(float,float,float)
+    sceneLens = Signal(float, float, float, float, float, float, float)
     tile = Signal(int, str, str, bool)
     groundDecal = Signal(str, str)
     waterArt = Signal(int, int, str)
@@ -217,6 +217,22 @@ class TerrainBridge(QObject):
     unavailableModel = Signal(int)
     retire = Signal(str)
     texture = Signal(int, str, str)
+    captureScene = Signal()
+    sceneFrame = Signal(float,float,float,float,float)
+
+    @Slot(float,float,float,float,float)
+    def cameraFrame(self, x,y,distance,pitch,rotation):
+        if all(math.isfinite(n) for n in (x,y,distance,pitch,rotation)):
+            self.sceneFrame.emit(x,y,distance,pitch,rotation)
+
+    sceneTool = Signal(str)
+    scenePicked = Signal(str, float, float)
+
+    @Slot(str, float, float)
+    def pickScene(self, key, x, y):
+        if math.isfinite(x) and math.isfinite(y):
+            self.scenePicked.emit(key, x, y)
+
     controls = Signal(str, int, bool)
     layers = Signal(str)
     camera = Signal(float, float, float, bool)

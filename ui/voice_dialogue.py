@@ -33,6 +33,7 @@ from core.voice_dialogue import (
     timestamp,
 )
 from core.voice_takes import RATE
+from ui.trigger_icons import icon
 
 
 class Timeline(QWidget):
@@ -117,6 +118,12 @@ class DialogueDialog(QDialog):
         ]
         if selected:
             for line, path in zip(self.lines, selected, strict=True):
+                if path is None and line.task.get("silent"):
+                    path = Path(self.temp.name) / "scene-clock.wav"
+                    with wave.open(str(path), "wb") as audio:
+                        audio.setparams((1, 2, RATE, 0, "NONE", ""))
+                        for _ in range(line.task["duration"]):
+                            audio.writeframesraw(bytes(2 * RATE))
                 line.bind(path)
         else:
             self.bind_existing()
@@ -124,10 +131,10 @@ class DialogueDialog(QDialog):
         top = QHBoxLayout()
         self.summary = QLabel()
         top.addWidget(self.summary, 1)
-        self.render = QPushButton("Озвучить недостающие")
+        self.render = QPushButton(icon("wave"), "Озвучить недостающие")
         self.render.clicked.connect(self.generate)
         top.addWidget(self.render)
-        self.actors = QPushButton("Актёры…")
+        self.actors = QPushButton(icon("scene"), "Открыть монтаж")
         self.actors.clicked.connect(self.open_scene)
         self.actors.setToolTip("Назначить юнитов и подготовить сцену для триггера")
         top.addWidget(self.actors)
@@ -195,7 +202,7 @@ class DialogueDialog(QDialog):
         self.caption.setMinimumHeight(38)
         layout.addWidget(self.caption)
         actions = QHBoxLayout()
-        self.play = QPushButton("Слушать")
+        self.play = QPushButton(icon("play"), "Слушать")
         self.play.clicked.connect(self.listen)
         self.player.playbackStateChanged.connect(
             lambda state: self.play.setText(
@@ -207,15 +214,15 @@ class DialogueDialog(QDialog):
         self.language.currentIndexChanged.connect(
             lambda: self.position(self.player.position())
         )
-        self.add = QPushButton("В карту…")
+        self.add = QPushButton(icon("import"), "В карту…")
         self.add.clicked.connect(self.insert)
         self.add.setToolTip(
             "Импортировать диалог одним WAV вместе с паузами"
             if studio.add_to_map
             else "Сначала откройте карту"
         )
-        self.wav = QPushButton("Сохранить WAV…")
-        self.srt = QPushButton("Сохранить SRT…")
+        self.wav = QPushButton(icon("save"), "Сохранить WAV…")
+        self.srt = QPushButton(icon("report"), "Сохранить SRT…")
         self.wav.clicked.connect(lambda: self.export(False))
         self.srt.clicked.connect(lambda: self.export(True))
         for w in (self.play, self.language, self.wav, self.srt):
@@ -349,8 +356,12 @@ class DialogueDialog(QDialog):
 
         self.player.stop()
         dialog = SceneDialog(self)
+        dialog.show3d.setChecked(dialog.show3d.isEnabled())
+        dialog.setWindowState(dialog.windowState() | Qt.WindowMaximized)
         dialog.exec()
         dialog.deleteLater()
+        if getattr(self.studio, "goto_trigger", False):
+            self.reject()
 
     def insert(self):
         name, ok = QInputDialog.getText(

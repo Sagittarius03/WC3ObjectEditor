@@ -4269,6 +4269,10 @@ class MainWindow(QMainWindow):
         cast = Cast(studio)
         cast.exec()
         cast.deleteLater()
+        if getattr(studio, "goto_trigger", False):
+            studio.goto_trigger = False
+            self._open_trigger_editor()
+            self.status.showMessage("Выберите пустую строку в функции действий после local и нажмите «Действия → Вставить катсцену».", 12000)
         if current is None:
             studio.deleteLater()
 

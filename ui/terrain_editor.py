@@ -1200,6 +1200,11 @@ class TerrainEditorDialog(QDialog):
             action.triggered.connect(
                 lambda _, item=action, key=tool: item.setChecked(self.mode.currentData() == key))
         actions.addSeparator()
+        if hasattr(self.parent(), "_open_scene"):
+            from ui.trigger_icons import icon as scene_icon
+            montage = actions.addAction(scene_icon("scene"), "Монтаж")
+            montage.setToolTip("Открыть катсцену по применённой расстановке карты")
+            montage.triggered.connect(self.parent()._open_scene)
         add_action("Вся карта", "fit", self.fit)
         add_action("Отменить", "undo", self.undo)
         add_action("Повторить", "redo", self.redo)

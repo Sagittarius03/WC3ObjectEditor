@@ -100,6 +100,32 @@ def read_script(path):
     raise ValueError("В карте не найден игровой JASS.")
 
 
+def variables(script):
+    return {
+        name: kind
+        for kind, name in re.findall(
+            r"(?m)^[ \t]*(boolean|integer)[ \t]+(udg_[a-zA-Z0-9_]+)\b", script
+        )
+    }
+
+
+def _load_values(cache, edge, values):
+    lines = [
+        "function EvialCampaignValues takes nothing returns nothing",
+        f'local gamecache gc = InitGameCache("{cache}")',
+    ]
+    for var, kind in values.items():
+        key = _key("var:" + var)
+        lines.extend(
+            [
+                f'if HaveStored{kind.title()}(gc, "{edge}", "{key}") then',
+                f'set {var} = GetStored{kind.title()}(gc, "{edge}", "{key}")',
+                "endif",
+            ]
+        )
+    return lines + ["set gc = null", "endfunction"]
+
+
 def _restore(cache, edge, heroes):
     lines = [
         "function EvialCampaignRestore takes nothing returns nothing",
@@ -129,17 +155,22 @@ def _restore(cache, edge, heroes):
     return lines + ["set restored = null", "set gc = null", "endfunction"]
 
 
-def _victory(cache, edge, heroes, name, button):
+def _victory(cache, edge, heroes, name, button, values, *, reset=False):
     lines = [
         "function EvialCampaignVictory takes player victor, boolean showDialog, boolean scores returns nothing"
     ]
-    if heroes:
+    if heroes or values or reset:
         lines.extend(
             [
                 f'local gamecache gc = InitGameCache("{cache}")',
                 "local boolean ok = true",
             ]
         )
+        lines.append(f'call FlushStoredMission(gc, "{edge}")')
+        for var, kind in values.items():
+            lines.append(
+                f'call Store{kind.title()}(gc, "{edge}", "{_key("var:" + var)}", {var})'
+            )
         for slot, var in heroes.items():
             lines.extend(
                 [
@@ -176,9 +207,27 @@ def patch(script, campaign, maps, names, index):
     prev = maps[index - 1].heroes if index else {}
     following = maps[index + 1].heroes if index + 1 < len(maps) else {}
     if not campaign.automatic:
-        if chapter.heroes or campaign.locked:
+        if chapter.heroes or campaign.locked or campaign.variables or chapter.condition:
             raise ValueError("Для переноса и открытия глав включите автопереходы.")
         return script, None
+    campaign.validate()
+    declared = variables(script)
+    for name, kind in campaign.variables.items():
+        if declared.get(name) != kind:
+            raise ValueError(f"В карте требуется {kind} {name}.")
+    alt = None
+    if chapter.condition:
+        if declared.get(chapter.condition) != "boolean" or index + 1 == len(maps):
+            raise ValueError("Проверьте условие перехода и порядок глав.")
+        if chapter.destination != "@end":
+            alt = next(
+                (i for i, m in enumerate(maps) if m.path.name == chapter.destination),
+                None,
+            )
+            if alt is None or alt <= index + 1:
+                raise ValueError(
+                    "Альтернативная глава должна идти после следующей. Проверьте ветвление."
+                )
     if "function EvialCampaign" in script:
         raise ValueError("Используйте исходную карту без внедрённого кода кампании.")
     available = candidates(script) if chapter.heroes else {}
@@ -221,6 +270,18 @@ def patch(script, campaign, maps, names, index):
     def edge(i):
         return _key(maps[i].path.name + "|" + maps[i + 1].path.name)
 
+    if index and campaign.variables:
+        main = next((m for m in FUNCTION.finditer(script) if m[1] == "main"), None)
+        init = (
+            re.search(r"(?m)^[ \t]*call[ \t]+InitGlobals\s*\(\s*\)[^\n]*\n", main[0])
+            if main
+            else None
+        )
+        if not init:
+            raise ValueError("Для загрузки переменных нужен вызов InitGlobals().")
+        pos = main.start() + init.end()
+        script = script[:pos] + "    call EvialCampaignValues()\n" + script[pos:]
+        helpers.extend(_load_values(cache, edge(index - 1), campaign.variables))
     if incoming:
         main = next((m for m in FUNCTION.finditer(script) if m[1] == "main"), None)
         init = (
@@ -254,10 +315,66 @@ def patch(script, campaign, maps, names, index):
             script,
         )
         if n:
-            helpers.extend(
-                _victory(cache, edge(index), outgoing, names[index + 1], index + 1)
+            standard = _victory(
+                cache,
+                edge(index),
+                outgoing,
+                names[index + 1],
+                index + 1,
+                campaign.variables,
             )
-        elif outgoing or campaign.locked:
+            if chapter.condition:
+                standard[0] = standard[0].replace(
+                    "EvialCampaignVictory", "EvialCampaignDefault"
+                )
+                helpers.extend(standard)
+                if alt is not None:
+                    passed = {
+                        slot: v
+                        for slot, v in outgoing.items()
+                        if all(slot in m.heroes for m in maps[index + 1 : alt + 1])
+                    }
+                    alternative = _victory(
+                        cache,
+                        edge(alt - 1),
+                        passed,
+                        names[alt],
+                        alt,
+                        campaign.variables,
+                        reset=bool(maps[alt].heroes),
+                    )
+                    alternative[0] = alternative[0].replace(
+                        "EvialCampaignVictory", "EvialCampaignOther"
+                    )
+                    helpers.extend(alternative)
+                helpers.extend(
+                    [
+                        "function EvialCampaignVictory takes player victor, boolean showDialog, boolean scores returns nothing",
+                        f"if {chapter.condition} then",
+                    ]
+                )
+                if alt is None:
+                    helpers.extend(
+                        [
+                            'call SetNextLevelBJ("")',
+                            "call CustomVictoryBJ(victor, showDialog, scores)",
+                        ]
+                    )
+                else:
+                    helpers.append(
+                        "call EvialCampaignOther(victor, showDialog, scores)"
+                    )
+                helpers.extend(
+                    [
+                        "else",
+                        "call EvialCampaignDefault(victor, showDialog, scores)",
+                        "endif",
+                        "endfunction",
+                    ]
+                )
+            else:
+                helpers.extend(standard)
+        elif outgoing or campaign.locked or campaign.variables or chapter.condition:
             raise ValueError(
                 "В действия победы добавьте вызов CustomVictoryBJ. Не найдено место для автоперехода."
             )

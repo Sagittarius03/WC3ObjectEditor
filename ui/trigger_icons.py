@@ -8,6 +8,16 @@ from PySide6.QtGui import QIcon, QPixmap
 # 20-unit grid, rounded strokes. Shape as well as color identifies each block.
 GROUP_ICONS = ("event", "condition", "action", "function")
 _PATHS = {
+    "camera": ("#77ccff", "M2 5h10v10H2zM12 9l6-4v10l-6-4"),
+    "scene": ("#78d5c6", "M2 8h16v10H2zM2 8L1 5l16-4 1 3zM6 4l3 2M12 3l2 2M8 11l5 2-5 2z"),
+    "move": ("#82e2ba", "M2 15h4l7-9M8 6h6v6M5 15a2 2 0 1 1-4 0 2 2 0 1 1 4 0"),
+    "pin": ("#ffa876", "M10 18Q4 11 4 8a6 6 0 1 1 12 0q0 3-6 10M12 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0"),
+    "wave": ("#c4a8ff", "M2 8v4M6 4v12M10 2v16M14 6v8M18 8v4"),
+    "redo": ("#b4d6ff", "M13 3l5 5-5 5M18 8H8a5 5 0 0 0 0 10"),
+    "up": ("#a6dafa", "M10 17V3M4 9l6-6 6 6"),
+    "down": ("#a6dafa", "M10 3v14M4 11l6 6 6-6"),
+    "pack": ("#ffc15c", "M2 6l8-4 8 4v9l-8 4-8-4zM2 6l8 4 8-4M10 10v9M6 4l8 4"),
+    "rewind": ("#8fc9ff", "M3 3v14M16 4L6 10l10 6z"),
     "event": ("#ff8880", "M4 18V3M4 4Q7 1 11 4T18 4L16 8L18 11Q14 13 11 11T4 11Z"),
     "condition": ("#73dcb4", "M10 1.5L18.5 10 10 18.5 1.5 10Z M6.5 10l2.4 2.5 4.7-5"),
     "action": ("#ffc15c", "M11.5 2L4 11h5l-1 7 8-10h-5.5Z"),

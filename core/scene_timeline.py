@@ -33,7 +33,17 @@ class Key:
             or not 0 <= self.duration <= 60000
             or max(abs(self.x), abs(self.y)) > 100000
             or any(type(s) is not str for s in (self.kind, self.role, self.value))
-            or self.kind not in ("camera", "move", "place", "animation", "sound")
+            or self.kind
+            not in (
+                "camera",
+                "move",
+                "place",
+                "animation",
+                "sound",
+                "preset",
+                "frame",
+                "trigger",
+            )
         ):
             raise ValueError("Некорректный ключ сцены.")
 

@@ -186,7 +186,8 @@ class Movement(QWidget):
         self.mode.addItem("Поставить сразу", "place")
         self.info = QLabel()
         self.info.setWordWrap(True)
-        self.clear = QPushButton("Удалить точку")
+        from ui.trigger_icons import icon
+        self.clear = QPushButton(icon("delete"), "Удалить точку")
         for label, widget in (
             ("Реплика", self.line),
             ("Актёр", self.role),

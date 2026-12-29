@@ -17,6 +17,8 @@ class Chapter:
     path: Path | None = None
     waves: list = field(default_factory=list)
     heroes: dict[str, str] = field(default_factory=dict)
+    condition: str = ""
+    destination: str = ""
 
 
 @dataclass
@@ -28,6 +30,7 @@ class Campaign:
     cache_id: str = field(default_factory=lambda: uuid4().hex[:16])
     automatic: bool = True
     locked: bool = False
+    variables: dict[str, str] = field(default_factory=dict)
 
     def validate(self):
         if (
@@ -44,6 +47,11 @@ class Campaign:
             or not re.fullmatch("[a-f0-9]{16}", self.cache_id)
             or type(self.automatic) is not bool
             or type(self.locked) is not bool
+            or not isinstance(self.variables, dict)
+            or not all(
+                re.fullmatch("udg_[A-Za-z0-9_]+", k) and v in ("boolean", "integer")
+                for k, v in self.variables.items()
+            )
             or not self.title.strip()
             or len(self.title.encode()) > 108
         ):
@@ -71,6 +79,8 @@ def dump_project(chapters, folder, campaign=None):
                     "path": relative(c.path),
                     "waves": c.waves,
                     "heroes": c.heroes,
+                    "condition": c.condition,
+                    "destination": c.destination,
                 }
                 for c in chapters
             ],
@@ -119,7 +129,18 @@ def load_project(path, *, with_campaign=False):
                 k.strip() and isinstance(v, str) and v for k, v in heroes.items()
             ):
                 break
-            result.append(Chapter(name, path.parent / p if p else None, waves, heroes))
+            flag, target = row.get("condition", ""), row.get("destination", "")
+            if (
+                not isinstance(flag, str)
+                or not isinstance(target, str)
+                or bool(flag) != bool(target)
+            ):
+                break
+            result.append(
+                Chapter(
+                    name, path.parent / p if p else None, waves, heroes, flag, target
+                )
+            )
         else:
             if result:
                 try:

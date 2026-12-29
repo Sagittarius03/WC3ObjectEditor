@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -37,12 +38,35 @@ from core.director import (
     orders,
     transition,
 )
+from ui.trigger_icons import icon
 
 
 def toolbar(layout, *actions):
     row = QHBoxLayout()
     for name, slot in actions:
-        button = QPushButton(name)
+        symbol = {
+            "↑": "up",
+            "↓": "down",
+            "Добавить карты…": "folder_add",
+            "Открыть карту": "map",
+            "Открыть проект…": "open",
+            "Добавить WAV…": "wave",
+            "Открыть монтаж": "scene",
+            "Волны ИИ": "action",
+            "Маршрут на карте…": "move",
+            "Применить": "check",
+            "Отмена": "close",
+            "+ Роль": "unit",
+        }.get(name)
+        if not symbol:
+            symbol = (
+                "delete"
+                if name.startswith(("Удалить", "Убрать"))
+                else "save"
+                if name.startswith("Сохранить")
+                else "add"
+            )
+        button = QPushButton(icon(symbol), {"↑": "Выше", "↓": "Ниже"}.get(name, name))
         button.setAutoDefault(False)
         button.clicked.connect(slot)
         row.addWidget(button)
@@ -72,8 +96,9 @@ class Cast(QDialog):
     def __init__(self, studio):
         super().__init__(studio)
         self.studio = studio
-        self.setWindowTitle("Катсцены · выбор реплик")
-        self.resize(850, 540)
+        self.setWindowTitle("Катсцены · монтаж на карте")
+        self.setWindowIcon(icon("scene"))
+        self.resize(980, 570)
         box = QVBoxLayout(self)
         box.addWidget(
             QLabel(
@@ -94,9 +119,25 @@ class Cast(QDialog):
         self.names.addItem("Все дубли студии")
         self.names.addItems(sorted(self.sets))
         self.names.activated.connect(self.restore)
-        box.addWidget(self.names)
+        header = QHBoxLayout()
+        header.addWidget(self.names, 1)
+        header.addWidget(QLabel("Без озвучки · длина сцены"))
+        self.length = QSpinBox()
+        self.length.setRange(1, 300)
+        self.length.setValue(
+            studio.settings.value(self.key + "/duration", 30, type=int)
+        )
+        self.length.setSuffix(" с")
+        header.addWidget(self.length)
+        box.addLayout(header)
+        box.addWidget(
+            QLabel(
+                "Для постановки без WAV нажмите «Открыть монтаж». Для немых персонажей добавьте роли."
+            )
+        )
         toolbar(
             box,
+            ("+ Роль", self.new_role),
             ("Добавить WAV…", self.wav),
             ("Сохранить набор…", self.store),
             ("Удалить набор", self.remove),
@@ -189,13 +230,23 @@ class Cast(QDialog):
     def append(self, name, data, active):
         row = add_row(
             self.grid,
-            [data["role"], data.get("original", data["text"]), Path(name).name],
+            [
+                data["role"],
+                data.get("original", data["text"]),
+                Path(name).name or "Без звука",
+            ],
         )
         self.grid.item(row, 0).setCheckState(Qt.Checked if active else Qt.Unchecked)
         item = self.grid.item(row, 2)
         item.setToolTip(name)
         item.setFlags(item.flags() & ~Qt.ItemIsEditable)
         item.setData(Qt.UserRole, (name, data))
+
+    def new_role(self):
+        name, ok = QInputDialog.getText(self, "Новый актёр", "Роль на сцене")
+        if ok and name.strip():
+            self.append("", {"role": name.strip(), "text": ""}, True)
+            self.grid.scrollToBottom()
 
     def wav(self):
         names, _ = QFileDialog.getOpenFileNames(self, "Реплики", "", "WAV (*.wav)")
@@ -209,6 +260,7 @@ class Cast(QDialog):
         from ui.voice_dialogue import DialogueDialog
 
         tasks, paths = [], []
+        extras = []
         for i in range(self.grid.rowCount()):
             role = self.grid.item(i, 0)
             if role.checkState() != Qt.Checked:
@@ -218,14 +270,23 @@ class Cast(QDialog):
             if not title or title == "@point":
                 QMessageBox.warning(self, "Роль", "Укажите имя персонажа.")
                 return
+            if not name:
+                extras.append(title)
+                continue
             text = self.grid.item(i, 1).text()
             tasks.append(dict(data, role=title, text=text, original=text))
             paths.append(Path(name))
         if not tasks:
-            QMessageBox.information(
-                self, "Катсцены", "Отметьте хотя бы одну реплику в столбце «Роль»."
-            )
-            return
+            self.studio.settings.setValue(self.key + "/duration", self.length.value())
+            tasks = [
+                {
+                    "role": extras[0] if extras else "Актёр 1",
+                    "text": "",
+                    "silent": True,
+                    "duration": self.length.value(),
+                }
+            ]
+            paths = [None]
         try:
             signature = json.dumps(
                 [
@@ -237,6 +298,7 @@ class Cast(QDialog):
                 self.key + "/dialogue/" + hashlib.sha256(signature.encode()).hexdigest()
             )
             dialogue = DialogueDialog(self.studio, tasks, paths, draft_key=draft)
+            dialogue.roles = list(dict.fromkeys([*dialogue.roles, *extras]))
             scene = SceneDialog(dialogue)
         except (OSError, ValueError, EOFError, wave.Error) as exc:
             QMessageBox.warning(self, "Катсцены", str(exc))
@@ -247,6 +309,8 @@ class Cast(QDialog):
         scene.exec()
         dialogue.reject()
         dialogue.deleteLater()
+        if getattr(self.studio, "goto_trigger", False):
+            self.accept()
 
 
 class Director(QDialog):
@@ -268,7 +332,8 @@ class Director(QDialog):
         self.tabs = QTabWidget()
         box.addWidget(self.tabs)
         campaign = QWidget()
-        self.tabs.addTab(campaign, "Кампания")
+        self.setWindowIcon(icon("game"))
+        self.tabs.addTab(campaign, icon("game"), "Кампания")
         layout = QVBoxLayout(campaign)
         params = QGridLayout()
         layout.addLayout(params)
@@ -296,10 +361,20 @@ class Director(QDialog):
             box_.clicked.connect(lambda state, a=attr: self.set_option(a, state))
         options.addStretch()
         for title, slot in [
+            ("Сюжет…", self.story),
             ("Перенос героев…", self.heroes),
             ("Собрать W3N…", self.build),
         ]:
-            btn = QPushButton(title)
+            btn = QPushButton(
+                icon(
+                    "unit"
+                    if title.startswith("Перенос")
+                    else "branch"
+                    if title.startswith("Сюжет")
+                    else "pack"
+                ),
+                title,
+            )
             btn.clicked.connect(slot)
             options.addWidget(btn)
         toolbar(
@@ -319,7 +394,7 @@ class Director(QDialog):
             )
         )
         ai = QWidget()
-        self.tabs.addTab(ai, "ИИ · волны")
+        self.tabs.addTab(ai, icon("action"), "ИИ · волны")
         layout = QVBoxLayout(ai)
         self.target = QComboBox()
         layout.addWidget(self.target)
@@ -354,6 +429,7 @@ class Director(QDialog):
         self.code.setMaximumHeight(150)
         box.addWidget(self.code)
         self.copy = QPushButton("Скопировать действия JASS для триггера")
+        self.copy.setIcon(icon("copy"))
         self.copy.clicked.connect(
             lambda: QApplication.clipboard().setText(self.code.toPlainText())
         )
@@ -366,6 +442,24 @@ class Director(QDialog):
         setattr(self.campaign, name, value)
         self.mark()
         self.preview()
+
+    def story(self):
+        from ui.campaign import StoryDialog
+
+        if len(self.chapters) < 3:
+            QMessageBox.information(self, "Сюжет", "Сначала добавьте две главы.")
+            return
+        try:
+            dialog = StoryDialog(self, self.chapters[1:], self.campaign)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Сюжет", str(exc))
+            return
+        if dialog.exec():
+            self.automatic.setChecked(True)
+            self.campaign.automatic = True
+            self.mark()
+            self.rebuild(self.grid.currentRow())
+        dialog.deleteLater()
 
     def heroes(self):
         from ui.campaign import HeroDialog

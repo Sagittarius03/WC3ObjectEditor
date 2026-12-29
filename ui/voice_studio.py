@@ -1093,6 +1093,9 @@ class VoiceStudio(QDialog):
             return
         dialog.exec()
         dialog.deleteLater()
+        if getattr(self, "goto_trigger", False):
+            self.goto_trigger = False
+            self.parent()._open_trigger_editor()
 
     def generate(self, *, audition=False, pending=None, expected=None):
         self.expected = expected

@@ -92,7 +92,17 @@ def placed_units(script):
     return sorted(set(re.findall(r"(?m)^\s*unit\s+(gg_unit_[A-Za-z0-9_]+)\b", script)))
 
 
-def key_action(key, actors, sounds):
+def key_action(key, actors, sounds, cameras=None, triggers=()):
+    if key.kind == "preset":
+        if not cameras or key.value not in cameras:
+            raise ValueError("Выберите существующую камеру карты.")
+        return cameras[key.value].action(key.duration)
+    if key.kind == "trigger":
+        if key.value not in triggers or not re.fullmatch(
+            "gg_trg_[A-Za-z0-9_]+", key.value
+        ):
+            raise ValueError("Выберите существующий триггер карты.")
+        return f"call ConditionalTriggerExecute({key.value})"
     if key.kind == "sound":
         if key.value not in sounds:
             raise ValueError("Звук ключа отсутствует в карте. Выберите другой WAV.")
@@ -103,10 +113,15 @@ def key_action(key, actors, sounds):
             raise ValueError(f"Назначьте юнита для источника «{key.role}».")
         return sound_action(key.value, sounds[key.value], unit=unit)
     unit = actors.get(key.role, (None, ""))[0]
-    if not unit or not UNIT.fullmatch(unit):
+    if key.kind != "frame" and (not unit or not UNIT.fullmatch(unit)):
         raise ValueError(f"Назначьте юнита для роли «{key.role}».")
-    if key.kind == "camera":
-        command = f"call PanCameraToTimed(GetUnitX({unit}), GetUnitY({unit}), {key.duration / 1000:.3f})"
+    if key.kind in ("frame", "camera"):
+        target = (
+            f"{key.x}.0, {key.y}.0"
+            if key.kind == "frame"
+            else f"GetUnitX({unit}), GetUnitY({unit})"
+        )
+        command = f"call PanCameraToTimed({target}, {key.duration / 1000:.3f})"
         if key.distance:
             for field, value in (
                 ("TARGET_DISTANCE", key.distance),
@@ -149,6 +164,9 @@ def scene_action(
     order=None,
     starts=None,
     sources=None,
+    cameras=None,
+    triggers=(),
+    spawned=None,
 ):
     """Return JASS and the exact import names used by its sound actions."""
     if not lines or not re.fullmatch(r"Scene_[A-Za-z0-9_]{1,48}", prefix):
@@ -168,7 +186,7 @@ def scene_action(
             raise ValueError(
                 "Ключ за пределами сцены. Сдвиньте его или увеличьте последнюю паузу."
             )
-        extra[key.time].append(key_action(key, actors, sounds or {}))
+        extra[key.time].append(key_action(key, actors, sounds or {}, cameras, triggers))
         if key.kind == "animation":
             unit = actors[key.role][0]
             if (
@@ -197,7 +215,9 @@ def scene_action(
             raise ValueError("Проверьте актёра и жест.")
         if not line.path or not line.frames:
             raise ValueError("Для сцены нужны все дубли.")
-        name = files.setdefault(line.path, f"{prefix}_{len(files) + 1:03}.wav")
+        silent = line.task.get("silent", False)
+        if not silent:
+            name = files.setdefault(line.path, f"{prefix}_{len(files) + 1:03}.wav")
         ms = max(1, round(line.frames * 1000 / RATE))
         for actor, (action, x, y) in moves.get(i, {}).items():
             if (
@@ -251,14 +271,15 @@ def scene_action(
         ):
             raise ValueError("Проверьте источник реплики.")
         point = (x, y, 0) if mode_sound == "point" else None
-        code.append(
-            sound_action(
-                "Voice\\" + name,
-                ms,
-                unit=unit if mode_sound == "role" else None,
-                point=point,
+        if not silent:
+            code.append(
+                sound_action(
+                    "Voice\\" + name,
+                    ms,
+                    unit=unit if mode_sound == "role" else None,
+                    point=point,
+                )
             )
-        )
         code = events[stop]
         if target and mode == "head":
             code.append(f"call ResetUnitLookAt({unit})")
@@ -270,7 +291,22 @@ def scene_action(
     for unit, last in custom_animations.items():
         if last.value != "reset":
             events[total].append(f"call ResetUnitAnimation({unit})")
-    return schedule(events), files
+    declarations = []
+    for unit, (raw, x, y, owner) in (spawned or {}).items():
+        if (
+            not re.fullmatch(r"gg_unit_[A-Za-z0-9]{4}_9[0-9]{7}", unit)
+            or not re.fullmatch(r"[A-Za-z0-9]{4}", raw)
+            or not unit.startswith("gg_unit_" + raw + "_")
+            or not all(type(n) is int for n in (x, y, owner))
+            or not (0 <= owner <= 15 and max(abs(x), abs(y)) <= 100000)
+            or unit not in {actor[0] for actor in actors.values()}
+        ):
+            raise ValueError("Проверьте временного актёра.")
+        declarations.append(
+            f"local unit {unit} = CreateUnit(Player({owner}), '{raw}', {x}.0, {y}.0, 270.0)"
+        )
+        events[total].extend([f"call RemoveUnit({unit})", f"set {unit} = null"])
+    return "\n".join([*declarations, schedule(events)]), files
 
 
 def _install(session, folder, replace=False):
@@ -287,14 +323,21 @@ def _install(session, folder, replace=False):
 
 def import_scene(session, lines, actors, prefix, **options):
     if options.get("keys"):
+        from core.scene_map import resources
+
+        options["cameras"], options["triggers"], _ = resources(session.extracted_dir)
         options["sounds"] = dict(map_voices(session.extracted_dir))
     code, files = scene_action(lines, actors, prefix, **options)
+    if not files:
+        return code
     with TemporaryDirectory(dir=session.work_dir) as tmp:
         folder = Path(tmp) / "Voice"
         folder.mkdir()
         for path, name in files.items():
             shutil.copyfile(path, folder / name)
         for line in lines:
+            if line.task.get("silent"):
+                continue
             check = Line(line.task)
             check.bind(folder / files[line.path])
             if check.frames != line.frames:

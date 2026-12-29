@@ -18,7 +18,8 @@ let cx = 0, cy = 0, cz = 0, azimuth = -Math.PI/2, elevation = 0.92, distance = 3
 let savedCamera;
 let clipDistance = 640;
 const maxRegionRadius=192, baseRegionRadius=64;
-let active = false, mode = "pan", brushSize = 1, square = false, hover;
+let sceneHeight=0, sceneRoll=0, sceneFov=0, sceneFar=0;
+let sceneTool = "", active = false, mode = "pan", brushSize = 1, square = false, hover;
 let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
@@ -624,8 +625,12 @@ function cameraFor(aspect) {
     const ca=Math.cos(azimuth), sa=Math.sin(azimuth);
     const ce=Math.cos(elevation), se=Math.sin(elevation);
     const right=[-sa,ca,0], up=[-se*ca,-se*sa,ce], back=[ce*ca,ce*sa,se];
-    const eye=[cx+distance*back[0],cy+distance*back[1],cz+distance*back[2]];
-    const f=layers.player ? aspect/Math.tan(35*Math.PI/180) : 1/Math.tan(Math.PI/7), near=.06, far=clipDistance;
+    if (sceneRoll) {
+        const c=Math.cos(sceneRoll), s=Math.sin(sceneRoll);
+        for(let i=0;i<3;i++) [right[i],up[i]]=[right[i]*c+up[i]*s,up[i]*c-right[i]*s];
+    }
+    const eye=[cx+distance*back[0],cy+distance*back[1],cz+sceneHeight+distance*back[2]];
+    const f=sceneFov ? aspect/Math.tan(sceneFov/2) : layers.player ? aspect/Math.tan(35*Math.PI/180) : 1/Math.tan(Math.PI/7), near=.06, far=sceneFar || clipDistance;
     const projection = new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,
         (far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
     const sh=Math.sin(azimuth/2), ch=Math.cos(azimuth/2), sv=Math.sin(elevation/2), cv=Math.cos(elevation/2);
@@ -2018,6 +2023,12 @@ canvas.addEventListener("pointerdown",event=>{
         schedule();
         return;
     }
+    if (sceneTool && event.button===0 && !event.shiftKey) {
+        const hit=sceneTool==="pick" ? pickObject(event) : null;
+        const point=pickGround(event);
+        if (hit || point) bridge.pickScene(hit?.[4] || "",point?.[0] || 0,point?.[1] || 0);
+        return;
+    }
     canvas.setPointerCapture(event.pointerId);
     pointer={id:event.pointerId,button:event.button,
         orbit:(event.button===2 && event.ctrlKey) || (event.button===0 && event.shiftKey && mode!=="select"),
@@ -2223,7 +2234,18 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             catch (error) { console.warn("Unit lighting profile",error); }
             schedule();
         });
-        bridge.sceneLens.connect((range,pitch,rotation)=>{
+        bridge.captureScene.connect(()=>{
+            bridge.cameraFrame(cx,cy,distance*128,elevation*180/Math.PI,azimuth*180/Math.PI+180);
+        });
+        bridge.sceneTool.connect(tool=>{
+            sceneTool=tool;
+            canvas.style.cursor=tool ? "crosshair" : "grab";
+        });
+        bridge.sceneLens.connect((range,pitch,rotation,z,roll,fov,far)=>{
+            sceneHeight=z/128;
+            sceneRoll=roll*Math.PI/180;
+            sceneFov=fov>0 && fov<179 ? fov*Math.PI/180 : 0;
+            sceneFar=far>128 ? far/128 : 0;
             distance=Math.max(1, range/128);
             elevation=pitch*Math.PI/180;
             azimuth=(rotation-180)*Math.PI/180;

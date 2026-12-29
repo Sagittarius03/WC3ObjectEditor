@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.campaign import build_campaign, candidates, read_script
+from ui.trigger_icons import icon
 
 
 class HeroDialog(QDialog):
@@ -39,9 +40,9 @@ class HeroDialog(QDialog):
         box.addWidget(note)
         row = QHBoxLayout()
         box.addLayout(row)
-        add = QPushButton("+ Герой")
+        add = QPushButton(icon("unit"), "Добавить героя")
         add.clicked.connect(lambda: self.append(""))
-        remove = QPushButton("Убрать строку")
+        remove = QPushButton(icon("delete"), "Убрать строку")
         remove.clicked.connect(lambda: self.grid.removeRow(self.grid.currentRow()))
         row.addWidget(add)
         row.addWidget(remove)
@@ -162,3 +163,124 @@ class BuildDialog(QDialog):
     def reject(self):
         if not self.job.isRunning():
             super().reject()
+
+
+class StoryDialog(QDialog):
+    def __init__(self, parent, maps, campaign):
+        from core.campaign import variables
+
+        super().__init__(parent)
+        self.setWindowTitle("Сюжет кампании")
+        self.setWindowIcon(icon("branch"))
+        self.resize(850, 570)
+        self.maps = maps
+        self.campaign = campaign
+        layout = QVBoxLayout(self)
+        layout.addWidget(
+            QLabel(
+                "Общие переменные · сохраняются при победе и загружаются после InitGlobals"
+            )
+        )
+        self.fields = QTableWidget(0, 2)
+        self.fields.setHorizontalHeaderLabels(["Переносить", "Тип"])
+        self.fields.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.fields.setEditTriggers(QTableWidget.NoEditTriggers)
+        layout.addWidget(self.fields)
+        self.routes = QTableWidget(len(maps) - 1, 4)
+        self.routes.setHorizontalHeaderLabels(
+            ["Глава", "Если выполнено", "Тогда", "Иначе"]
+        )
+        self.routes.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.routes.setEditTriggers(QTableWidget.NoEditTriggers)
+        layout.addWidget(
+            QLabel("Переход при победе · условие проверяется в исходной главе")
+        )
+        layout.addWidget(self.routes)
+        available = []
+        for chapter in maps:
+            try:
+                available.append(variables(read_script(chapter.path)[1]))
+            except Exception as exc:
+                raise ValueError(f"{chapter.title} · {exc}") from exc
+        self.shared = {
+            name: kind
+            for name, kind in available[0].items()
+            if all(values.get(name) == kind for values in available)
+        }
+        for i, (name, kind) in enumerate(
+            sorted((campaign.variables | self.shared).items())
+        ):
+            self.fields.insertRow(i)
+            item = QTableWidgetItem(name)
+            item.setCheckState(
+                Qt.Checked if name in campaign.variables else Qt.Unchecked
+            )
+            self.fields.setItem(i, 0, item)
+            self.fields.setItem(
+                i,
+                1,
+                QTableWidgetItem(
+                    ("Флаг" if kind == "boolean" else "Целое число")
+                    if name in self.shared
+                    else "Нет во всех главах · снимите отметку"
+                ),
+            )
+        for i, chapter in enumerate(maps[:-1]):
+            self.routes.setItem(i, 0, QTableWidgetItem(chapter.title))
+            self.routes.setItem(i, 3, QTableWidgetItem(maps[i + 1].title))
+            flag = QComboBox()
+            flag.addItem("Без условия", "")
+            for name, kind in sorted(available[i].items()):
+                if kind == "boolean":
+                    flag.addItem(name, name)
+            dest = QComboBox()
+            dest.addItem("Конец кампании", "@end")
+            for other in maps[i + 2 :]:
+                dest.addItem(other.title, other.path.name)
+            for column, combo, value in [
+                (1, flag, chapter.condition),
+                (2, dest, chapter.destination),
+            ]:
+                if value:
+                    if combo.findData(value) < 0:
+                        combo.addItem("Недоступно · " + value, None)
+                    combo.setCurrentIndex(
+                        combo.findData(value)
+                        if combo.findData(value) >= 0
+                        else combo.count() - 1
+                    )
+                self.routes.setCellWidget(i, column, combo)
+            flag.currentIndexChanged.connect(
+                lambda idx, w=dest: w.setEnabled(bool(idx))
+            )
+            dest.setEnabled(bool(flag.currentIndex()))
+        note = QLabel(
+            "Для переноса создайте во всех картах одинаковые переменные udg_ типов boolean или integer. Для развилки достаточно флага в текущей главе. Можно перейти вперёд через главу или закончить кампанию."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def accept(self):
+        names = [
+            self.fields.item(i, 0).text()
+            for i in range(self.fields.rowCount())
+            if self.fields.item(i, 0).checkState() == Qt.Checked
+        ]
+        routes = []
+        for i in range(self.routes.rowCount()):
+            flag = self.routes.cellWidget(i, 1).currentData()
+            dest = self.routes.cellWidget(i, 2).currentData() if flag else ""
+            if flag is None or dest is None or any(n not in self.shared for n in names):
+                QMessageBox.warning(
+                    self, "Сюжет", "Замените недоступные переходы или переменные."
+                )
+                return
+            routes.append((flag, dest))
+        self.campaign.variables = {n: self.shared[n] for n in names}
+        for m, (flag, dest) in zip(self.maps, [*routes, ("", "")], strict=True):
+            m.condition, m.destination = flag, dest
+        super().accept()
