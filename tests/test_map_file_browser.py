@@ -106,6 +106,19 @@ class MapFileBrowserTests(unittest.TestCase):
                     start.assert_called_once_with([source], destination, False)
                     start.reset_mock()
 
+    def test_status_totals_selection_and_search(self):
+        dialog = self.dialog
+        self.assertIn("2 · 1.5 КБ", dialog.file_status.text())
+        dialog.list_view.selectAll()
+        self.assertIn("Выделено: 2 · 1.5 КБ", dialog.file_status.text())
+        dialog.list_view.clearSelection()
+        self.assertNotIn("Выделено", dialog.file_status.text())
+        dialog.search_edit.setText("data.txt")
+        dialog.search_results.selectAll()
+        self.assertIn("Выделено: 1 · 1.5 КБ", dialog.file_status.text())
+        dialog._update_file_status([self.folder, self.folder / "nested" / "data.txt"])
+        self.assertIn("Выделено: 2 · 1.5 КБ", dialog.file_status.text())
+
     def test_mix_dialog_and_multiple_selection_in_both_views(self):
         output = self.root.parent / "addon.mix"
         save = _MixSaveDialog(self.dialog, output)

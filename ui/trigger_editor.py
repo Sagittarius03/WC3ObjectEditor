@@ -1840,7 +1840,7 @@ class TriggerEditorDialog(QDialog):
                        tr("Текущий игровой скрипт") if self.project.structured else "",
                        read_only=self.project.structured)
         self.tree.expandAll()
-        QTimer.singleShot(0, self._fit_screen)
+        QTimer.singleShot(0, self, self._fit_screen)
         self.tree.currentItemChanged.connect(self._select)
         first = next(iter(self.items.values()))
         self.tree.setCurrentItem(first)

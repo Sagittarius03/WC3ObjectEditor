@@ -21,6 +21,75 @@ PRESET_OUTPUT_SIZE = {
     "HD": (1280, 720), "FHD": (1920, 1080),
 }
 
+LOADING_DIR = r"war3mapImported\WC3ObjectEditor\LoadingScreen"
+
+
+def remove_loading_assets(root, model_name, *, custom=False, keep=()):
+    """Remove only the old screen and its unshared imports, updating IMP atomically."""
+    from utils.model_textures import ModelTextureData
+    from .map_file_import import asset_name, is_protected_asset, remove_assets
+
+    root = Path(root).resolve()
+
+    def key(name):
+        return name.replace("/", "\\").casefold()
+
+    model_key = key(model_name)
+    folder, _, filename = model_key.rpartition("\\")
+    private = folder == LOADING_DIR.casefold()
+    generated = (folder in (LOADING_DIR.casefold(), "war3mapimported")
+                 and filename in {v[0].casefold() for v in PRESETS.values()})
+    if not generated and not custom:
+        return ()
+    if not filename.endswith((".mdx", ".mdl")):
+        return ()
+    files = {key(asset_name(p, root)): p for p in root.rglob("*")
+             if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root)}
+    model = files.get(model_key)
+    candidates = {model_key}
+    if model:
+        try:
+            textures = ModelTextureData(model.read_bytes()).slots
+        except ValueError:
+            textures = ()
+        for slot in textures:
+            name = key(slot.path)
+            if slot.replaceable_id or not name.endswith((".blp", ".tga", ".dds")):
+                continue
+            if generated:
+                if name.rpartition("\\")[0] != folder:
+                    continue
+                try:
+                    _tile_name(slot.path.replace("\\", "/").rsplit("/", 1)[-1])
+                except ValueError:
+                    continue
+            candidates.add(name)
+    if private:
+        candidates.update(folder + "\\" + n for n in ("source.png", "layout.json"))
+    candidates.intersection_update(files)
+    candidates.difference_update(key(n) for n in keep if n)
+    if not candidates or model_key in {key(n) for n in keep if n}:
+        return ()
+    # Preserve paths used by other imports, object data and literal script references.
+    # The source W3I, manifest and editor DB intentionally still describe the old screen.
+    for name, path in files.items():
+        if name in candidates or path.suffix.lower() not in {
+                ".mdx", ".mdl", ".j", ".lua", ".txt", ".fdf", ".slk", ".wts", ".wct",
+                ".w3u", ".w3b", ".w3t", ".w3d", ".w3a", ".w3h", ".w3q"}:
+            continue
+        data = path.read_bytes().lower().replace(b"/", b"\\").replace(b"\\\\", b"\\")
+        for candidate in tuple(candidates):
+            ref = candidate.encode("utf-8")
+            if ref in data or (ref.endswith(b".mdx") and ref[:-1] + b"l" in data):
+                if candidate == model_key:
+                    return ()
+                candidates.discard(candidate)
+    paths = [files[n] for n in sorted(candidates) if not is_protected_asset(files[n], root)]
+    removed = tuple(asset_name(p, root) for p in paths)
+    if removed:
+        remove_assets(root, paths, removed)
+    return removed
+
 
 def _resource_root() -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))

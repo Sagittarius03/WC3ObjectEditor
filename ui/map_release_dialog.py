@@ -141,6 +141,9 @@ class MapReleaseDialog(MapInfoEditor):
 
         self.main_tabs.insertTab(0, optimize_tab, tr("Оптимизация"))
         self.main_tabs.insertTab(1, package_tab, tr("Защита и упаковка"))
+        from ui.resource_options import ResourcePanel
+        self.resources = ResourcePanel(session.extracted_dir)
+        self.main_tabs.insertTab(1, self._wrap_scroll(self.resources), tr("Модели и текстуры"))
         self.main_tabs.setCurrentIndex(0)
 
     def _sync_database_option(self, protected):
@@ -152,17 +155,18 @@ class MapReleaseDialog(MapInfoEditor):
     def _apply(self, updates, loading, preview):
         info = {key: value for key, value in updates.items()
                 if value != self._initial_values[key]}
-        if loading:
+        if loading or (self.loading_background.currentData() == "none"
+                       and ("loading_screen_path" in info or self._delete_loading_assets)):
             for key in ("loading_screen_background", "loading_screen_path"):
-                info[key] = updates[key]
+                if key in updates:
+                    info[key] = updates[key]
+        if self._delete_loading_assets:
+            for key in ("loading_screen_title", "loading_screen_subtitle", "loading_screen_text"):
+                info[key] = None
         self._options = {
             "info": info,
-            "previous_loading_model": (
-                self._info.get("loading_screen_path")
-                if (self._info.get("loading_screen_background") in (-1, 0xFFFFFFFF)
-                    and info.get("loading_screen_background", 0xFFFFFFFF) != 0xFFFFFFFF)
-                else None
-            ),
+            "resources": self.resources.options(),
+            "delete_loading_assets": self._delete_loading_assets,
             **loading,
             "lobby_preview": preview,
             "mpq_sector_size": self.mpq_sector_size.currentData(),

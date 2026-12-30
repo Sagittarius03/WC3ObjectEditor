@@ -5,6 +5,7 @@ from collections import ChainMap, defaultdict
 from collections.abc import Mapping
 from fnmatch import fnmatchcase
 import filecmp
+import hashlib
 import os
 import shutil
 import tempfile
@@ -156,21 +157,24 @@ def _destination(source, folder, name):
 
 
 def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
-                           texture_dir="Textures", rules_text=""):
+                           texture_dir="Textures", rules_text="", resources=None, analyze=False):
+    from core.resource_optimizer import ResourceOptimizer, ResourceOptions
+    optimizer = ResourceOptimizer(resources or ResourceOptions(), log_cb)
     source, dest = Path(source_dir).resolve(), Path(dest_dir).resolve()
     folder = texture_directory(texture_dir)
     rules = texture_rules(rules_text)
     if not source.is_dir() or source == dest:
         raise ValueError("Укажите разные папки для исходников и результата.")
-    dest.mkdir(parents=True, exist_ok=True)
+    destination = dest
     log_cb(f"Папка текстур по умолчанию: {folder}")
     models = []
     textures = defaultdict(dict)
+    identical = {}
     errors = []
 
     def scan(root, archive, stage):
         for current, dirs, files in os.walk(root):
-            dirs[:] = sorted(d for d in dirs if (Path(current) / d).resolve() != dest)
+            dirs[:] = sorted(d for d in dirs if (Path(current) / d).resolve() not in (destination, dest, stage))
             for name in sorted(files):
                 path = Path(current) / name
                 ext = path.suffix.casefold()
@@ -193,7 +197,23 @@ def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
                     if not target.resolve().is_relative_to(dest):
                         raise ValueError(f"Папка текстур находится за пределами результата: {target}")
                     target.mkdir(parents=True, exist_ok=True)
-                    out = _destination(path, target, name)
+                    out = None
+                    if optimizer.options.enabled:
+                        blob = path.read_bytes()
+                        original = str(PureWindowsPath(scope / name))
+                        if not optimizer.excluded(original):
+                            result = optimizer.process(str(PureWindowsPath((target / name).relative_to(dest))), blob)
+                            if result != blob:
+                                path = stage / "texture.blp"
+                                path.write_bytes(result)
+                            if optimizer.options.duplicates and not optimizer.excluded(
+                                    (target / name).relative_to(dest)):
+                                digest = (target, hashlib.sha256(result).digest())
+                                out = identical.get(digest)
+                                if out is None:
+                                    out = identical[digest] = _destination(path, target, name)
+                    if out is None:
+                        out = _destination(path, target, name)
                     internal = str(PureWindowsPath(out.relative_to(dest)))
                     if len(internal.encode("utf-8")) >= 260:
                         raise ValueError(f"Путь текстуры превышает 259 байт: {internal}")
@@ -208,6 +228,10 @@ def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
 
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
+        if analyze:
+            optimizer.preview = tempfile.TemporaryDirectory(prefix="wc3-model-preview-")
+            dest = Path(optimizer.preview.name) / "preview"
+        dest.mkdir(parents=True, exist_ok=True)
         scan(source, Path(), stage)
         log_cb(f"Моделей: {len(models)}. Обновление путей к текстурам…")
         total = 0
@@ -215,6 +239,7 @@ def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
             available = ChainMap(*(textures[parent] for parent in (scope, *scope.parents)))
             try:
                 content, count = patch_texture_paths_in_bytes(path.read_bytes(), available)
+                content = optimizer.process(str(PureWindowsPath(scope / name)), content)
             except ValueError as exc:
                 errors.append(name)
                 log_cb(f"  [MDX] {name}: {exc}")
@@ -228,6 +253,11 @@ def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
                 log_cb(f"  [MDX] {out.name}: правок {count}")
                 total += count
         log_cb(f"Всего исправлено путей: {total}")
+        if optimizer.options.enabled:
+            log_cb(optimizer.summary())
+            if optimizer.options.report and not analyze:
+                log_cb(f"Отчёт: {optimizer.save_report(dest.with_name(dest.name + '.resources.json'))}")
     if errors:
         raise ValueError(f"Не удалось обновить модели: {len(errors)}. Они скопированы без правок. См. журнал.")
     log_cb("\n--- УСПЕШНО ЗАВЕРШЕНО ---")
+    return optimizer

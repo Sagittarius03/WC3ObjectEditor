@@ -299,6 +299,19 @@ def _normalize_loading_screen_asset_paths(staging: Path) -> int:
     return moved or int(changed)
 
 
+def _sync_detached_screen(staging, info):
+    """The editor DB is retained in editable releases. Do not resurrect the old artwork."""
+    from contextlib import closing
+    path = staging / "war3map.db"
+    if not path.is_file():
+        return
+    with closing(sqlite3.connect(path)) as db, db:
+        fields = {k: v for k, v in info.items() if k.startswith("loading_screen_")}
+        assignments = ", ".join(f'"{k}"=?' for k in fields)
+        db.execute(f"UPDATE map_info SET {assignments} WHERE pk=1", tuple(fields.values()))
+        db.execute("DELETE FROM map_config WHERE key='loading_screen_layout_v1'")
+
+
 def _verify_loading_screen_assets(staging: Path) -> None:
     """Reject custom W3I loading screens with a missing MDX or texture tile."""
     w3i_path = staging / "war3map.w3i"
@@ -315,8 +328,8 @@ def _verify_loading_screen_assets(staging: Path) -> None:
         return
     model_name = str(info.get("loading_screen_path") or "").strip()
     if not model_name:
-        raise RuntimeError(
-            "Выбран импортированный экран загрузки, но путь к MDX в war3map.w3i пуст.")
+        # -1 with an empty model path means the standard multiplayer loading panel.
+        return
     normalized = model_name.replace("/", "\\").lstrip("\\")
     if any(part in ("", ".", "..") for part in normalized.split("\\")):
         raise RuntimeError(f"Недопустимый путь модели экрана загрузки: {model_name}")
@@ -392,6 +405,9 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
     cleanup_files = bool(options.get("cleanup"))
     cleanup_objects = bool(options.get("cleanup_objects"))
+    from .resource_optimizer import ResourceOptions, ResourceOptimizer
+    resources = options.get("resources") or ResourceOptions()
+    delete_loading = bool(options.get("delete_loading_assets"))
     should_transform = any(options.get(key) for key in
                            ("optimize_scripts", "optimize_other_scripts", "compress_names", "clean_blp",
                             "remove_editor_suffixes", "clean_slk", "inline_constants", "rawcodes_to_numbers",
@@ -440,9 +456,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             rebuilt_staging = _rebuild_unlisted_snapshot(session, snapshot, work, only)
         logger.info("Created release snapshot: %s (%d bytes)", snapshot, snapshot.stat().st_size)
 
-        info = options.get("info", {})
+        info = dict(options.get("info", {}))
+        if delete_loading:
+            info.update(loading_screen_background=0xFFFFFFFF, loading_screen_path=None,
+                        loading_screen_text=None, loading_screen_title=None, loading_screen_subtitle=None)
         needs_custom_loading_path = (
-            info.get("loading_screen_background") in (-1, 0xFFFFFFFF)
+            (info.get("loading_screen_background") in (-1, 0xFFFFFFFF) and info.get("loading_screen_path"))
             or bool(options.get("loading_screen_image")))
         if needs_custom_loading_path:
             with sqlite3.connect(str(session.db_path)) as source_info_db:
@@ -494,6 +513,14 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
         protect_editor = bool(options.get("protect_editor_data"))
         include_listfile = not (protect_editor or options.get("protect_scripts_and_names"))
         changed_info = bool(info)
+        old_prologue = None
+        old_model = None
+        if delete_loading or options.get("loading_screen_image"):
+            from .map_to_db import WtsResolver, parse_w3i
+            old_info = parse_w3i((staging / "war3map.w3i").read_bytes(), WtsResolver({}))["info"]
+            old_prologue = old_info.get("prologue_path")
+            if old_info.get("loading_screen_background") in (-1, 0xFFFFFFFF):
+                old_model = old_info.get("loading_screen_path")
         if changed_info:
             info_path = staging / "war3map.w3i"
             w3i = _apply_release_info(Path(session.db_path), info, work, info_path)
@@ -501,21 +528,13 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
         image_path = options.get("loading_screen_image")
         model_path = info.get("loading_screen_path") or ""
-        old_model = model_path if image_path else options.get("previous_loading_model")
-        removed_generated_assets: set[str] = set()
-        private_directory = "war3mapImported\\WC3ObjectEditor\\LoadingScreen"
-        if old_model and old_model.replace("/", "\\").rpartition("\\")[0].casefold() == private_directory.casefold():
-            old_root = staging.joinpath(*private_directory.split("\\"))
-            for old_file in old_root.glob("*"):
-                filename = old_file.name.casefold()
-                generated = (filename in {"source.png", "layout.json"}
-                             or (filename.startswith("ls_") and filename.endswith(".mdx"))
-                             or (filename.startswith("loadingscreen") and filename.endswith(".blp")))
-                if old_file.is_file() and generated:
-                    removed_generated_assets.add(
-                        old_file.relative_to(staging).as_posix().replace("/", "\\").casefold())
-                    old_file.unlink()
-
+        if old_model and (image_path or delete_loading):
+            from .loading_screen import remove_loading_assets
+            removed = remove_loading_assets(staging, old_model, custom=delete_loading,
+                                             keep=(info.get("prologue_path", old_prologue),))
+            logger.info("Removed %d loading assets", len(removed))
+        if changed_info and "loading_screen_path" in info and not model_path:
+            _sync_detached_screen(staging, info)
         assets = {}
         if image_path:
             from .loading_screen import create_loading_screen_assets
@@ -541,16 +560,12 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 target = staging.joinpath(*normalized.split("\\"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(payload)
-        if assets or removed_generated_assets:
+        if assets:
             imp = staging / "war3map.imp"
             if imp.is_file():
                 version, imports = read_import_table(imp)
             else:
                 version, imports = 1, []
-            if removed_generated_assets:
-                imports = [(flags, name) for flags, name in imports
-                           if name.replace("/", "\\").casefold()
-                           not in removed_generated_assets]
             seen = {name.replace("/", "\\").casefold() for _, name in imports}
             imports.extend((0x0D, name) for name in assets if name.replace("/", "\\").casefold() not in seen)
             write_import_table(imp, version, imports)
@@ -587,6 +602,13 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                 remove_map_db=bool(options.get("remove_map_db")),
                 protect_scripts_and_names=bool(options.get("protect_scripts_and_names")))
         _verify_loading_screen_assets(staging)
+        if resources.enabled:
+            from .map_split import _screen_assets
+            members = {p.relative_to(staging).as_posix().replace("/", "\\").casefold(): (p, p.name)
+                       for p in staging.rglob("*") if p.is_file()}
+            optimizer = ResourceOptimizer(resources, protected_paths=_screen_assets(members))
+            optimizer.run(staging)
+            warnings.append(optimizer.summary())
         pack_files = [
             (item.relative_to(staging).as_posix().replace("/", "\\"), item)
             for item in staging.rglob("*")
@@ -625,15 +647,17 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                              if options.get("optimize_map") else 4096),
                 use_source_names=False, include_listfile=include_listfile)
         else:
-            repack = (rebuilt or cleanup_files or cleanup_objects or should_transform or changed_info
+            optimize_assets = resources.models or resources.textures
+            repack = (rebuilt or optimize_assets or cleanup_files or cleanup_objects or should_transform or changed_info
                       or image_path or repaired_loading_screen
                       or preview is not None or not source_names or options.get("optimize_map")
                       or options.get("add_attributes"))
             if repack:
-                write_mpq(pack_files, edited, compress=bool(options.get("optimize_map")),
+                write_mpq(pack_files, edited, compress=bool(options.get("optimize_map") or optimize_assets),
                           add_attributes=bool(options.get("add_attributes")),
                           include_listfile=include_listfile,
-                          sector_size=options.get("mpq_sector_size", "auto"))
+                          sector_size=(options.get("mpq_sector_size", "auto")
+                                       if options.get("optimize_map") else 4096))
             else:
                 shutil.copy2(snapshot, edited)
             _wrap_war3_map(edited, source_map,
@@ -649,4 +673,10 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
                         if archive.read_file(name) != path.read_bytes():
                             raise RuntimeError(f"Файл в релизной карте отличается: {name}")
             os.replace(edited, map_out)
+        if resources.report:
+            try:
+                report_path = optimizer.save_report(map_out.with_suffix(".resources.json"))
+                warnings.append(f"Отчёт: {report_path}")
+            except OSError as exc:
+                warnings.append(f"Не удалось записать отчёт: {exc}")
     return map_out, mix_out, warnings

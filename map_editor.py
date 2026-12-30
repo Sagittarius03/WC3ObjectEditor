@@ -1261,22 +1261,29 @@ class _ImportApplyTask(QRunnable):
 class _MdxSignals(QObject):
     log = Signal(str)
     finished = Signal(object)
+    analyzed = Signal(object)
 
 
 class _MdxTask(QRunnable):
-    def __init__(self, source, destination, texture_dir="Textures", rules_text=""):
+    def __init__(self, source, destination, texture_dir="Textures", rules_text="",
+                 resources=None, analyze=False):
         super().__init__()
         self.source = source
         self.destination = destination
         self.texture_dir = texture_dir
         self.rules_text = rules_text
+        self.resources = resources
+        self.analyze = analyze
         self.signals = _MdxSignals()
 
     def run(self):
         try:
-            process_mdx_extraction(
+            result = process_mdx_extraction(
                 self.source, self.destination, self.signals.log.emit,
-                texture_dir=self.texture_dir, rules_text=self.rules_text)
+                texture_dir=self.texture_dir, rules_text=self.rules_text,
+                resources=self.resources, analyze=self.analyze)
+            if self.analyze:
+                self.signals.analyzed.emit(result)
             self.signals.finished.emit(None)
         except Exception as exc:
             self.signals.finished.emit(exc)
@@ -4142,7 +4149,7 @@ class MainWindow(QMainWindow):
             def __init__(self, parent=None):
                 super().__init__(parent)
                 self.setWindowTitle("Распаковка MDX и настройка текстур")
-                self.resize(720, 540)
+                self.resize(860, 760)
                 layout = QVBoxLayout(self)
                 
                 self.src_edit = QLineEdit()
@@ -4187,7 +4194,17 @@ class MainWindow(QMainWindow):
                 self.rules_edit.setPlainText(self.settings.value("mdx/texture_rules", "", type=str))
                 layout.addWidget(QLabel("Дополнительные папки по имени BLP (необязательно, по одному правилу в строке)"))
                 layout.addWidget(self.rules_edit)
-                layout.addWidget(self.log, 1)
+                from ui.resource_options import ResourcePanel
+                from PySide6.QtWidgets import QTabWidget, QScrollArea
+                self.resource_panel = ResourcePanel()
+                self.resource_panel.analyze.clicked.connect(lambda: self._run(analyze=True))
+                scroll = QScrollArea()
+                scroll.setWidgetResizable(True)
+                scroll.setWidget(self.resource_panel)
+                self.tabs = QTabWidget()
+                self.tabs.addTab(scroll, tr("Модели и текстуры"))
+                self.tabs.addTab(self.log, tr("Журнал"))
+                layout.addWidget(self.tabs, 1)
                 layout.addWidget(self.btn_run)
                 
                 self.src_btn.clicked.connect(self._pick_src)
@@ -4208,12 +4225,16 @@ class MainWindow(QMainWindow):
             def _finished(self, error):
                 self.job = None
                 self.btn_run.setEnabled(True)
+                self.resource_panel.analyze.setEnabled(True)
                 if error is not None:
                     QMessageBox.critical(self, "Ошибка распаковки", str(error))
                 
-            def _run(self):
+            def _run(self, checked=False, *, analyze=False):
+                from dataclasses import replace
                 src = self.src_edit.text().strip()
                 dst = self.dst_edit.text().strip()
+                if analyze and src and not dst:
+                    dst = str(Path(src) / ".mdx-analysis")
                 if not src or not dst:
                     QMessageBox.warning(self, tr("Ошибка"), "Укажите папки")
                     return
@@ -4230,8 +4251,14 @@ class MainWindow(QMainWindow):
                 self.settings.setValue("mdx/texture_dir", folder)
                 self.settings.setValue("mdx/texture_rules", rules)
                 self.btn_run.setEnabled(False)
+                self.resource_panel.analyze.setEnabled(False)
                 self.log.clear()
-                self.job = _MdxTask(src, dst, folder, rules)
+                self.tabs.setCurrentIndex(1)
+                options = self.resource_panel.options()
+                if analyze:
+                    options = replace(options, report=True)
+                self.job = _MdxTask(src, dst, folder, rules, options, analyze)
+                self.job.signals.analyzed.connect(self.resource_panel.show_analysis)
                 self.job.signals.log.connect(self._log)
                 self.job.signals.finished.connect(self._finished)
                 self.pool.start(self.job)
@@ -4719,6 +4746,9 @@ class MainWindow(QMainWindow):
             if result == QDialog.Accepted:
                 self._dirty = True
                 self._update_title()
+                browser = self._tool_windows.get("files")
+                if browser is not None:
+                    browser._refresh_folder_sizes()
 
         self._show_tool("map-info", dlg, finished)
 

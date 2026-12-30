@@ -43,6 +43,21 @@ def _is_system_map_file(name: str) -> bool:
             or lower in {"(listfile)", "(attributes)", "(signature)"})
 
 
+def _size_units():
+    return ("Б", "КБ", "МБ", "ГБ", "ТБ") if language() == "ru" else (
+        "B", "KB", "MB", "GB", "TB")
+
+
+def _size_label(size):
+    if size is None:
+        return "—"
+    units = _size_units()
+    for unit in units:
+        if size < 1024 or unit == units[-1]:
+            return f"{size:.1f}".removesuffix(".0") + " " + unit
+        size /= 1024
+
+
 def _is_inside(child: Path, parent: Path) -> bool:
     try:
         child.resolve().relative_to(parent.resolve())
@@ -264,6 +279,7 @@ class _FolderSizes(QRunnable):
                             size = measure(Path(entry.path))
                         elif entry.is_file(follow_symlinks=False):
                             size = entry.stat(follow_symlinks=False).st_size
+                            totals[Path(entry.path)] = size
                             name = Path(entry.path).relative_to(self.root).as_posix()
                             files.append((name, name.casefold(), _is_system_map_file(entry.name)))
                         else:
@@ -284,8 +300,6 @@ class _MapFileDelegate(ResourceThumbnailDelegate):
         path_for_index = dialog._thumbnail_path if view is dialog.list_view else lambda _: None
         super().__init__(view, dialog.thumbnails, path_for_index)
         self.dialog = dialog
-        self.units = ("Б", "КБ", "МБ", "ГБ", "ТБ") if language() == "ru" else (
-            "B", "KB", "MB", "GB", "TB")
 
     def size_text(self, index):
         source = self.dialog._source_index(index)
@@ -299,10 +313,7 @@ class _MapFileDelegate(ResourceThumbnailDelegate):
                 return "—"
         else:
             size = model.size(source)
-        for unit in self.units:
-            if size < 1024 or unit == self.units[-1]:
-                return f"{size:.1f}".removesuffix(".0") + " " + unit
-            size /= 1024
+        return _size_label(size)
 
     def _tiles(self):
         view = self.parent()
@@ -322,7 +333,7 @@ class _MapFileDelegate(ResourceThumbnailDelegate):
             label = option.rect.adjusted(0, option.rect.height() - height, 0, 0)
             alignment = Qt.AlignHCenter
         else:
-            width = option.fontMetrics.horizontalAdvance("1023.9 " + self.units[2]) + 12
+            width = option.fontMetrics.horizontalAdvance("1023.9 " + _size_units()[2]) + 12
             item.rect.adjust(0, 0, -width, 0)
             label.setLeft(item.rect.right() + 1)
             alignment = Qt.AlignRight
@@ -654,7 +665,13 @@ class FileBrowserDialog(QDialog):
         lay.addWidget(self._import_panel)
         if save_model_name is not None:
             lay.addWidget(self._save_name_edit)
-        lay.addWidget(buttons)
+        footer = QHBoxLayout()
+        self.file_status = QLabel(tr("Подсчёт файлов…"))
+        self.file_status.setTextFormat(Qt.PlainText)
+        self.file_status.setToolTip(tr("Общий размер файлов до сжатия, включая системные и вложенные файлы."))
+        footer.addWidget(self.file_status, 1)
+        footer.addWidget(buttons)
+        lay.addLayout(footer)
 
         self.add_file_btn.clicked.connect(self._add_file)
         self.add_folder_btn.clicked.connect(self._add_folder)
@@ -800,6 +817,24 @@ class FileBrowserDialog(QDialog):
                 self._update_search()
             self.tree.viewport().update()
             self.list_view.viewport().update()
+            self._update_file_status()
+
+    def _update_file_status(self, paths=None):
+        if self._search_files is None or not hasattr(self, "file_status"):
+            return
+        message = tr("Файлов в паке: {count} · {size}", count=len(self._search_files),
+                     size=_size_label(self._folder_sizes.get(self._root)))
+        if paths is None:
+            paths = self._active_selection()
+        if paths:
+            selected = set(paths)
+            # A tree selection may contain a folder and one of its descendants.
+            sizes = [self._folder_sizes.get(path) for path in selected
+                     if selected.isdisjoint(path.parents)]
+            size = None if None in sizes else sum(sizes)
+            message += tr("    |    Выделено: {count} · {size}",
+                          count=len(selected), size=_size_label(size))
+        self.file_status.setText(message)
 
     def _focus_search(self):
         self.search_edit.setFocus()
@@ -1165,7 +1200,9 @@ class FileBrowserDialog(QDialog):
             self._update_delete_button()
 
     def _update_delete_button(self):
-        enabled = bool(self._mutable_paths(self._active_selection()))
+        paths = self._active_selection()
+        self._update_file_status(paths)
+        enabled = bool(self._mutable_paths(paths))
         self.delete_btn.setEnabled(enabled)
         self.move_to_btn.setEnabled(enabled)
 
