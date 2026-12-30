@@ -1247,6 +1247,21 @@ def repack(src_archive: Path | str, tmp_dir: Path | str,
             f"Не удалось добавить {len(failed)} файлов. "
             f"Первые 5: {failed[:5]}")
 
+    if requested_removals and HAS_MPYQ:
+        # A partial (listfile) can hide a deleted model or a tile. Check actual
+        # archive entries, excluding assets recreated under the same name.
+        requested_removals.difference_update(_norm_rel(name) for name in tmp_files)
+        with open_mpyq_archive(dst) as archive:
+            remaining = [name for name in requested_removals
+                         if archive.get_hash_table_entry(name) is not None]
+        if remaining:
+            for name in remaining:
+                mpq.delete(name, verbose=verbose)
+            with open_mpyq_archive(dst) as archive:
+                remaining = [name for name in remaining if archive.get_hash_table_entry(name) is not None]
+            if remaining:
+                raise RuntimeError(f"В архиве остались удалённые файлы: {remaining[:5]}")
+
     if verbose:
         print(f"      ✓ готово: {dst} (added {len(to_add)})")
     return dst

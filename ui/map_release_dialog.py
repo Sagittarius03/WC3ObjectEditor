@@ -155,14 +155,14 @@ class MapReleaseDialog(MapInfoEditor):
     def _apply(self, updates, loading, preview):
         info = {key: value for key, value in updates.items()
                 if value != self._initial_values[key]}
-        if loading or (self.loading_background.currentData() == "none"
-                       and ("loading_screen_path" in info or self._delete_loading_assets)):
+        if loading or self._delete_loading_assets or (self.loading_background.currentData() == "none"
+                                                      and "loading_screen_path" in info):
             for key in ("loading_screen_background", "loading_screen_path"):
                 if key in updates:
                     info[key] = updates[key]
         if self._delete_loading_assets:
             for key in ("loading_screen_title", "loading_screen_subtitle", "loading_screen_text"):
-                info[key] = None
+                info[key] = updates.get(key) or None
         self._options = {
             "info": info,
             "resources": self.resources.options(),

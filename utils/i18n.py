@@ -29,6 +29,8 @@ ENGLISH = {
     "Без своего экрана (стандартное лобби)": "Default multiplayer loading screen",
     "Отвязать и оставить файлы": "Detach and keep files",
     "Отвязать и удалить файлы": "Detach and delete files",
+    "Удалить остатки экрана": "Remove leftover loading screen files",
+    "Старые файлы будут удалены. Выбранный фон сохранится.": "Old files will be removed. The selected background will be kept.",
     "Удаление применяется при сохранении. Общие ресурсы сохраняются.": "Changes apply on save. Shared assets are retained.",
     "Изображение не выбрано": "No image selected",
     "После применения будут удалены экран и файлы, которые использует только он.": "Applying will remove the screen and its exclusive files.",

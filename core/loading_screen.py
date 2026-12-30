@@ -22,6 +22,43 @@ PRESET_OUTPUT_SIZE = {
 }
 
 LOADING_DIR = r"war3mapImported\WC3ObjectEditor\LoadingScreen"
+_GENERATED_NAMES = {
+    name.casefold() for name in (
+        *(spec[0] for spec in PRESETS.values()), "layout.json", "source.png",
+        "LoadingScreen512x512.blp",
+        *(f"LoadingScreen{corner}.blp" for corner in ("TL", "TR", "BL", "BR")),
+        *(f"LoadingScreen_{i}.blp" for i in range(9)),
+    )
+}
+
+
+def is_generated_loading_asset(name):
+    folder, _, filename = name.replace("/", "\\").casefold().rpartition("\\")
+    return folder == LOADING_DIR.casefold() and filename in _GENERATED_NAMES
+
+
+def _generated_imports(root):
+    """Include stale imports, even when the last file was already deleted."""
+    from .map_file_import import _import_key
+    from .release_optimizer import read_import_table
+    manifest = root / "war3map.imp"
+    if not manifest.is_file():
+        return set()
+    return {key for flags, name in read_import_table(manifest)[1]
+            if is_generated_loading_asset(key := _import_key(flags, name))}
+
+
+def has_loading_assets(root):
+    root = Path(root)
+    folder = root.joinpath(*LOADING_DIR.split("\\"))
+    try:
+        if folder.is_dir() and any(p.name.casefold() in _GENERATED_NAMES and p.is_file()
+                                   for p in folder.iterdir()):
+            return True
+        return bool(_generated_imports(root))
+    except (OSError, ValueError):
+        # A damaged manifest must not prevent opening the map properties.
+        return False
 
 
 def remove_loading_assets(root, model_name, *, custom=False, keep=()):
@@ -34,17 +71,17 @@ def remove_loading_assets(root, model_name, *, custom=False, keep=()):
     def key(name):
         return name.replace("/", "\\").casefold()
 
-    model_key = key(model_name)
+    model_key = key(model_name or "")
     folder, _, filename = model_key.rpartition("\\")
     private = folder == LOADING_DIR.casefold()
     generated = (folder in (LOADING_DIR.casefold(), "war3mapimported")
                  and filename in {v[0].casefold() for v in PRESETS.values()})
     if not generated and not custom:
         return ()
-    if not filename.endswith((".mdx", ".mdl")):
-        return ()
     files = {key(asset_name(p, root)): p for p in root.rglob("*")
              if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root)}
+    if not filename.endswith((".mdx", ".mdl")):
+        model_key = ""
     model = files.get(model_key)
     candidates = {model_key}
     if model:
@@ -67,8 +104,16 @@ def remove_loading_assets(root, model_name, *, custom=False, keep=()):
     if private:
         candidates.update(folder + "\\" + n for n in ("source.png", "layout.json"))
     candidates.intersection_update(files)
-    candidates.difference_update(key(n) for n in keep if n)
-    if not candidates or model_key in {key(n) for n in keep if n}:
+    if custom:
+        # Earlier saves could detach the screen before deleting its files, or
+        # leave only IMP entries. Never delete the entire directory by pattern.
+        candidates.update(n for n in files if is_generated_loading_asset(n))
+        candidates.update(_generated_imports(root))
+    protected = {key(n) for n in keep if n}
+    if any(n.endswith((".mdx", ".mdl")) for n in candidates & protected):
+        return ()
+    candidates.difference_update(protected)
+    if not candidates:
         return ()
     # Preserve paths used by other imports, object data and literal script references.
     # The source W3I, manifest and editor DB intentionally still describe the old screen.
@@ -81,13 +126,19 @@ def remove_loading_assets(root, model_name, *, custom=False, keep=()):
         for candidate in tuple(candidates):
             ref = candidate.encode("utf-8")
             if ref in data or (ref.endswith(b".mdx") and ref[:-1] + b"l" in data):
-                if candidate == model_key:
+                if candidate.endswith((".mdx", ".mdl")):
                     return ()
                 candidates.discard(candidate)
-    paths = [files[n] for n in sorted(candidates) if not is_protected_asset(files[n], root)]
-    removed = tuple(asset_name(p, root) for p in paths)
+    paths = [files[n] for n in sorted(candidates) if n in files and not is_protected_asset(files[n], root)]
+    removed = tuple(asset_name(p, root) for p in paths) + tuple(sorted(candidates - files.keys()))
     if removed:
         remove_assets(root, paths, removed)
+        directory = root.joinpath(*LOADING_DIR.split("\\"))
+        if directory.resolve().is_relative_to(root):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass  # Missing, shared or unrelated files remain.
     return removed
 
 

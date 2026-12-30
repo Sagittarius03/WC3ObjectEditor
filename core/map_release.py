@@ -96,7 +96,7 @@ _MAP_STANDARD_FILES = {
 
 
 def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
-                               only: set[str]) -> Path:
+                               only: set[str], *, delete_loading=False) -> Path:
     """Rebuild a protected source map when it has no internal (listfile)."""
     source = Path(session._source_snapshot)
     source_mpq = MPQ(source)
@@ -174,6 +174,9 @@ def _rebuild_unlisted_snapshot(session, output: Path, work: Path,
                     fallback = source_mpq._extract_file_robust(
                         name, fallback_root, verbose=False)
                     if fallback is None:
+                        from .loading_screen import is_generated_loading_asset
+                        if delete_loading and is_generated_loading_asset(name):
+                            continue  # Stale IMP entry, removed from staging below.
                         raise RuntimeError(
                             f"Не удалось восстановить импортируемый файл {name}.")
                     target.parent.mkdir(parents=True, exist_ok=True)
@@ -453,13 +456,16 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
             # Protected maps may deliberately have no (listfile), which makes
             # their original MPQ unwritable in common editors. Rebuild from
             # war3map.imp plus the documented Warcraft map members instead.
-            rebuilt_staging = _rebuild_unlisted_snapshot(session, snapshot, work, only)
+            rebuilt_staging = _rebuild_unlisted_snapshot(
+                session, snapshot, work, only, delete_loading=delete_loading)
         logger.info("Created release snapshot: %s (%d bytes)", snapshot, snapshot.stat().st_size)
 
         info = dict(options.get("info", {}))
         if delete_loading:
-            info.update(loading_screen_background=0xFFFFFFFF, loading_screen_path=None,
-                        loading_screen_text=None, loading_screen_title=None, loading_screen_subtitle=None)
+            info.setdefault("loading_screen_background", 0xFFFFFFFF)
+            info["loading_screen_path"] = None
+            for key in ("loading_screen_text", "loading_screen_title", "loading_screen_subtitle"):
+                info.setdefault(key, None)
         needs_custom_loading_path = (
             (info.get("loading_screen_background") in (-1, 0xFFFFFFFF) and info.get("loading_screen_path"))
             or bool(options.get("loading_screen_image")))
@@ -528,7 +534,7 @@ def build_map_release(session, output_map: Path | str, options: dict, *,
 
         image_path = options.get("loading_screen_image")
         model_path = info.get("loading_screen_path") or ""
-        if old_model and (image_path or delete_loading):
+        if delete_loading or (old_model and image_path):
             from .loading_screen import remove_loading_assets
             removed = remove_loading_assets(staging, old_model, custom=delete_loading,
                                              keep=(info.get("prologue_path", old_prologue),))

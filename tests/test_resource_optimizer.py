@@ -5,14 +5,14 @@ import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PIL import Image
 from PySide6.QtWidgets import QApplication
 
 from core.blp_optimizer import optimize_blp
-from core.loading_screen import LOADING_DIR, _blp1_jpeg, remove_loading_assets
+from core.loading_screen import LOADING_DIR, _blp1_jpeg, has_loading_assets, remove_loading_assets
 from core.mdx_optimizer import _array, _meshes, optimize_mdx
 from core.release_optimizer import read_import_table, write_import_table
 from core.resource_optimizer import ResourceOptimizer, ResourceOptions
@@ -135,6 +135,89 @@ class OptimizerTests(unittest.TestCase):
         self.assertEqual(set(removed), {"only.blp", "screen.mdx"})
         self.assertEqual({name for _, name in read_import_table(imp)[1]},
                          {"shared.blp", "other.mdx", "unrelated.blp"})
+
+    def test_orphaned_loading_screen_imports_with_and_without_files(self):
+        base = self.root.joinpath(*LOADING_DIR.split("\\"))
+        base.mkdir(parents=True)
+        (base / "LoadingScreen_0.blp").touch()
+        (base / "source.png").touch()
+        manifest = self.root / "war3map.imp"
+        unrelated = [(13, "source.png"), (13, LOADING_DIR + r"\LoadingScreen_99.blp")]
+        write_import_table(manifest, 1, unrelated + [
+            (5, r"WC3ObjectEditor\LoadingScreen\LS_FHD.mdx"),
+            (13, LOADING_DIR.upper().replace("\\", "/") + "/layout.json"),
+            (13, LOADING_DIR + r"\LoadingScreen_0.blp"),
+        ])
+        self.assertTrue(has_loading_assets(self.root))
+        self.assertEqual(len(remove_loading_assets(self.root, None, custom=True)), 4)
+        self.assertFalse(base.exists())
+        self.assertEqual(read_import_table(manifest)[1], unrelated)
+        self.assertFalse(has_loading_assets(self.root))
+        self.assertEqual(remove_loading_assets(self.root, None, custom=True), ())
+
+    def test_repack_detects_loading_screen_hidden_from_listfile(self):
+        from core.mpq import repack
+        from core.mpq_writer import write_mpq
+        name = LOADING_DIR + r"\LS_FHD.mdx"
+        source = self.root / "source.w3x"
+        payload = self.root / "model"
+        payload.write_bytes(model())
+        write_mpq([(name, payload)], source)
+        extracted = self.root / "extracted"
+        extracted.mkdir()
+        with (patch("core.mpq._ensure_archive_ok"), patch("core.mpq.MPQ") as editor,
+              patch("core.mpq._safe_list", return_value=["(listfile)"])):
+            # Simulate a successful editor command that left the actual entry intact.
+            editor.return_value.delete.return_value = True
+            with self.assertRaisesRegex(RuntimeError, "ls_fhd"):
+                repack(source, extracted, self.root / "saved.w3x", also_delete={name},
+                       update_imp=False, verbose=False)
+            editor.return_value.delete.assert_called_once()
+
+    def test_delete_and_choose_builtin_background_in_properties_and_release(self):
+        self.app = QApplication.instance() or QApplication([])
+        name = LOADING_DIR + r"\LS_FHD.mdx"
+        info = dict(loading_screen_background=0xFFFFFFFF, loading_screen_path=name)
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.execute("CREATE TABLE map_config(key TEXT PRIMARY KEY, value TEXT)")
+        conn.execute("INSERT INTO map_config VALUES('loading_screen_layout_v1', '{}')")
+        db = SimpleNamespace(get_map_info=lambda: dict(info), get_config=lambda *a: None,
+                             _db=conn, commit=conn.commit)
+        session = SimpleNamespace(extracted_dir=self.root, register_imports=Mock())
+        manifest = self.root / "war3map.imp"
+        write_import_table(manifest, 1, [(13, name)])
+        dialog = MapReleaseDialog(db, session=session)
+        self.addCleanup(dialog.close)
+        dialog.remove_screen_button.click()
+        dialog.loading_background.setCurrentIndex(dialog.loading_background.findData(44))
+        dialog._widgets["loading_screen_title"].setText("New title")
+        dialog._on_ok()
+        options = dialog.options()
+        self.assertTrue(options["delete_loading_assets"])
+        self.assertEqual(options["info"]["loading_screen_background"], 44)
+        self.assertIsNone(options["info"]["loading_screen_path"])
+        self.assertEqual(options["info"]["loading_screen_title"], "New title")
+        self.assertTrue(has_loading_assets(self.root))
+
+        columns = ",".join(f'"{field}"' for field in dialog._widgets)
+        conn.execute(f"CREATE TABLE map_info(pk INTEGER PRIMARY KEY, {columns})")
+        conn.execute("INSERT INTO map_info(pk) VALUES (1)")
+        for orphan in (False, True):
+            if orphan:
+                info.update(loading_screen_background=44, loading_screen_path=None)
+                write_import_table(manifest, 1, [(13, name)])
+            dialog = MapInfoEditor(db, session=session)
+            self.addCleanup(dialog.close)
+            self.assertTrue(dialog.remove_screen_button.isEnabled())
+            dialog.remove_screen_button.click()
+            if not orphan:
+                dialog.loading_background.setCurrentIndex(dialog.loading_background.findData(44))
+            dialog._apply(dialog._read_values(), {}, None)
+            self.assertEqual(conn.execute("SELECT loading_screen_background,loading_screen_path "
+                                          "FROM map_info").fetchone(), (44, None))
+            self.assertFalse(has_loading_assets(self.root))
+            self.assertEqual(conn.execute("SELECT count(*) FROM map_config").fetchone(), (0,))
 
     def test_properties_cancel_detach_delete_and_release_isolation(self):
         self.app = QApplication.instance() or QApplication([])

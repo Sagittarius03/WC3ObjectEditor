@@ -89,6 +89,10 @@ class MapInfoEditor(QDialog):
         self._loading_screen_image_dirty = False
         self._loading_layout_dirty = False
         self._delete_loading_assets = False
+        self._imported_model = (self._info.get("loading_screen_path") or "").strip() if (
+            self._info.get("loading_screen_background") in (-1, 0xFFFFFFFF)) else ""
+        from core.loading_screen import is_generated_loading_asset
+        self._uses_editor_screen = is_generated_loading_asset(self._imported_model)
         from ui.loading_screen_editor import normalized_layout
         try:
             self._loading_layout = normalized_layout(
@@ -96,8 +100,7 @@ class MapInfoEditor(QDialog):
         except (TypeError, ValueError):
             self._loading_layout = normalized_layout(None)
         self._has_loading_layout = False
-        if (session is not None and self._info.get("loading_screen_path")
-                and self._info.get("loading_screen_background") in (-1, 0xFFFFFFFF)):
+        if session is not None and self._uses_editor_screen:
             saved_layout = (Path(session.extracted_dir) / "war3mapImported" /
                             "WC3ObjectEditor" / "LoadingScreen" / "layout.json")
             try:
@@ -107,7 +110,7 @@ class MapInfoEditor(QDialog):
                         json.loads(saved_layout.read_text(encoding="utf-8")))
             except (OSError, TypeError, ValueError):
                 pass
-        elif (session is None and self._info.get("loading_screen_path")
+        elif (session is None and self._imported_model
               and db.get_config("loading_screen_layout_v1")):
             self._has_loading_layout = True
         if self._has_loading_layout:
@@ -324,8 +327,11 @@ class MapInfoEditor(QDialog):
         self.remove_screen_button = QPushButton(tr("Отвязать и удалить файлы"))
         self.detach_button.clicked.connect(lambda: self._detach_loading_screen(False))
         self.remove_screen_button.clicked.connect(lambda: self._detach_loading_screen(True))
-        self.remove_screen_button.setEnabled(bool(self.session and self._info.get("loading_screen_path")
-                                                  and current == 0xFFFFFFFF))
+        from core.loading_screen import has_loading_assets
+        self.remove_screen_button.setEnabled(bool(self.session and (
+            self._imported_model or has_loading_assets(self.session.extracted_dir))))
+        if not self._imported_model and self.remove_screen_button.isEnabled():
+            self.remove_screen_button.setText(tr("Удалить остатки экрана"))
         self.remove_screen_button.setToolTip(tr("Удаление применяется при сохранении. Общие ресурсы сохраняются."))
         actions.addWidget(self.detach_button)
         actions.addWidget(self.remove_screen_button)
@@ -443,7 +449,7 @@ class MapInfoEditor(QDialog):
             # stacking them onto the already-rasterized MPQ texture.
             source_path = (Path(self.session.extracted_dir)
                            / "war3mapImported" / "WC3ObjectEditor" / "LoadingScreen" / "source.png")
-            if source_path.is_file():
+            if self._uses_editor_screen and source_path.is_file():
                 self._loading_screen_source_path = source_path
                 self._loading_screen_image = QPixmap(str(source_path))
                 self._show_loading_thumbnail()
@@ -604,6 +610,7 @@ class MapInfoEditor(QDialog):
     def _detach_loading_screen(self, delete=False):
         from ui.loading_screen_editor import normalized_layout
         self._delete_loading_assets = delete
+        keep_background = delete and self.loading_background.currentData() not in (-1, 0xFFFFFFFF)
         self._loading_layout = normalized_layout(None)
         self._has_loading_layout = self._loading_layout_dirty = False
         self._loading_screen_image_dirty = self._rebuild_embedded_loading_image = False
@@ -614,6 +621,11 @@ class MapInfoEditor(QDialog):
         self.loading_image_path.setPlaceholderText(tr("Изображение не выбрано"))
         self.loading_preset.setEnabled(True)
         self.rebuild_loading_button.setEnabled(False)
+        if keep_background:
+            self._widgets["loading_screen_path"].clear()
+            self.loading_preview.setText(tr("Старые файлы будут удалены. Выбранный фон сохранится."))
+            self._refresh_loading_render_preview()
+            return
         self.loading_background.setCurrentIndex(self.loading_background.findData("none"))
         self._widgets["loading_screen_path"].clear()
         for key in ("loading_screen_title", "loading_screen_subtitle", "loading_screen_text"):
@@ -625,7 +637,7 @@ class MapInfoEditor(QDialog):
 
     def _loading_background_changed(self, index):
         value = self.loading_background.currentData()
-        if value != "none":
+        if value == 0xFFFFFFFF:
             self._delete_loading_assets = False
         if value in (None, 0xFFFFFFFF):
             return
@@ -754,6 +766,9 @@ class MapInfoEditor(QDialog):
                 updates[key] = widget.text().strip() or None
         if updates.get("loading_screen_background") == "none":
             updates.update(loading_screen_background=0xFFFFFFFF, loading_screen_path=None)
+        elif self._delete_loading_assets:
+            # A built-in background is selected by ID and needs no imported model.
+            updates["loading_screen_path"] = None
         return updates
 
     def _prepare_loading(self, updates):
@@ -799,7 +814,7 @@ class MapInfoEditor(QDialog):
         return loading
 
     def _apply(self, updates, loading, preview):
-        previous = str(self._info.get("loading_screen_path") or "").strip()
+        previous = self._imported_model
         assets = {}
         if loading:
             from core.loading_screen import create_loading_screen_assets
@@ -811,8 +826,9 @@ class MapInfoEditor(QDialog):
             assets[directory + "\\source.png"] = loading["loading_screen_source_image"]
             assets[directory + "\\layout.json"] = json.dumps(
                 self._loading_layout, ensure_ascii=False, indent=2).encode("utf-8")
-        detached = previous and not updates.get("loading_screen_path")
-        if previous and self.session and (loading or (self._delete_loading_assets and detached)):
+        detached = previous and (not updates.get("loading_screen_path")
+                                 or updates.get("loading_screen_background") not in (-1, 0xFFFFFFFF))
+        if self.session and (self._delete_loading_assets or (previous and loading)):
             from core.loading_screen import remove_loading_assets
             removed = remove_loading_assets(
                 self.session.extracted_dir, previous, custom=self._delete_loading_assets,
@@ -820,7 +836,7 @@ class MapInfoEditor(QDialog):
             if removed:
                 self.session.register_imports((), removed)
                 self.session._imports_changed = True
-        if detached:
+        if detached or self._delete_loading_assets:
             self.db._db.execute("DELETE FROM map_config WHERE key='loading_screen_layout_v1'")
         if preview is not None:
             assets["war3mapPreview.tga"] = preview
