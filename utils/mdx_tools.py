@@ -227,10 +227,12 @@ def process_mdx_extraction(source_dir: str, dest_dir: str, log_cb=print, *,
                         textures[parent].setdefault(key, internal)
 
     with tempfile.TemporaryDirectory() as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp).resolve()
         if analyze:
             optimizer.preview = tempfile.TemporaryDirectory(prefix="wc3-model-preview-")
-            dest = Path(optimizer.preview.name) / "preview"
+            # The Windows TEMP variable may use a short 8.3 alias. Use the
+            # same canonical path as the containment check in scan().
+            dest = Path(optimizer.preview.name).resolve() / "preview"
         dest.mkdir(parents=True, exist_ok=True)
         scan(source, Path(), stage)
         log_cb(f"Моделей: {len(models)}. Обновление путей к текстурам…")

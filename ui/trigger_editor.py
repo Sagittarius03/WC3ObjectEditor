@@ -2745,7 +2745,8 @@ class TriggerEditorDialog(QDialog):
             self.completion_model.appendRow(row)
         self._completion_model_index = end
         if end < len(self._completion_model_rows):
-            QTimer.singleShot(0, lambda current=generation: self._append_completion_rows(current))
+            QTimer.singleShot(0, self.completion_model,
+                              lambda current=generation: self._append_completion_rows(current))
 
     def _map_resource_paths(self, directive=False):
         if self._resource_paths is None:
