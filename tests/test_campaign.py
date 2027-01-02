@@ -104,6 +104,10 @@ class CampaignTests(unittest.TestCase):
         self.assertIn('call SetNextLevelBJ("b.w3x")', first)
         self.assertIn("SetCustomCampaignButtonVisible(1, true)", first)
         self.assertIn("// call CustomVictoryBJ(Player(1)", first)
+        victory = first.split("function EvialCampaignVictory takes", 1)[1].split("endfunction", 1)[0]
+        self.assertNotIn("\nreturn\n", victory)
+        self.assertIn("local boolean ok = gc != null", victory)
+        self.assertLess(victory.index("SetNextLevelBJ"), victory.index("CustomVictoryBJ"))
         self.assertLess(first.index("SaveGameCache("), first.index("SetNextLevelBJ"))
         self.assertLess(
             second.index("call CreateUnitsForPlayer0()"),

@@ -8,6 +8,8 @@ ACTIONS = {
     "wait": "Ждать",
     "move": "Идти к точке",
     "attack": "Атаковать",
+    "patrol": "Патрулировать",
+    "stop": "Остановиться",
     "guard": "Охранять позицию",
     "retreat": "Отступить",
     "signal": "Передать событие",
@@ -17,6 +19,8 @@ FIELDS = {
     "wait": {"ms"},
     "move": {"squad", "x", "y"},
     "attack": {"squad", "x", "y"},
+    "patrol": {"squad", "x", "y"},
+    "stop": {"squad"},
     "guard": {"squad"},
     "retreat": {"squad"},
     "signal": {"trigger"},
@@ -88,6 +92,8 @@ def parameters(step):
         return f"{step['ms'] / 1000:g} с"
     if kind == "signal":
         return step["trigger"]
+    if kind == "stop":
+        return "Прервать текущий приказ"
     if kind == "guard":
         return "Удерживать текущую позицию"
     if kind == "retreat":
@@ -154,11 +160,13 @@ def plan_steps(steps, triggers=None):
             if key not in squads:
                 raise StepError(row, f"Сначала соберите отряд «{name}».")
             handle, origin = squads[key]
-            if kind == "guard":
+            if kind == "stop":
+                code.append(f'call GroupImmediateOrder({handle}, "stop")')
+            elif kind == "guard":
                 code.append(f'call GroupImmediateOrder({handle}, "holdposition")')
             else:
                 point = origin if kind == "retreat" else step
-                order = "attack" if kind == "attack" else "move"
+                order = "move" if kind == "retreat" else kind
                 x, y = point["x"], point["y"]
                 code.append(f'call GroupPointOrder({handle}, "{order}", {x}.0, {y}.0)')
                 if kind == "retreat":

@@ -224,6 +224,23 @@ class TerrainBridge(QObject):
     def jumpScene(self, ms, role):
         self.routeSelected.emit(ms, role)
 
+    showRigs = Signal(str,str)
+    rigEdited = Signal(str,bool)
+
+    @Slot(str,bool)
+    def commitRig(self, data, changed):
+        if len(data) < 2048:
+            self.rigEdited.emit(data,changed)
+
+    captureLens = Signal()
+    lensReady = Signal(float, float, float, float, float, float, float, float, float)
+
+    @Slot(float, float, float, float, float, float, float, float, float)
+    def lensFrame(self, x, y, z, rotation, attack, distance, roll, fov, far):
+        values = x, y, z, rotation, attack, distance, roll, fov, far
+        if all(math.isfinite(v) for v in values):
+            self.lensReady.emit(*values)
+
     captureScene = Signal()
     sceneFrame = Signal(float,float,float,float,float)
 

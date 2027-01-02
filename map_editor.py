@@ -2143,7 +2143,7 @@ class ImportDialog(QDialog):
             return
         path, _ = QFileDialog.getOpenFileName(
             self, tr("Карта-донор"), "",
-            "Warcraft III Map (*.w3x *.w3m *.mpq)")
+            "Warcraft III (*.w3x *.w3m *.mpq *.w3n)")
         if not path:
             return
         self.source_edit.setText(path)
@@ -2739,6 +2739,8 @@ class ValidationRuleDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        from ui.screen_fit import install
+        install(QApplication.instance())
         self.setWindowTitle("WC3 Map Editor")
         self.resize(1500, 860)
         self.settings = QSettings("wc3tools", "map_editor")
@@ -3049,6 +3051,8 @@ class MainWindow(QMainWindow):
             self.act_effect_meta,
         ])
 
+        self.act_workshop = QAction(tr("Мастерская ИИ…"), self)
+        self.act_workshop.triggered.connect(self._open_workshop)
         self.act_voice = QAction(tr("Студия озвучки…"), self)
         self.act_voice.triggered.connect(self._open_voice_studio)
         self.act_dialogues = QAction(tr("Диалоги…"), self)
@@ -3060,7 +3064,7 @@ class MainWindow(QMainWindow):
         self.act_waves = QAction(tr("ИИ · волны и отряды…"), self)
         self.act_waves.triggered.connect(lambda: self._open_director(1))
         self._add_workbench_menu(tr("Инструменты"), [
-            self.act_voice, self.act_dialogues, self.act_scene, self.act_campaign, self.act_waves,
+            self.act_workshop, self.act_voice, self.act_dialogues, self.act_scene, self.act_campaign, self.act_waves,
             self.act_test_map,
             self.act_balance,
             self.act_release_map,
@@ -3303,6 +3307,7 @@ class MainWindow(QMainWindow):
             (self.act_files, "files", tr("Файлы карты")),
             (self.act_terrain, "terrain", tr("Ландшафт")),
             (self.act_trigger_editor, "triggers", tr("Редактор триггеров")),
+            (self.act_workshop, "workshop", tr("Мастерская ИИ · фракции, иконки и баланс")),
             (self.act_voice, "voice", tr("Студия озвучки")),
             (self.act_dialogues, "dialogue", tr("Диалоги")),
             (self.act_scene, "scene", tr("Катсцены")),
@@ -3321,8 +3326,43 @@ class MainWindow(QMainWindow):
             button.setIconSize(QSize(20, 20))
             button.setFixedSize(36, 36)
             rail_layout.addWidget(button)
-        cl.addWidget(rail)
-        cl.addWidget(splitter, 1)
+        from ui.screen_fit import scrollable
+        rail_layout.setSpacing(3)
+        rail_view = scrollable(rail)
+        rail_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        def fit_rail():
+            rail_view.setFixedWidth(rail.sizeHint().width() + (
+                rail_view.verticalScrollBar().sizeHint().width()
+                if rail_view.verticalScrollBar().maximum() else 0))
+        rail_view.verticalScrollBar().rangeChanged.connect(fit_rail)
+        fit_rail()
+        cl.addWidget(rail_view)
+        column = QVBoxLayout()
+        column.setContentsMargins(0,0,0,0)
+        self.campaign_strip=QWidget()
+        bar=QHBoxLayout(self.campaign_strip)
+        bar.setContentsMargins(4,3,4,3)
+        def nav(text,tip,callback):
+            b=QPushButton(text)
+            b.setToolTip(tip)
+            b.setAccessibleName(tip)
+            b.clicked.connect(callback)
+            bar.addWidget(b)
+            return b
+        self.campaign_home=nav("Кампания","Открыть проект кампании",lambda:self._open_director(0))
+        self.prev_chapter=nav("‹","Предыдущая глава",lambda:self._switch_chapter(self.chapter_choice.currentIndex()-1))
+        self.chapter_choice=QComboBox()
+        self.chapter_choice.setAccessibleName("Открытая глава кампании")
+        self.chapter_choice.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.chapter_choice.setMinimumContentsLength(10)
+        self.chapter_choice.activated.connect(self._switch_chapter)
+        bar.addWidget(self.chapter_choice,1)
+        self.next_chapter=nav("›","Следующая глава",lambda:self._switch_chapter(self.chapter_choice.currentIndex()+1))
+        nav("Собрать W3N…","Собрать кампанию из сохранённых карт",self._build_project)
+        self.campaign_strip.hide()
+        column.addWidget(self.campaign_strip)
+        column.addWidget(splitter,1)
+        cl.addLayout(column,1)
         self.setCentralWidget(central)
 
         # ── Продвинутый фильтр (док) ──
@@ -3353,6 +3393,12 @@ class MainWindow(QMainWindow):
 
         # ── Строка состояния ──
         self.status = QStatusBar()
+        from ui.screen_fit import search_window
+        locate=QToolButton()
+        locate.setText("Найти в окне")
+        locate.setToolTip("Найти поле или кнопку в любом окне редактора · Ctrl+Shift+K")
+        locate.clicked.connect(lambda:search_window(self))
+        self.status.addPermanentWidget(locate)
         self.setStatusBar(self.status)
 
         self.spell_status_label = QLabel(tr("Орфография: ?"))
@@ -3477,14 +3523,78 @@ class MainWindow(QMainWindow):
 
         def on_finished(result):
             self._tool_windows.pop(key, None)
+            if key=="director":self._sync_campaign()
             if finished is not None:
                 finished(result)
 
         dialog.finished.connect(on_finished)
         dialog.show()
 
-    def _close_tool_windows(self):
+    def _sync_campaign(self):
+        d=self._tool_windows.get("director")
+        if d is None or len(d.chapters)<2:
+            self.campaign_strip.hide()
+            return
+        active=Path(self.session.map_path).resolve() if self.session else None
+        self.campaign_home.setToolTip("Открыть проект · "+d.campaign.title)
+        self.campaign_home.setText("Кампания"+(" *" if d.dirty else ""))
+        selected=-1
+        box=self.chapter_choice
+        box.clear()
+        for i,c in enumerate(d.chapters[1:]):
+            box.addItem(f"{i+1:02}   {c.title}",str(c.path))
+            box.setItemData(i,str(c.path),Qt.ToolTipRole)
+            if c.path.resolve()==active:selected=i
+        box.setPlaceholderText("Открыть главу…")
+        box.setCurrentIndex(selected)
+        box.setToolTip(d.campaign.title+" · "+(box.currentText() or "Выберите карту"))
+        self.prev_chapter.setEnabled(selected>0)
+        self.next_chapter.setEnabled(selected+1<box.count())
+        self.campaign_strip.show()
+
+    def _build_project(self):
+        if self._raise_tool("director"):
+            self._tool_windows["director"].build()
+
+    def _switch_chapter(self,index):
+        d=self._tool_windows.get("director")
+        self._sync_campaign()
+        if d is None or not 0<=index<len(d.chapters)-1:return
+        if self._open_task or self._save_task or self._file_import_busy():
+            self.status.showMessage("Дождитесь окончания работы с текущей картой.")
+            return
+        path=d.chapters[index+1].path.resolve()
+        if not path.is_file():
+            QMessageBox.warning(self,"Кампания",f"Не найдена карта {path}. Замените файл главы в проекте.")
+            return
+        def activate():
+            if self._tool_windows.get("director") is not d:return
+            d.grid.selectRow(index)
+            if not d.isMinimized():d.showMinimized()
+            self.raise_()
+            self.activateWindow()
+            if not self.session or path!=Path(self.session.map_path).resolve():
+                self._open_path(str(path))
+        if self.session and Path(self.session.map_path).resolve()==path:
+            activate()
+        elif self._close_tool_windows(keep=d) and self._maybe_save(activate):
+            activate()
+
+    def _asset_archives(self):
+        sources=list(self.app_settings.discovered_game_mpqs())
+        if not self.session:return sources
+        path=Path(self.session.map_path).resolve()
+        d=self._tool_windows.get("director")
+        if d and any(c.path.resolve()==path for c in d.chapters[1:]):
+            project=d.campaign
+            shared=project.shared or project.container
+            if shared and Path(shared).is_file():return [Path(shared),*sources]
+        from core.campaign_assets import with_library
+        return with_library(self.session.extracted_dir,sources)
+
+    def _close_tool_windows(self,keep=None):
         for dialog in tuple(self._tool_windows.values()):
+            if dialog is keep:continue
             dialog.close()
             if dialog.isVisible():
                 return False
@@ -3545,11 +3655,24 @@ class MainWindow(QMainWindow):
         start = self.settings.value("last_path", "", type=str) or str(Path.home())
         path, _ = QFileDialog.getOpenFileName(
             self, tr("Открыть карту WC3"), start,
-            tr("Warcraft III Map (*.w3x *.w3m *.mpq);;Все файлы (*)"))
+            tr("Warcraft III (*.w3x *.w3m *.mpq *.w3n);;Все файлы (*)"))
+        if path and Path(path).suffix.lower()=='.w3n':
+            self._open_path(path)
+            return
+        director=self._tool_windows.get("director")
+        if path and director:
+            for i,c in enumerate(director.chapters[1:]):
+                if c.path.resolve()==Path(path).resolve():
+                    self._switch_chapter(i)
+                    return
         if path and self._close_tool_windows() and self._maybe_save(lambda: self._open_path(path)):
             self._open_path(path)
 
     def _open_path(self, path: str):
+        if Path(path).suffix.lower()=='.w3n':
+            self._open_director(0)
+            self._tool_windows["director"].import_w3n(Path(path))
+            return
         if self._open_task is not None:
             return
         if self._graph_dialog is not None:
@@ -3578,12 +3701,13 @@ class MainWindow(QMainWindow):
             return
         try:
             self.session = session
+            self._sync_campaign()
             self.act_api_report.setText(session.api_report.summary + "…")
             self.act_api_report.setEnabled(True)
             invalidate_shared_assets(session.extracted_dir)
             self.db = ObjectDB(self.session.db_path)
             self.db.connect()
-            game_mpqs = self.app_settings.discovered_game_mpqs()
+            game_mpqs = self._asset_archives()
             self.icons = IconCache(self.session.extracted_dir, game_mpqs)
             self.icons.signals.loaded.connect(self._on_icon_loaded)
             self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
@@ -4333,7 +4457,7 @@ class MainWindow(QMainWindow):
                              session=session, apply_assets=apply_assets if session else None)
         dialog.object_db = self.db
         dialog.game_icons = self.icons or IconCache(
-            dialog.root / "game-icons", self.app_settings.discovered_game_mpqs())
+            dialog.root / "game-icons", self._asset_archives())
         dialog.terrain_archives = self._terrain_archives(session) if session else None
         return dialog
 
@@ -4362,7 +4486,7 @@ class MainWindow(QMainWindow):
             files_changed()
             self.icons = IconCache(
                 self.session.extracted_dir,
-                self.app_settings.discovered_game_mpqs())
+                self._asset_archives())
             self.icons.signals.loaded.connect(self._on_icon_loaded)
             self.act_balance.setIcon(self.icons.get("ReplaceableTextures/CommandButtons/BTNBattleRoar.blp"))
             self.tree_model.set_icon_cache(self.icons)
@@ -4667,7 +4791,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, dialog.open_regions)
 
     def _terrain_archives(self, session=None):
-        archives = self.app_settings.discovered_game_mpqs()
+        archives = self._asset_archives()
         if not archives:
             fallback = Path(r"D:\Games\Warcraft III")
             archives = [str(fallback / name) for name in
@@ -4804,7 +4928,7 @@ class MainWindow(QMainWindow):
                 dialog = ItemTablesEditor(self.db, self.session, self, can_apply=can_apply)
             else:
                 from ui.game_settings import GameSettingsEditor
-                assets = shared_assets(None, self.app_settings.discovered_game_mpqs())
+                assets = shared_assets(None, self._asset_archives())
                 dialog = GameSettingsEditor(self.db, self.session, key, assets, self, can_apply=can_apply)
         except (OSError, ValueError, RuntimeError, struct.error, sqlite3.Error) as error:
             QMessageBox.warning(self, tr("Карта"), str(error))
@@ -5455,7 +5579,7 @@ class MainWindow(QMainWindow):
         entries = [self._gallery_entry(obj, paths.get((obj.kind, obj.object_id), ""))
                    for obj in objects]
         root = self.session.extracted_dir if self.session else None
-        dialog = ModelGallery(entries, root, self.app_settings.discovered_game_mpqs(), self)
+        dialog = ModelGallery(entries, root, self._asset_archives(), self)
         dialog.edit_requested.connect(lambda row: self._open_gallery_editor(dialog, row))
         try:
             dialog.exec()
@@ -7313,6 +7437,16 @@ class MainWindow(QMainWindow):
             return
         from ui.map_diagnostics import DiagnosticsDialog
         self._show_tool("diagnostics", DiagnosticsDialog(self))
+
+    def _open_workshop(self):
+        if self._raise_tool("workshop"):
+            self._tool_windows["workshop"].refresh()
+            return
+        if sys.platform != "win32":
+            QMessageBox.information(self, tr("Мастерская ИИ"), tr("Локальная сборка Мастерской предназначена для Windows."))
+            return
+        from ui.workshop import WorkshopDialog
+        self._show_tool("workshop", WorkshopDialog(self))
 
     def _open_cleanup(self):
         if self.session is None or self.db is None or self._raise_tool("cleanup"):

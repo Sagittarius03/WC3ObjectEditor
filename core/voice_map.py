@@ -277,9 +277,19 @@ def scene_action(
             label = "|n".join(label.splitlines())
             if len(label.encode()) > 900 or "\0" in label:
                 raise ValueError("Сократите субтитры для триггера.")
-            code.append(
-                f'call DisplayTimedTextToPlayer(GetLocalPlayer(), 0.0, 0.0, {ms / 1000:.3f}, "{label}")'
-            )
+            # The regular message area is hidden by CinematicModeBJ.
+            title = "|n".join(role.replace("\\", "\\\\").replace('"', '\\"').splitlines())
+            body = "|n".join(text.replace("\\", "\\\\").replace('"', '\\"').splitlines())
+            portrait = f"GetUnitTypeId({unit})" if unit else "0"
+            color = f"GetPlayerColor(GetOwningPlayer({unit}))" if unit else "PLAYER_COLOR_RED"
+            code.extend([
+                "if bj_cineModeAlreadyIn then",
+                "call ForceCinematicSubtitles(true)",
+                f'call SetCinematicScene({portrait}, {color}, "{title}", "{body}", {(ms+350)/1000:.3f}, {ms/1000:.3f})',
+                "else",
+                f'call DisplayTimedTextToPlayer(GetLocalPlayer(), 0.0, 0.0, {ms / 1000:.3f}, "{label}")',
+                "endif",
+            ])
         mode_sound, x, y = sources[i]
         if mode_sound not in ("role", "global", "point") or not all(
             type(n) is int and abs(n) <= 100000 for n in (x, y)
@@ -301,6 +311,9 @@ def scene_action(
         if unit and animation and unit not in custom_animations:
             code.append(f"call ResetUnitAnimation({unit})")
     events.setdefault(total, [])
+    if captions and any((line.translation if translated else line.subtitle).strip() for line in lines):
+        events[total].extend(["if bj_cineModeAlreadyIn then", "call EndCinematicScene()",
+                              "call ForceCinematicSubtitles(false)", "endif"])
     for at, commands in extra.items():
         events[at].extend(commands)
     for unit, last in custom_animations.items():

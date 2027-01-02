@@ -188,6 +188,13 @@ def dialogue(source, default, profiles, common=None):
                 raise ValueError(f"Строка {number}. Неизвестная эмоция «{tag}».")
             voice = replace(voice, emotion=mood)
             line = line.strip()
+        pause = re.search(r"\{пауза\s+(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:с)?\}\s*$",line,re.I)
+        if pause:
+            pause_ms=round(1000*float(pause[1].replace(",",".")))
+            if pause_ms>60000:raise ValueError(f"Строка {number}. Пауза должна быть от 0 до 60 секунд.")
+            line=line[:pause.start()].rstrip()
+        if re.search(r"\{пауза\b",line,re.I):
+            raise ValueError(f"Строка {number}. Поставьте паузу в конце реплики, например {{пауза 1,5}}.")
         if not 1 <= len(line) <= 350:
             raise ValueError(f"Строка {number}. Нужно от 1 до 350 символов.")
         spoken = pronounce(line, common or {}, voice.lexicon, voice.engine)
@@ -196,6 +203,7 @@ def dialogue(source, default, profiles, common=None):
                 f"Строка {number}. После подстановки нужно от 1 до 350 символов."
             )
         task = voice.task(spoken)
+        if pause:task["pause_ms"]=pause_ms
         if spoken != line:
             task["original"] = line
         result.append(task)

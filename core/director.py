@@ -20,6 +20,8 @@ class Chapter:
     condition: str = ""
     destination: str = ""
     steps: list[dict] = field(default_factory=list)
+    ai_start_ms: int | None = None
+    member: str = ""
 
 
 @dataclass
@@ -33,9 +35,14 @@ class Campaign:
     locked: bool = False
     variables: dict[str, str] = field(default_factory=dict)
 
+    container: str = ""
+    shared: str = ""
+    compact: bool = False
+
     def validate(self):
         if (
-            not all(
+            not isinstance(self.shared,str) or "\0" in self.shared or type(self.compact)!=bool or
+            not isinstance(self.container,str) or "\0" in self.container or not all(
                 isinstance(s, str) and "\0" not in s
                 for s in (
                     self.title,
@@ -61,6 +68,12 @@ class Campaign:
             )
 
 
+def project_version(chapters):
+    if any(c.ai_start_ms is not None for c in chapters):
+        return 3
+    return 2 if any(c.steps for c in chapters) else 1
+
+
 def dump_project(chapters, folder, campaign=None):
     def relative(path):
         if path is None:
@@ -72,16 +85,17 @@ def dump_project(chapters, folder, campaign=None):
 
     return json.dumps(
         {
-            # Older readers silently drop unknown fields. Require v2 only
-            # for documents which actually contain scripted squads.
-            "version": 2 if any(c.steps for c in chapters) else 1,
-            "campaign": asdict(campaign or Campaign()),
+            # Earlier versions must not silently discard automatic AI launch.
+            "version": project_version(chapters),
+            "campaign": {**asdict(campaign or Campaign()), **({"shared":relative(campaign.shared)} if campaign and campaign.shared else {}), **({"container":relative(campaign.container)} if campaign and campaign.container else {})},
             "missions": [
                 {
+                    **({"member": c.member} if c.member else {}),
                     "title": c.title,
                     "path": relative(c.path),
                     "waves": c.waves,
                     **({"steps": c.steps} if c.steps else {}),
+                    **({"ai_start_ms": c.ai_start_ms} if c.ai_start_ms is not None else {}),
                     "heroes": c.heroes,
                     "condition": c.condition,
                     "destination": c.destination,
@@ -99,7 +113,7 @@ def load_project(path, *, with_campaign=False):
     result = []
     if (
         isinstance(data, dict)
-        and data.get("version") in (1, 2)
+        and data.get("version") in (1, 2, 3)
         and isinstance(data.get("missions"), list)
     ):
         for i, row in enumerate(data["missions"]):
@@ -141,7 +155,11 @@ def load_project(path, *, with_campaign=False):
             ):
                 break
             steps = row.get("steps", [])
-            if steps and data["version"] != 2:
+            delay = row.get("ai_start_ms")
+            if delay is not None and (not i or data["version"] != 3 or type(delay) is not int
+                                      or not 0 <= delay <= 86400000):
+                raise ValueError(f"«{name}» · недопустимый запуск ИИ главы.")
+            if steps and data["version"] < 2:
                 raise ValueError("Сценарий отрядов требует проекта версии 2.")
             try:
                 plan_steps(steps)
@@ -149,7 +167,7 @@ def load_project(path, *, with_campaign=False):
                 raise ValueError(f"«{name}» · {exc}") from exc
             result.append(
                 Chapter(
-                    name, path.parent / p if p else None, waves, heroes, flag, target, steps
+                    name, path.parent / p if p else None, waves, heroes, flag, target, steps, delay, row.get("member","")
                 )
             )
         else:
@@ -159,6 +177,10 @@ def load_project(path, *, with_campaign=False):
                 except TypeError as exc:
                     raise ValueError("Неизвестный формат параметров кампании.") from exc
                 campaign.validate()
+                if campaign.shared:
+                    campaign.shared=str((path.parent/campaign.shared).resolve())
+                if campaign.container:
+                    campaign.container=str((path.parent/campaign.container).resolve())
                 return (result, campaign) if with_campaign else result
     raise ValueError("Неверный формат проекта кампании.")
 

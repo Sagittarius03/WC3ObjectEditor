@@ -83,6 +83,25 @@ class ScriptTests(unittest.TestCase):
         with self.assertRaisesRegex(StepError, "gg_trg_Gate"):
             plan_steps(STEPS, [])
 
+    def test_chapter_start_opt_in_and_validation(self):
+        from core.campaign import install_chapter_ai
+        script = "globals\nendglobals\nfunction main takes nothing returns nothing\nendfunction\n"
+        c = Chapter("Старт", Path("a.w3x"), [WAVE], steps=STEPS)
+        self.assertEqual(install_chapter_ai(script, c), script)
+        c.ai_start_ms = 0
+        with self.assertRaisesRegex(ValueError, "gg_trg_Gate"):
+            install_chapter_ai(script, c)
+        c.steps = [RECRUIT, dict(action="patrol", squad="Дозор", x=0, y=1),
+                   dict(action="stop", squad="Дозор")]
+        modified = install_chapter_ai(script, c)
+        self.assertIn("TriggerRegisterTimerEvent(t, 0.000, false)", modified)
+        with self.assertRaises(ValueError):
+            install_chapter_ai(modified, c)
+        for delay in (False, -1, 86400001):
+            c.ai_start_ms = delay
+            with self.assertRaises(ValueError):
+                install_chapter_ai(script, c)
+
     def test_portable_version(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         path = root / "campaign.json"
@@ -146,6 +165,28 @@ class ScriptWidgetTests(unittest.TestCase):
         d.order_log.grid.cellActivated.emit(4, 0)
         self.assertIs(d.ai_tabs.currentWidget(), p)
         self.assertEqual(p.grid.currentRow(), 3)
+
+    def test_chapter_timer_and_history(self):
+        from core.director import Campaign
+        d = self.editor
+        chapters = [Chapter("Карта"), Chapter("Глава", self.root / "a.w3x", [WAVE])]
+        d.start_project(chapters, Campaign(), None)
+        self.assertFalse(d.auto_ai.isEnabled())
+        d.target.setCurrentIndex(1)
+        d.auto_ai.click()
+        d.delay.setValue(2700)
+        self.assertEqual(d.chapters[1].ai_start_ms, 2700)
+        self.assertEqual(d.grid.item(0, 3).text(), "2.7 с")
+        d.history.back.click()
+        self.assertEqual(d.delay.value(), 1000)
+        d.history.forward.click()
+        d.file = self.root / "chapter.json"
+        from unittest.mock import patch
+        with patch("ui.director.QFileDialog.getSaveFileName", return_value=(str(d.file), "")):
+            self.assertTrue(d.save())
+        self.assertEqual(load_project(d.file)[1].ai_start_ms, 2700)
+        d.auto_ai.click()
+        self.assertIsNone(d.chapters[1].ai_start_ms)
 
     def test_v1_upgrade_asks_for_new_path_and_keeps_original(self):
         from unittest.mock import patch

@@ -1,2 +1,2 @@
 """Application version; release workflow replaces this in its build workspace."""
-VERSION = "26.2.8"
+VERSION = "26.3.0"

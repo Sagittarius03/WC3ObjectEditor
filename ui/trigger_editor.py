@@ -1413,7 +1413,8 @@ class TriggerEditorDialog(QDialog):
         root.setSizeConstraint(root.SizeConstraint.SetNoConstraint)
         root.setContentsMargins(8, 6, 8, 3)
         root.setSpacing(5)
-        toolbar = QHBoxLayout()
+        from ui.screen_fit import CommandRow
+        toolbar = CommandRow()
         self.language = QComboBox()
         for name in ("vJASS", "JASS", "cJASS"):
             self.language.addItem(name, name.lower())
@@ -1436,13 +1437,12 @@ class TriggerEditorDialog(QDialog):
         self.close_button = QPushButton(icon("close"), tr("Закрыть"))
         toolbar.addWidget(self.language)
         toolbar.addWidget(self.save_button)
-        toolbar.addStretch()
         settings = QPushButton(icon("settings"), tr("Настройки редактора…"))
         settings.clicked.connect(self._editor_settings)
         toolbar.addWidget(self.close_button)
         root.addLayout(toolbar)
 
-        actions = QHBoxLayout()
+        actions = CommandRow()
         self.folder_button = QPushButton(icon("folder_add"), tr("Новая папка"))
         self.file_button = QPushButton(icon("jass"), tr("Новый триггер"))
         self.import_button = QPushButton(icon("import"), tr("Импорт триггеров из карты…"))
@@ -1536,7 +1536,6 @@ class TriggerEditorDialog(QDialog):
                 tr("Сохранить черновик — Ctrl+S")):
             keys_menu.addAction(caption).setEnabled(False)
         actions.addWidget(keys)
-        actions.addStretch()
         root.addLayout(actions)
 
         vertical = QSplitter(Qt.Orientation.Vertical)

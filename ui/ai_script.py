@@ -178,6 +178,8 @@ class StepDialog(QDialog):
         text = {
             "recruit": "Новое имя создаёт отряд. Повторный сбор с тем же именем добавляет бойцов того же игрока.",
             "wait": "Сдвигает последующие команды отрядов. Старт обычных волн не меняется.",
+            "stop": "Прервать движение, атаку или патрулирование. Дальше бойцы реагируют на врагов самостоятельно.",
+            "patrol": "Бойцы патрулируют путь между текущим местом и выбранной точкой до следующего приказа.",
             "guard": "Приказ удерживать текущую позицию. Чтобы дождаться прибытия, добавьте ожидание перед командой.",
             "retreat": "Отряд вернётся к точке своего первого сбора.",
             "signal": "Выполнить триггер с проверкой условий. Не вызывайте сам триггер сценария.",
@@ -262,7 +264,8 @@ class ScriptPanel(QWidget):
         self.triggers = None
         self.problem = None
         box = QVBoxLayout(self)
-        tools = QHBoxLayout()
+        from ui.screen_fit import CommandRow
+        tools = CommandRow()
         box.addLayout(tools)
         self.actions = {}
         for label, symbol, slot in [
@@ -276,7 +279,6 @@ class ScriptPanel(QWidget):
             button = action(self, label, symbol, slot)
             self.actions[symbol] = button
             tools.addWidget(button)
-        tools.addStretch()
         self.example = action(self, "Пример атаки", "action", self.demo)
         tools.addWidget(self.example)
         self.grid = table(["Старт, с", "Команда", "Отряд", "Параметры"])
@@ -349,7 +351,7 @@ class ScriptPanel(QWidget):
         elif rows:
             message(
                 self.note,
-                f"Команд · {len(rows)}   Ожидание · {now / 1000:g} с   Проект JSON v2. Волны и отряды стартуют одновременно.",
+                f"Команд · {len(rows)}   Ожидание · {now / 1000:g} с   Волны и отряды стартуют одновременно.",
             )
         else:
             message(

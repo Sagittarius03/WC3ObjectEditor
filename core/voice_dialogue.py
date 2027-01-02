@@ -13,7 +13,7 @@ def signature(task):
     data = {
         k: v
         for k, v in task.items()
-        if k not in ("seconds", "reuse", "original", "edit", "source", "changed_words")
+        if k not in ("seconds", "pause_ms", "reuse", "original", "edit", "source", "changed_words")
     }
     for key, value in (
         ("start_frame", 0),

@@ -11,7 +11,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QComboBox,QCheckBox,
-    QDialog,
+    QDialog, QDialogButtonBox, QFormLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -412,6 +412,7 @@ class SceneTimeline(QWidget):
         self.previous_key = self.key_menu.addAction("Предыдущий ключ", lambda: self.navigate(-1))
         self.next_key = self.key_menu.addAction("Следующий ключ", lambda: self.navigate(1))
         self.copy_key = self.key_menu.addAction("Копировать к курсору", self.copy_to_cursor)
+        self.copy_range_action = self.key_menu.addAction("Копировать фрагмент…", self.copy_range)
         self.shift_keys = self.key_menu.addAction("Сдвинуть от курсора до конца…", self.shift_from_cursor)
         for command, shortcut in [(self.previous_key, "Alt+Left"), (self.next_key, "Alt+Right"),
                                   (self.copy_key, "Ctrl+D")]:
@@ -428,10 +429,14 @@ class SceneTimeline(QWidget):
             tools, "Повторить", lambda: self.restore(self.redo, self.undo)
         )
         self.tracks = Tracks(self)
+        if scene.screen().availableGeometry().height() < 760:
+            self.tracks.setMinimumHeight(150)
         button(tools, "−", lambda: self.tracks.zoom(0.7))
         button(tools, "+", lambda: self.tracks.zoom(1.4))
         layout.addWidget(self.tracks, 1)
-        edit = row()
+        from ui.screen_fit import CommandRow
+        edit = CommandRow()
+        layout.addLayout(edit)
         self.kind = QComboBox()
         for k, v in KINDS.items():
             self.kind.addItem(
@@ -451,8 +456,12 @@ class SceneTimeline(QWidget):
                 k,
             )
         self.role = QComboBox()
+        self.role.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.role.setMinimumContentsLength(10)
         self.role.addItems(d.roles)
         self.source = QComboBox()
+        self.source.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.source.setMinimumContentsLength(10)
         self.source.addItem("Общий · 2D", "")
         self.source.addItem("Точка · 3D", "@point")
         for name in d.roles:
@@ -499,12 +508,16 @@ class SceneTimeline(QWidget):
         ):
             edit.addWidget(w)
         self.map_button = button(edit, "На карте…", self.map_point)
-        edit.addStretch()
-        self.add = button(edit, "+ Ключ", self.add_key)
+        key_tools = QWidget()
+        key_actions = QHBoxLayout(key_tools)
+        key_actions.setContentsMargins(0, 0, 0, 0)
+        key_actions.setSpacing(5)
+        edit.addWidget(key_tools)
+        self.add = button(key_actions, "+ Ключ", self.add_key)
         self.apply = button(
-            edit, "Изменить", lambda: self.edit(self.selected, self.make_key())
+            key_actions, "Изменить", lambda: self.edit(self.selected, self.make_key())
         )
-        self.delete = button(edit, "Удалить", lambda: self.edit(self.selected, None))
+        self.delete = button(key_actions, "Удалить", lambda: self.edit(self.selected, None))
         bottom = row()
         self.line = QComboBox()
         self.line.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -792,6 +805,85 @@ class SceneTimeline(QWidget):
         self.edit(None, key)
         self.select(self.selected)
 
+    def copy_range(self):
+        self.stop()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Копирование фрагмента катсцены")
+        box = QVBoxLayout(dlg)
+        text = QLabel("Копируются ключи всех дорожек, включая обе границы. Реплики остаются на месте.")
+        text.setWordWrap(True)
+        box.addWidget(text)
+        form = QFormLayout()
+        box.addLayout(form)
+
+        def field(title, value):
+            spin = QSpinBox()
+            spin.setRange(0, min(self.limit, 86400000))
+            spin.setSuffix(" мс")
+            spin.setSingleStep(100)
+            spin.setValue(value)
+            form.addRow(title, spin)
+            return spin
+
+        start = field("От", self.keys[self.selected].time if self.selected is not None else 0)
+        stop = field("До", max(start.value(), self.time.value()))
+        dest = field("Вставить с", self.time.value())
+        status = QLabel()
+        status.setWordWrap(True)
+        box.addWidget(status)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        ok = buttons.button(QDialogButtonBox.Ok)
+        ok.setText("Вставить")
+        buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+        box.addWidget(buttons)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+
+        def update():
+            try:
+                copies = self.range_keys(start.value(), stop.value(), dest.value())
+                status.setText(f"Новых ключей — {len(copies)}. Последний на {clock(max(k.time for k in copies))}.")
+                ok.setEnabled(True)
+            except ValueError as exc:
+                ok.setEnabled(False)
+                status.setText(str(exc))
+
+        for spin in (start, stop, dest):
+            spin.valueChanged.connect(update)
+        update()
+        if dlg.exec():
+            self.insert_range(start.value(), stop.value(), dest.value())
+        dlg.deleteLater()
+
+    def range_keys(self, start, stop, dest):
+        if not 0 <= start <= stop or dest < 0:
+            raise ValueError("Проверьте границы фрагмента.")
+        copies = []
+        occupied = {self.channel(k) for k in self.keys}
+        for key in self.keys:
+            if start <= key.time <= stop:
+                t = key.time - start + dest
+                if t > min(self.limit, 86400000):
+                    raise ValueError("Ключ выйдет за конец сцены. Увеличьте паузу или выберите более раннее начало.")
+                duplicate = replace(key, time=t)
+                if self.channel(duplicate) in occupied:
+                    raise ValueError(f"На отметке {clock(t)} дорожка уже занята.")
+                occupied.add(self.channel(duplicate))
+                copies.append(duplicate)
+        if not copies:
+            raise ValueError("В этом фрагменте нет ключей.")
+        return sorted(copies, key=lambda k: k.time)
+
+    def insert_range(self, start, stop, dest):
+        copies = self.range_keys(start, stop, dest)
+        self.stop()
+        self.remember()
+        self.selected = len(self.keys)
+        self.keys.extend(copies)
+        self.sync()
+        self.select(self.selected)
+
+
     def shift_from_cursor(self):
         self.stop()
         start = self.time.value()
@@ -831,7 +923,7 @@ class SceneTimeline(QWidget):
         self.apply.setEnabled(self.selected is not None and valid)
         self.delete.setEnabled(self.selected is not None)
         self.copy_key.setEnabled(self.selected is not None)
-        for command in (self.previous_key, self.next_key, self.shift_keys):
+        for command in (self.previous_key, self.next_key, self.shift_keys, self.copy_range_action):
             command.setEnabled(bool(self.keys))
         mode, x, y = self.sources[self.index]
         self.origin.setText(

@@ -494,6 +494,33 @@ class EditorTests(unittest.TestCase):
         again.reject()
         d.reject()
 
+    def test_copy_scene_range_as_one_edit(self):
+        from core.scene_timeline import Key
+        from ui.voice_binding import SceneDialog
+
+        self.host.session = SimpleNamespace(map_path=self.root / "map.w3x", extracted_dir=self.root)
+        (self.root / "war3map.j").write_text("unit gg_unit_H001_0001 = null")
+        d = DialogueDialog(self.host, [{"role": "actor", "text": "Привет"}], [self.audio()])
+        d.table.cellWidget(0, 3).setValue(2900)
+        scene = SceneDialog(d)
+        t = scene.timeline
+        t.edit(None, Key(200, "frame", x=19, smooth=True))
+        t.edit(None, Key(500, "move", role="actor", x=-10))
+        t.insert_range(200, 500, 800)
+        self.assertEqual([k.time for k in t.keys], [200, 500, 800, 1100])
+        self.assertTrue(t.keys[2].smooth)
+        for dest in (200, 800, t.limit):
+            with self.assertRaises(ValueError):
+                t.insert_range(200, 500, dest)
+        t.back.click()
+        self.assertEqual(len(t.keys), 2)
+        t.forward.click()
+        scene.reject()
+        again = SceneDialog(d)
+        self.assertEqual([k.time for k in again.timeline.keys], [200, 500, 800, 1100])
+        again.reject()
+        d.reject()
+
     def test_scene_does_not_override_new_dialogue_pause(self):
         from ui.voice_binding import SceneDialog
 

@@ -98,6 +98,17 @@ class SceneTests(unittest.TestCase):
         self.assertIn("chief: Yes", code)
         self.assertNotIn("Он сказал", code)
 
+    def test_portrait_subtitles_and_skip_cleanup(self):
+        code, _ = scene_action(self.lines, self.actors, "Scene_Cine", skip=True)
+        self.assertIn("if bj_cineModeAlreadyIn then", code)
+        self.assertIn("call ForceCinematicSubtitles(true)", code)
+        self.assertIn("SetCinematicScene(GetUnitTypeId(gg_unit_O001_0002)", code)
+        self.assertIn("DisplayTimedTextToPlayer", code)
+        self.assertGreater(code.index("call EndCinematicScene()"), code.index("call DestroyTrigger(evEscape)"))
+        self.assertIn("call ForceCinematicSubtitles(false)", code)
+        muted, _ = scene_action(self.lines, self.actors, "Scene_Cine", captions=False)
+        self.assertNotIn("CinematicScene", muted)
+
     def test_invalid_actor_and_changed_take_do_not_import(self):
         self.assertEqual(
             placed_units("// unit gg_unit_wrong\n unit gg_unit_hero = null"),
@@ -304,4 +315,4 @@ class SceneTests(unittest.TestCase):
         self.assertNotIn("AttachSoundToUnit", code)
         self.assertIn("7.0, 9.0, 0.0", code)
         self.assertIn("42.0, 3.0, 0.0", code)
-        self.assertTrue(code.endswith("TriggerSleepAction(0.800)"))
+        self.assertTrue(code.endswith("TriggerSleepAction(0.800)\nif bj_cineModeAlreadyIn then\ncall EndCinematicScene()\ncall ForceCinematicSubtitles(false)\nendif"))

@@ -22,6 +22,14 @@ datas = [
     # Keep these in PyInstaller's _internal bundle so older updaters accept them.
     (str(root / "APIs"), "APIs"),
 ]
+# Optional offline repair kit distributed with the local Windows edition.
+for package in ("Assistant.zip", "Runtime.zip", "Vulkan.zip"):
+    archive = root / "workshop" / package
+    if archive.is_file():
+        datas.append((str(archive), "workshop"))
+for filename in ("operations.py", "chronicle.json", "north_all.json", "runerot.blp.zip", "project_job.py", "model_traits.py", "winter.py", "Taal.txt"):
+    datas.append((str(root / "workshop" / filename), "workshop"))
+datas.append((str(root / "core" / "terrain.py"), "workshop"))
 binaries = []
 hiddenimports = ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel"]
 for package in ("spellchecker", "spylls", "texture2ddecoder", "mpyq", "py7zr", "rarfile"):

@@ -19,7 +19,7 @@ let savedCamera;
 let clipDistance = 640;
 const maxRegionRadius=192, baseRegionRadius=64;
 let sceneHeight=0, sceneRoll=0, sceneFov=0, sceneFar=0;
-let sceneTool = "", active = false, mode = "pan", brushSize = 1, square = false, hover;
+let cinematicViewport = false, sceneTool = "", active = false, mode = "pan", brushSize = 1, square = false, hover;
 let initialRenderRequested = false, initialFrameComplete = false;
 let pointer = null, lastCell = "", lastEdit = 0, requestTimer, requested;
 let lastViewSignature = "", lastBoundsUpdate = 0, lastHoverUpdate = 0;
@@ -1458,9 +1458,177 @@ function drawRegionOverlays() {
         display.lineWidth=(entry[9]?3:1.8)*canvas.width/canvas.clientWidth;
         display.strokeStyle=entry[9] ? "#fff0a6" : `rgb(${Math.round(color[0]*255)},${Math.round(color[1]*255)},${Math.round(color[2]*255)})`;
         display.stroke();
+        const ratio=canvas.width/Math.max(1,canvas.clientWidth);
+        const xs=polygon.map(p=>p[0]), ys=polygon.map(p=>p[1]);
+        const span=Math.max(...xs)-Math.min(...xs);
+        if (entry[5] && span>45*ratio) {
+            display.save();
+            display.font='bold '+Math.round(12*ratio)+'px "Segoe UI",sans-serif';
+            display.textAlign="center";
+            display.textBaseline="middle";
+            const x=(Math.min(...xs)+Math.max(...xs))/2, y=Math.min(...ys)+11*ratio;
+            const w=Math.min(200*ratio, Math.max(76*ratio,span), display.measureText(entry[5]).width+14*ratio);
+            display.fillStyle="rgba(9,16,25,.85)";
+            display.fillRect(x-w/2,y-9*ratio,w,18*ratio);
+            display.fillStyle=entry[9] ? "#ffe697" : "#ebfaff";
+            display.fillText(entry[5],x,y,w-8*ratio);
+            display.restore();
+        }
     }
     display.restore();
 }
+
+// Camera bodies and targets use the same coordinates and lens as cameraFor.
+let rigs=[], rigPins=[], rigName="";
+function rigPoints(r) {
+    const [name,x,y,z,rotation,attack,range]=r;
+    const yaw=(rotation-180)*Math.PI/180, pitch=(360-attack)*Math.PI/180;
+    const target=[x,y,(groundHeight(x,y)??0)+z/128];
+    return [target.map((v,i)=>v+range/128*[Math.cos(yaw)*Math.cos(pitch),
+        Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)][i]),target];
+}
+function drawRigs(){
+    rigPins=[];
+    if(!rigs.length)return;
+    const scale=canvas.width/canvas.clientWidth;
+    const project=p=>{
+        const q=projectionPoint(...p);
+        return q && [(1+q[0])*canvas.width/2,(1-q[1])*canvas.height/2];
+    };
+    display.save();
+    display.lineJoin="round";
+    display.lineCap="round";
+    display.font="bold "+(12*scale)+"px sans-serif";
+    function line(a,b){
+        if(!a || !b)return;
+        display.beginPath();display.moveTo(...a);display.lineTo(...b);display.stroke();
+    }
+    function face(vertices,fill) {
+        const points=vertices.map(project);
+        if(points.some(p=>!p))return;
+        display.beginPath();points.forEach(p=>display.lineTo(...p));display.closePath();
+        display.fillStyle=fill;display.fill();display.stroke();
+    }
+    for(const r of rigs){
+        const [eye,target]=rigPoints(r), selected=r[0]===rigName;
+        const body=project(eye), aim=project(target), color=selected?"#ffce72":"#a5deee";
+        const yaw=(r[4]-180)*Math.PI/180, pitch=(360-r[5])*Math.PI/180;
+        const right=[-Math.sin(yaw),Math.cos(yaw),0], up=[-Math.sin(pitch)*Math.cos(yaw),-Math.sin(pitch)*Math.sin(yaw),Math.cos(pitch)];
+        const roll=r[7]*Math.PI/180, c=Math.cos(roll),s=Math.sin(roll);
+        const range=Math.max(0.01,r[6]/128);
+        const axis=target.map((q,i)=>(q-eye[i])/range);
+        const local=(d,u,v)=>eye.map((q,i)=>q+d*axis[i]+(u*c-v*s)*right[i]+(v*c+u*s)*up[i]);
+        const rectangle=(d,w,h)=>[local(d,-w,-h),local(d,w,-h),local(d,w,h),local(d,-w,h)];
+        const units=2*Math.max(.05,projectionPoint(...eye)?.[2]??1)/(camera.f*canvas.clientHeight);
+        const size=units*(selected?16:8);
+        display.lineWidth=(selected?1.7:1.2)*scale;
+        display.strokeStyle=color;
+        display.globalAlpha=selected?1:.54;
+        if(selected){
+            const d=Math.min(range*.76,Math.max(4*size,.44*range));
+            const width=d*Math.tan(Math.min(160,r[8])*Math.PI/360);
+            const box=rectangle(d,width,width/camera.aspect);
+            face(box,"#ffc46419");
+            box.forEach(p=>line(body,project(p)));
+            const h=width/camera.aspect;
+            face([local(d,-width*.25,h),local(d,width*.25,h),local(d,0,h+width*.22)],"#ffcf75");
+            display.setLineDash([5*scale,4*scale]);
+            line(body,aim);line(body,project([eye[0],eye[1],groundHeight(eye[0],eye[1])??0]));
+            display.setLineDash([]);
+            if(aim){
+                const [x,y]=aim;
+                display.strokeStyle="#95f4ff";
+                display.beginPath();display.arc(x,y,10*scale,0,2*Math.PI);display.stroke();
+                line([x-15*scale,y],[x+15*scale,y]);line([x,y-15*scale],[x,y+15*scale]);
+                rigPins.push({r,x,y,target:true});
+            }
+        }
+        if(!body)continue;
+        const [x,y]=body;
+        // Actual 3D camera mesh in local lens coordinates. The gizmo stays readable when zoomed.
+        const surfaces=[];
+        function prism(a,b,colors){
+            surfaces.push([a,colors[0]],[b,colors[1]]);
+            a.forEach((q,i)=>{
+                const j=(i+1)%a.length;
+                surfaces.push([[q,a[j],b[j],b[i]],colors[2+i%4]]);
+            });
+        }
+        prism(rectangle(-1.15*size,.65*size,.72*size),rectangle(.6*size,.65*size,.72*size),
+            ["#556a80","#243845","#233547","#365371","#819aac","#496783"]);
+        prism(rectangle(.61*size,.32*size,.33*size),rectangle(1.42*size,.81*size,.55*size),
+            ["#2a3c54","#112033","#283443","#425976","#7496b5","#355975"]);
+        display.strokeStyle=color;display.lineWidth=1.2*scale;
+        const depth=surface=>surface[0].reduce((n,p)=>n+dot(p,camera.back),0)/surface[0].length;
+        surfaces.sort((a,b)=>depth(a)-depth(b)).forEach(([v,f])=>face(v,f));
+        rigPins.push({r,x,y,target:false,radius:selected?24:12});
+        if(!selected)continue;
+        display.globalAlpha=1;
+        // Project each world axis to a handle. Store the screen tangent in CSS pixels.
+        let minY=y-34*scale;
+        for(let k=0;k<3;k++){
+            const end=project(eye.map((a,i)=>i===k?a+units*70:a));
+            if(!end)continue;
+            const dx=(end[0]-x)/scale,dy=(end[1]-y)/scale,len=Math.hypot(dx,dy);
+            if(len<12)continue;
+            const u=dx/len,v=dy/len;
+            const px=x+u*72*scale,py=y+v*72*scale;
+            minY=Math.min(minY,py-17*scale);
+            display.strokeStyle=["#ff6068","#7fdf85","#63b7ff"][k];
+            display.lineWidth=2.5*scale;
+            line([x+u*14*scale,y+v*14*scale],[px,py]);
+            display.fillStyle=display.strokeStyle;
+            display.beginPath();display.arc(px,py,10*scale,0,2*Math.PI);display.fill();
+            display.fillStyle="#101b27";
+            display.fillText("XYZ"[k],px-4*scale,py+4*scale);
+            for(let offset=0;offset<=38;offset+=9)
+                rigPins.push({r,x:px-offset*u*scale,y:py-offset*v*scale,axis:k,u,v,factor:units*70/len,radius:10});
+        }
+        const w=display.measureText(r[0]).width+14*scale;
+        const l=Math.max(0,Math.min(canvas.width-w,x-w/2)),top=Math.max(4*scale,minY-25*scale);
+        display.fillStyle="#0b192def";display.fillRect(l,top,w,21*scale);
+        display.fillStyle=color;display.fillText(r[0],l+7*scale,top+15*scale);
+    }
+    display.restore();
+}
+
+function rigStart(event){
+    if(!rigPins.length || event.button || event.shiftKey || sceneTool)return false;
+    const k=canvas.width/canvas.clientWidth;
+    const pin=rigPins.slice().reverse().find(p=>Math.hypot(event.offsetX*k-p.x,event.offsetY*k-p.y)<(p.radius||14)*k);
+    if(!pin)return false;
+    const [eye,target]=rigPoints(pin.r);
+    canvas.setPointerCapture(event.pointerId);
+    rigName=pin.r[0];
+    pointer={id:event.pointerId,rig:pin,eye,target,original:pin.r.slice(),x:event.clientX,y:event.clientY};
+    schedule();return true;
+}
+function rigMove(event,p){
+    const {r,target}=p.rig, e=p.eye.slice(), t=p.target.slice(), obj=target?t:e;
+    const dx=event.clientX-p.x,dy=event.clientY-p.y;
+    const units=2*Math.max(.05,projectionPoint(...obj)?.[2]??1)/(camera.f*canvas.clientHeight);
+    if(p.rig.axis!==undefined){
+        const a=p.rig,delta=(dx*a.u+dy*a.v)*a.factor;
+        e[a.axis]+=delta;
+        if(!event.altKey)t[a.axis]+=delta;
+    } else if(event.ctrlKey) obj[2]-=dy*units;
+    else {
+        const a=camera.right,b=camera.up,det=a[0]*b[1]-a[1]*b[0];
+        if(Math.abs(det)<.02)return;
+        obj[0]+=units*(dx*b[1]+dy*a[1])/det;
+        obj[1]-=units*(dy*a[0]+dx*b[0])/det;
+        if(!target && !event.altKey){
+            t[0]+=obj[0]-p.eye[0];t[1]+=obj[1]-p.eye[1];
+        }
+    }
+    const floor=groundHeight(t[0],t[1]);
+    if(!Number.isFinite(floor))return;
+    const x=e[0]-t[0],y=e[1]-t[1],z=e[2]-t[2],len=Math.hypot(x,y,z);
+    if(z<=0 || len<1 || len>62.5 || Math.hypot(x,y)<.02 || Math.abs(t[2]-floor)>64)return;
+    r.splice(1,6,t[0],t[1],(t[2]-floor)*128,(Math.atan2(y,x)*180/Math.PI+540)%360,360-Math.asin(z/len)*180/Math.PI,len*128);
+    p.changed=true;schedule();
+}
+
 
 let sceneRoutes=[], scenePins=[];
 function drawSceneRoutes() {
@@ -1764,6 +1932,7 @@ function draw() {
         drawRegionOverlays();
         drawMarkOverlays();
         drawSceneRoutes();
+        drawRigs();
         if (selected.length) drawSelectionRings(selected);
         drawAxes();
     }
@@ -1830,7 +1999,7 @@ function sendViewBounds() {
 }
 
 function visibleObject(entry) {
-    if (layers.player && (entry[12] || entry[19])) return false;
+    if ((cinematicViewport || layers.player) && (entry[12] || entry[19])) return false;
     if (entry[10]==="mark") return !!layers.marks;
     if (entry[10]==="region") return !!layers.regions;
     return layers[entry[4].startsWith("d") ? "doodads" : "units"];
@@ -2088,6 +2257,7 @@ canvas.addEventListener("pointerdown",event=>{
         schedule();
         return;
     }
+    if(rigStart(event))return;
     if (!sceneTool && event.button===0 && !event.shiftKey && scenePins.length) {
         const x=event.offsetX*canvas.width/canvas.clientWidth,y=event.offsetY*canvas.height/canvas.clientHeight;
         const pin=scenePins.find(p=>x>=p.left && x<=p.left+p.w && y>=p.top && y<=p.top+p.h);
@@ -2136,6 +2306,7 @@ canvas.addEventListener("pointerdown",event=>{
 canvas.addEventListener("pointermove",event=>{
     if (!camera || !active) return;
     if (pointer && event.pointerId===pointer.id) {
+        if(pointer.rig){rigMove(event,pointer);return;}
         if (mode==="select" && pointer.button===0 && !pointer.orbit) {
             const dx=event.clientX-pointer.startX, dy=event.clientY-pointer.startY;
             if (pointer.gesture) {
@@ -2215,6 +2386,12 @@ function updateGesture(event, state, force=false) {
 function release(event, canceled=false) {
     if (pointer?.id!==event.pointerId) return;
     const current=pointer;
+    if(current.rig){
+        pointer=null;
+        if(canceled)current.rig.r.splice(0,current.original.length,...current.original);
+        else bridge.commitRig(JSON.stringify(current.rig.r),!!current.changed);
+        schedule();return;
+    }
     if (mode==="workshop" && current.started && !canceled) bridge.finishStroke();
     if (current.gesture) {
         if (!canceled && current.dragged) updateGesture(event,current,true);
@@ -2304,6 +2481,17 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             catch (error) { console.warn("Unit lighting profile",error); }
             schedule();
         });
+        bridge.showRigs.connect((data,name)=>{
+            if(pointer?.rig)return;
+            rigs=JSON.parse(data);rigName=name;schedule();
+        });
+        bridge.captureLens.connect(()=>{
+            const aspect=canvas.width/Math.max(1,canvas.height);
+            const fov=sceneFov || (layers.player ? 70*Math.PI/180 : 2*Math.atan(aspect*Math.tan(Math.PI/7)));
+            bridge.lensFrame(cx,cy,sceneHeight*128,(azimuth*180/Math.PI+540)%360,
+                360-elevation*180/Math.PI,distance*128,sceneRoll*180/Math.PI,fov*180/Math.PI,
+                sceneFar ? sceneFar*128 : 6000);
+        });
         bridge.captureScene.connect(()=>{
             bridge.cameraFrame(cx,cy,distance*128,elevation*180/Math.PI,azimuth*180/Math.PI+180);
         });
@@ -2312,7 +2500,10 @@ new QWebChannel(qt.webChannelTransport,channel=>{
             schedule();
         });
         bridge.sceneTool.connect(tool=>{
+            // Cast uses a private viewport. Start locations and their ghost halls are editor helpers.
+            cinematicViewport=true;
             sceneTool=tool;
+            schedule();
             canvas.style.cursor=tool ? "crosshair" : "grab";
         });
         bridge.sceneLens.connect((range,pitch,rotation,z,roll,fov,far)=>{

@@ -614,7 +614,9 @@ class BlpPickerDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self.pane_map, tr("Карта"))
-        self.tabs.addTab(self.pane_std, tr("Стандартные (MPQ)"))
+        from core.campaign_assets import with_library
+        self.campaign_sources=with_library(work_dir,[])
+        self.tabs.addTab(self.pane_std, tr("Игра и кампания") if self.campaign_sources else tr("Стандартные (MPQ)"))
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
         if work_dir:
@@ -679,7 +681,7 @@ class BlpPickerDialog(QDialog):
     def _load_std_icons(self):
         self.pane_std.info_name.setText(
             tr("Загрузка стандартных иконок из MPQ..."))
-        game_mpqs = self.settings.discovered_game_mpqs()
+        game_mpqs = [*self.campaign_sources,*self.settings.discovered_game_mpqs()]
         if not game_mpqs:
             self.pane_std.info_name.setText(
                 tr("MPQ игры не найдены. Укажите папку WC3 в Настройках."))

@@ -34,6 +34,14 @@ def relief(terrain):
         ]
         * 2
     )
+    winter = {
+        "Nice": (84,151,179), "Iice": (71,143,176), "Nsnw": (206,223,234),
+        "Nsnr": (128,151,169), "Wsnw": (205,222,238), "Isnw": (216,232,246),
+        "Nrck": (97,116,134), "Wrok": (113,128,143), "Irbk": (84,111,134),
+    }
+    for i, texture in enumerate(terrain.tiles):
+        if texture in winter:
+            colors[i] = winter[texture]
     rgb = colors[points[:, :, 4] & 15]
     rgb[(points[:, :, 4] & WATER) != 0] = [49, 101, 140]
     height = points[:, :, 0] / 256 + points[:, :, 1] + (points[:, :, 6] & 15) * 2
@@ -60,6 +68,13 @@ class Stage(QWidget):
         self.setCursor(Qt.CrossCursor)
         self.terrain = t = Terrain((root / "war3map.w3e").read_bytes())
         self.image = relief(t)
+        from core.regions import read_regions
+        from core.scene_map import resources
+        try:
+            self.regions = read_regions((root/"war3map.w3r").read_bytes())[1]
+        except (OSError, ValueError):
+            self.regions = []
+        self.cameras = resources(root)[0]
         self.w = (t.width - 1) * TILE_SIZE
         self.h = (t.height - 1) * TILE_SIZE
         self.positions = {}
@@ -126,6 +141,48 @@ class Stage(QWidget):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#10161c"))
         p.drawImage(self.area(), self.image)
+        p.save()
+        p.setClipRect(self.area())
+        p.setRenderHint(QPainter.Antialiasing)
+        tags = []
+        for r in self.regions:
+            rect = QRectF(self.screen(r.left,r.top),self.screen(r.right,r.bottom)).normalized()
+            p.setPen(QPen(QColor(18,35,47,190), 3.2))
+            p.drawRect(rect)
+            p.setPen(QPen(QColor(*r.color), 1.6))
+            p.fillRect(rect, QColor(*r.color, 14 if r.weather else 55))
+            p.drawRect(rect)
+            if rect.width() >= 26:
+                label = p.fontMetrics().elidedText(r.name, Qt.ElideRight, max(146, int(rect.width())))
+                w = p.fontMetrics().horizontalAdvance(label)+12
+                h = p.fontMetrics().height()+4
+                tag = QRectF(max(0,min(rect.left(),self.width()-w)),rect.top()-h,w,h)
+                if not tag.intersects(QRectF(self.rect())) or any(tag.intersects(b) for b in tags):
+                    continue
+                tags.append(tag)
+                p.fillRect(tag, QColor(10,17,28,210))
+                p.setPen(Qt.white)
+                p.drawText(tag,Qt.AlignCenter,label)
+        import math
+        for name, cam in self.cameras.items():
+            p.save()
+            p.translate(self.screen(cam.x,cam.y))
+            p.rotate(180-cam.rotation)
+            p.setPen(QPen(QColor("#074f83"), 1.6))
+            width = 16*math.tan(math.radians(min(130,max(10,cam.fov)))/2)
+            p.drawLine(QPointF(),QPointF(16, width))
+            p.drawLine(QPointF(),QPointF(16,-width))
+            p.drawEllipse(QPointF(), 2.5, 2.5)
+            p.restore()
+            if self.zoom >= 2:
+                mark = self.screen(cam.x,cam.y)
+                tag = QRectF(mark.x()+6,mark.y()+2,p.fontMetrics().horizontalAdvance(name)+8,p.fontMetrics().height()+4)
+                if not any(tag.intersects(b) for b in tags):
+                    tags.append(tag)
+                    p.fillRect(tag, QColor(8,43,66,205))
+                    p.setPen(QColor("#dff5ff"))
+                    p.drawText(tag,Qt.AlignCenter,name)
+        p.restore()
         p.setRenderHint(QPainter.Antialiasing)
         a = self.area()
         p.setPen(QPen(QColor(255, 255, 255, 50), 1))

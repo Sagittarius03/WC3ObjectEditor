@@ -146,6 +146,14 @@ def build_example(root):
         for i, name in enumerate(["Gates", "Arrival"]):
             path = root / (name + ".w3x")
             chapter = Chapter(("Дозор", "Прибытие")[i], path, heroes={"Командир": HERO})
+            if i:
+                chapter.ai_start_ms = 2500
+                chapter.steps = [
+                    dict(action="recruit", squad="Патруль", player=1, unit="hfoo", count=2, x=100, y=200),
+                    dict(action="patrol", squad="Патруль", x=400, y=600),
+                    dict(action="wait", ms=8000),
+                    dict(action="stop", squad="Патруль"),
+                ]
             chapters.append(chapter)
             create_map(path, name, "L", 32, 32)
             member, script = read_script(path)
@@ -184,6 +192,10 @@ def build_example(root):
                     assert b"StoreUnit(" in payload and b"StoreBoolean(" in payload
                     assert b'SetNextLevelBJ("Arrival.w3x")' in payload
                 else:
+                    assert payload.count(b"call EvialChapterAIInit()") == 1
+                    assert b"TriggerRegisterTimerEvent(t, 2.500, false)" in payload
+                    assert b'GroupPointOrder(evSquad1, "patrol", 400.0, 600.0)' in payload
+                    assert b'GroupImmediateOrder(evSquad1, "stop")' in payload
                     assert b"RestoreUnit(" in payload and b"GetStoredBoolean(" in payload
     print(output, warnings, "pJass OK (2 source maps, 2 packed maps)")
 

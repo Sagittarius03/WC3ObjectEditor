@@ -546,6 +546,8 @@ class FileBrowserDialog(QDialog):
         self.up_btn.clicked.connect(self._navigate_up)
 
         self.breadcrumb_widget = QWidget()
+        from PySide6.QtWidgets import QSizePolicy
+        self.breadcrumb_widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._drop_path = QLabel(self.breadcrumb_widget)
         self._drop_path.setTextFormat(Qt.PlainText)
         self._drop_path.setStyleSheet(
@@ -618,7 +620,8 @@ class FileBrowserDialog(QDialog):
         self.show_system_files.toggled.connect(self._set_show_system_files)
 
         self._tools = QWidget()
-        row = QHBoxLayout(self._tools)
+        from ui.screen_fit import CommandRow
+        row = CommandRow(self._tools)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.add_file_btn)
         row.addWidget(self.add_folder_btn)
@@ -626,7 +629,6 @@ class FileBrowserDialog(QDialog):
         row.addWidget(self.move_to_btn)
         row.addWidget(self.delete_btn)
         row.addWidget(self.show_system_files)
-        row.addStretch(1)
         row.addWidget(self.rebuild_imp_btn)
 
         buttons = QDialogButtonBox(
@@ -668,6 +670,7 @@ class FileBrowserDialog(QDialog):
         footer = QHBoxLayout()
         self.file_status = QLabel(tr("Подсчёт файлов…"))
         self.file_status.setTextFormat(Qt.PlainText)
+        self.file_status.setWordWrap(True)
         self.file_status.setToolTip(tr("Общий размер файлов до сжатия, включая системные и вложенные файлы."))
         footer.addWidget(self.file_status, 1)
         footer.addWidget(buttons)

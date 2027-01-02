@@ -240,6 +240,7 @@ class SceneDialog(QDialog):
                 else "В карте нет доступных переменных юнитов. Добавьте временного актёра из библиотеки или используйте закадровый звук."
             )
         )
+        layout.itemAt(0).widget().setWordWrap(True)
         self.table = QTableWidget(len(dialogue.roles), 3)
         self.table.setHorizontalHeaderLabels(["Роль", "Источник звука", "Жест"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -326,7 +327,8 @@ class SceneDialog(QDialog):
             for col, widget in enumerate((target, mode), 2):
                 self.cues.setCellWidget(i, col, widget)
                 widget.currentIndexChanged.connect(self.refresh)
-        row = QHBoxLayout()
+        from ui.screen_fit import CommandRow
+        row = CommandRow()
         self.show3d = QCheckBox("3D-предпросмотр")
         self.show3d.setEnabled(getattr(self.studio, "object_db", None) is not None)
         self.show3d.toggled.connect(self.toggle3d)
@@ -418,7 +420,11 @@ class SceneDialog(QDialog):
         )
         export.addWidget(self.go_trigger)
         self.refresh()
-        self.restore_draft(self.draft_key if self.studio.settings.contains(self.draft_key) else previous_key)
+        initial = getattr(dialogue, "initial_montage", None)
+        if initial and not self.studio.settings.contains(self.draft_key):
+            self.restore_draft(initial=initial)
+        else:
+            self.restore_draft(self.draft_key if self.studio.settings.contains(self.draft_key) else previous_key)
 
     def open_trigger(self):
         if self.timeline.isEnabled():
@@ -461,9 +467,9 @@ class SceneDialog(QDialog):
             self.show3d.setChecked(False)
             self.note.setText(f"3D-предпросмотр недоступен. {exc}")
 
-    def restore_draft(self, key=None):
+    def restore_draft(self, key=None, *, initial=None):
         try:
-            draft = json.loads(
+            draft = initial or json.loads(
                 self.studio.settings.value(key or self.draft_key, "{}", type=str)
             )
             if not isinstance(draft, dict) or not draft:

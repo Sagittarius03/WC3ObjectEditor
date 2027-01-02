@@ -275,7 +275,7 @@ class CharacterPreview(QFrame):
         self.name.setText(obj.display_name)
         self.name.setToolTip(obj.display_name)
         root = host.session.extracted_dir if host.session else None
-        sources = (root, tuple(host.app_settings.discovered_game_mpqs()))
+        sources = (root, tuple(host._asset_archives() if hasattr(host,"_asset_archives") else host.app_settings.discovered_game_mpqs()))
         if self.asset_key != sources:
             if self.preview:
                 self.preview.clear()

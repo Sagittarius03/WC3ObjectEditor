@@ -49,8 +49,10 @@ from PySide6.QtWidgets import (
     QPushButton, QSizePolicy, QSplitter, QVBoxLayout, QWidget,
 )
 
-# ⚠️ ИСПРАВЛЕНИЕ: utils.blp не существует, используем blp.py
-from blp import decode_blp_file
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from utils.blp import decode_blp_file
 
 
 # ─────────────────────────────────────────────────────────────
@@ -968,6 +970,8 @@ class BlpBrowser(QMainWindow):
 def main() -> None:
     """Точка входа: запускает Qt-приложение и главное окно."""
     app = QApplication(sys.argv)
+    from ui.screen_fit import install
+    install(app)
     w = BlpBrowser()
     w.show()
     sys.exit(app.exec())

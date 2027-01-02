@@ -37,6 +37,8 @@ ARCHIVE_PRIORITY = {"war3xlocal.mpq": 0, "war3local.mpq": 1,
 
 def archive_priority(path):
     suffix = path.suffix.lower()
+    if suffix==".w3n" or path.name.lower()=="resources.mpq":
+        return -3
     if suffix in (".w3x", ".w3m"):
         return -2
     if suffix == ".mix":
@@ -79,6 +81,8 @@ _TEXTURES = _PreparedMemory(32 * 1024 * 1024)
 
 def shared_assets(map_root, game_archives):
     root = Path(map_root).resolve() if map_root else None
+    from core.campaign_assets import with_library
+    game_archives=with_library(root,game_archives)
     archives = tuple(sorted({Path(path).resolve() for path in game_archives},
                             key=lambda path: (archive_priority(path), str(path).casefold())))
     key = root, tuple(asset_cache.file_stamp(path) or path for path in archives)

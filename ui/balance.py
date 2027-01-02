@@ -333,7 +333,8 @@ class BalanceDialog(QDialog):
         ]
         self.config = rules(editor.db, self.root, self.defaults)
         layout = QVBoxLayout(self)
-        bar = QHBoxLayout()
+        from ui.screen_fit import CommandRow
+        bar = CommandRow()
         layout.addLayout(bar)
         bar.addWidget(
             self.button("Открыть составы", "Scroll", lambda: self.presets(False))
@@ -341,7 +342,6 @@ class BalanceDialog(QDialog):
         bar.addWidget(
             self.button("Сохранить составы", "ChestOfGold", lambda: self.presets(True))
         )
-        bar.addStretch()
         bar.addWidget(self.label("Дистанция на арене", "Move"))
         self.distance = spin(800, 128, 6000)
         bar.addWidget(self.distance)
@@ -351,7 +351,13 @@ class BalanceDialog(QDialog):
         )
         bar.addWidget(launch)
         split = QSplitter()
+        from PySide6.QtWidgets import QTabWidget, QSizePolicy
+        split.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        pages = QTabWidget()
+        layout.addWidget(pages, 1)
         layout.addWidget(split, 1)
+        self.panes, self.compact_pages = split, pages
+        pages.hide()
         self.sides = [Army(self, i) for i in range(2)]
         middle = QWidget()
         grid = QGridLayout(middle)
@@ -381,6 +387,9 @@ class BalanceDialog(QDialog):
             split.addWidget(widget)
         split.setChildrenCollapsible(False)
         split.setSizes([470, 330, 470])
+        self.pane_widgets = (self.sides[0], middle, self.sides[1])
+        self.pane_width = max(1060, split.minimumSizeHint().width()+30)
+        self.arrange_panes()
         controls = QHBoxLayout()
         layout.addLayout(controls)
         controls.addWidget(self.label("Боёв", "BattleRoar"))
@@ -422,6 +431,26 @@ class BalanceDialog(QDialog):
         self.poll.timeout.connect(self.refresh_source)
         for icon in ("Defend", "BloodLust", "HeroArchMage"):
             self.icons.get(path(icon))
+
+    def arrange_panes(self):
+        compact = self.width() < self.pane_width
+        if compact == bool(self.compact_pages.count()):
+            return
+        if compact:
+            for pane, caption in zip(self.pane_widgets, ("Фракция A", "Сводка", "Фракция B")):
+                self.compact_pages.addTab(pane, caption)
+        else:
+            for pane in self.pane_widgets:
+                self.compact_pages.removeTab(0)
+                self.panes.addWidget(pane)
+                pane.show()
+            self.panes.setSizes([470, 330, 470])
+        self.panes.setVisible(not compact)
+        self.compact_pages.setVisible(compact)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange_panes()
 
     def showEvent(self, event):
         super().showEvent(event)

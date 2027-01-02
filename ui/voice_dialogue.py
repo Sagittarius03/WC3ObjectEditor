@@ -140,7 +140,7 @@ class DialogueDialog(QDialog):
         self.lines = [
             Line(
                 t,
-                pause=300 if i < len(tasks) - 1 else 0,
+                pause=t.get("pause_ms",300 if i < len(tasks) - 1 else 0),
                 subtitle=t.get("original", t["text"]),
             )
             for i, t in enumerate(tasks)
@@ -158,7 +158,8 @@ class DialogueDialog(QDialog):
             self.bind_existing()
         layout = QVBoxLayout(self)
         self.tools = QWidget()
-        bar = QHBoxLayout(self.tools)
+        from ui.screen_fit import CommandRow
+        bar = CommandRow(self.tools)
         bar.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tools)
         if workspace:
@@ -180,7 +181,6 @@ class DialogueDialog(QDialog):
                 self, "Удалить диалог", "delete", self.delete_document
             )
             bar.addWidget(self.remove_document)
-        bar.addStretch()
         self.history = History(self, self.restore)
         bar.addWidget(self.history)
         top = QHBoxLayout()
@@ -213,7 +213,7 @@ class DialogueDialog(QDialog):
         )
         layout.addWidget(self.search)
         self.line_tools = QWidget()
-        row = QHBoxLayout(self.line_tools)
+        row = CommandRow(self.line_tools)
         row.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.line_tools)
         self.buttons = []
@@ -229,7 +229,6 @@ class DialogueDialog(QDialog):
             button = action(self, label, symbol, slot)
             row.addWidget(button)
             self.buttons.append(button)
-        row.addStretch()
         self.search.filtered.connect(self.controls)
         self.table.currentCellChanged.connect(self.controls)
         layout.addWidget(self.table, 1)
@@ -242,7 +241,7 @@ class DialogueDialog(QDialog):
         self.caption.setWordWrap(True)
         self.caption.setMinimumHeight(38)
         layout.addWidget(self.caption)
-        actions = QHBoxLayout()
+        actions = CommandRow()
         self.play = QPushButton(icon("play"), "Слушать")
         self.play.clicked.connect(self.listen)
         self.player.playbackStateChanged.connect(
@@ -470,6 +469,24 @@ class DialogueDialog(QDialog):
             text.setText(old.task.get("original", old.task["text"]))
         box.addWidget(role)
         box.addWidget(text)
+        from PySide6.QtWidgets import QDoubleSpinBox
+        controls=QHBoxLayout()
+        controls.addWidget(QLabel("После реплики"))
+        gap=QDoubleSpinBox()
+        gap.setRange(0,60)
+        gap.setDecimals(3)
+        gap.setSingleStep(.25)
+        gap.setSuffix(" с")
+        gap.setAccessibleName("Пауза после реплики, секунды")
+        gap.setValue(old.pause/1000 if old else .3)
+        controls.addWidget(gap)
+        for char,tip in [("!","Восклицание"),("?","Вопрос"),("…","Замешательство")]:
+            b=QPushButton(char)
+            b.setAutoDefault(False)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _,mark=char:text.setText(text.text().rstrip(".!?… ")+mark))
+            controls.addWidget(b)
+        box.addLayout(controls)
         note = QLabel()
         message(
             note,
@@ -497,11 +514,11 @@ class DialogueDialog(QDialog):
                 and task["role"] == old.task["role"]
                 and text.text().strip() == old.task.get("original", old.task["text"])
             ):
+                self.table.cellWidget(index,3).setValue(round(gap.value()*1000))
                 dlg.accept()
                 return
-            line = Line(task, subtitle=task.get("original", task["text"]))
+            line = Line(task, pause=task.get("pause_ms",round(gap.value()*1000)), subtitle=task.get("original", task["text"]))
             if old:
-                line.pause = old.pause
                 self.lines[index] = line
             else:
                 self.lines.append(line)

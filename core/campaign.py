@@ -163,7 +163,8 @@ def _victory(cache, edge, heroes, name, button, values, *, reset=False):
         lines.extend(
             [
                 f'local gamecache gc = InitGameCache("{cache}")',
-                "local boolean ok = true",
+                "local boolean ok = gc != null",
+                "if ok then",
             ]
         )
         lines.append(f'call FlushStoredMission(gc, "{edge}")')
@@ -183,13 +184,14 @@ def _victory(cache, edge, heroes, name, button, values, *, reset=False):
             )
         lines.extend(
             [
-                "if ok then",
-                "set ok = SaveGameCache(gc)",
+                # Cache failure must not strand the player in a completed, paused mission.
+                "if not SaveGameCache(gc) then",
+                "set ok = false",
+                "endif",
                 "endif",
                 "set gc = null",
                 "if not ok then",
-                'call DisplayTimedTextToPlayer(victor, 0., 0., 12., "Campaign: cannot save heroes. Check the heroes and game cache.")',
-                "return",
+                'call DisplayTimedTextToPlayer(victor, 0., 0., 12., "Campaign: progress may not be saved. Continuing to the next chapter.")',
                 "endif",
             ]
         )
@@ -225,6 +227,41 @@ def preview_route(maps, true_at_victory):
     return route
 
 
+def install_chapter_ai(script, chapter):
+    """A one-shot event gives waits a trigger thread, separate from map setup."""
+    if chapter.ai_start_ms is None:
+        return script
+    from core.director import ai_plan, order_body
+
+    delay = chapter.ai_start_ms
+    if type(delay) is not int or not 0 <= delay <= 86400000:
+        raise ValueError("Задержка старта ИИ должна быть от 0 до 86 400 000 мс.")
+    if not chapter.steps and not chapter.waves:
+        raise ValueError("Добавьте команды или волны, либо отключите запуск ИИ.")
+    if re.search(r"\bEvialChapterAI(?:Init)?\b", script):
+        raise ValueError("В карте уже есть функции запуска ИИ главы.")
+    mains = [m for m in FUNCTION.finditer(script) if m[1] == "main"]
+    if len(mains) != 1 or re.search(r"(?m)^[ \t]*return\b", mains[0][0]):
+        raise ValueError("Для запуска ИИ нужна одна функция main без досрочного выхода.")
+    main = mains[0]
+    triggers = set(re.findall(r"(?m)^[ \t]*trigger[ \t]+(gg_trg_\w+)\b", script))
+    plan = ai_plan(chapter.waves, chapter.steps, triggers)
+    helpers = "\n".join([
+        "", "function EvialChapterAI takes nothing returns nothing",
+        *plan.declarations, order_body(plan),
+        "call DestroyTrigger(GetTriggeringTrigger())", "endfunction", "",
+        "function EvialChapterAIInit takes nothing returns nothing",
+        "local trigger t = CreateTrigger()",
+        "call TriggerAddAction(t, function EvialChapterAI)",
+        f"call TriggerRegisterTimerEvent(t, {delay / 1000:.3f}, false)",
+        "set t = null", "endfunction", "",
+    ])
+    end = re.search(r"(?m)^[ \t]*endfunction\b", main[0]).start()
+    return (script[:main.start()] + helpers + main[0][:end]
+            + "    call EvialChapterAIInit()\n" + main[0][end:] + script[main.end():])
+
+
+
 def patch(script, campaign, maps, names, index):
     """Link adjacent chapters. A lone binding or a changed hero type is an error."""
     chapter = maps[index]
@@ -233,7 +270,7 @@ def patch(script, campaign, maps, names, index):
     if not campaign.automatic:
         if chapter.heroes or campaign.locked or campaign.variables or chapter.condition:
             raise ValueError("Для переноса и открытия глав включите автопереходы.")
-        return script, None
+        return install_chapter_ai(script, chapter), None
     campaign.validate()
     declared = variables(script)
     for name, kind in campaign.variables.items():
@@ -401,7 +438,7 @@ def patch(script, campaign, maps, names, index):
         if not end:
             raise ValueError("Не найден блок globals.")
         script = script[: end.end()] + "\n".join(helpers) + "\n" + script[end.end() :]
-    return script, warning
+    return install_chapter_ai(script, chapter), warning
 
 
 def _install(path, member, data, work, warnings):
@@ -437,6 +474,9 @@ def build_campaign(chapters, campaign, output, progress=lambda msg: None):
         m.path.resolve() == output.resolve() for m in maps
     ):
         raise ValueError("Выберите отдельный файл .w3n.")
+    if campaign.container:
+        from core.campaign_archive import rebuild
+        return rebuild(maps,campaign,output,progress)
     names = []
     for i, m in enumerate(maps, 1):
         if not m.path.is_file() or m.path.suffix.lower() not in (".w3x", ".w3m"):
@@ -462,6 +502,9 @@ def build_campaign(chapters, campaign, output, progress=lambda msg: None):
         descriptor = root / "war3campaign.w3f"
         descriptor.write_bytes(manifest)
         files = [(descriptor.name, descriptor)]
+        if campaign.shared:
+            from core.campaign_assets import shared_files
+            files.extend(shared_files(campaign.shared,root))
         previous = {}
         for i, m in enumerate(maps):
             progress(f"Глава {i + 1} из {len(maps)} · {m.title}")
@@ -490,7 +533,7 @@ def build_campaign(chapters, campaign, output, progress=lambda msg: None):
         progress("Упаковка карт и проверка содержимого…")
         if sum(path.stat().st_size for _, path in files) + 65536 >= 2**32:
             raise ValueError("Кампания слишком велика для MPQ v0 (4 ГиБ).")
-        archive = write_mpq(files, root / "data.mpq", compress=False)
+        archive = write_mpq(files, root / "data.mpq", compress=bool(campaign.shared))
         result = root / "campaign.w3n"
         with result.open("wb") as stream, archive.open("rb") as payload:
             header = b"HM3W" + bytes(4) + _string(campaign.title) + pack("<II", 0, 1)
@@ -502,6 +545,10 @@ def build_campaign(chapters, campaign, output, progress=lambda msg: None):
                 entry = check.get_hash_table_entry(name)
                 if entry is None:
                     raise ValueError(f"Отсутствует файл кампании: {name}")
+                if campaign.shared:
+                    if check.read_file(name)!=path.read_bytes():
+                        raise ValueError("Не совпадает ресурс кампании "+name)
+                    continue
                 block = check.block_table[entry.block_table_index]
                 if (
                     block.size != path.stat().st_size
@@ -517,5 +564,8 @@ def build_campaign(chapters, campaign, output, progress=lambda msg: None):
                         raise ValueError(f"Ошибка проверки архива: {name}")
                 if name == descriptor.name and check.read_file(name) != manifest:
                     raise ValueError(f"Ошибка проверки архива: {name}")
+        if campaign.compact:
+            from core.campaign_assets import compact
+            compact(result,progress)
         result.replace(output)
     return list(dict.fromkeys(warnings))

@@ -114,7 +114,8 @@ class ModelPickerDialog(QDialog):
         self.resize(1080, 670)
         self._root = Path(extracted_dir) if extracted_dir else None
         self._result = current_value
-        self._game_mpqs = AppSettings().discovered_game_mpqs()
+        from core.campaign_assets import with_library
+        self._game_mpqs = with_library(self._root,AppSettings().discovered_game_mpqs())
         self._paths = [[], []]
         self._stop_inventory = Event()
 

@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-from init_db import init_db
+from importers.init_db import init_db
 from core.mpq import MPQ
 import core.map_to_db as map_to_db
 from core.object_db import (

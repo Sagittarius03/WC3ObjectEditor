@@ -257,9 +257,9 @@ class VoiceStudio(QDialog):
         pack_actions.addWidget(button("save", "Экспорт", self.export_voices))
         library.addLayout(pack_actions)
         work = QVBoxLayout(center)
-        script_tools = QHBoxLayout()
+        from ui.screen_fit import CommandRow
+        script_tools = CommandRow()
         script_tools.addWidget(heading("Реплики"))
-        script_tools.addStretch()
         self.dictionary = button("edit", "Словарь", self.edit_dictionary)
         self.preview = button(
             "play", "Проба строки", lambda: self.generate(audition=True)
@@ -282,6 +282,26 @@ class VoiceStudio(QDialog):
         )
         self.script.setPlainText(self.settings.value("studio/draft", "", type=str))
         work.addWidget(self.script, 2)
+        from PySide6.QtWidgets import QDoubleSpinBox
+        inserts=CommandRow()
+        self.pause_seconds=QDoubleSpinBox()
+        self.pause_seconds.setRange(0,60)
+        self.pause_seconds.setSingleStep(.25)
+        self.pause_seconds.setSuffix(" с")
+        self.pause_seconds.setValue(1)
+        self.pause_seconds.setAccessibleName("Пауза после реплики в секундах")
+        inserts.addWidget(self.pause_seconds)
+        for label,tip,mark in [
+                ("Пауза","Добавить или заменить паузу после текущей строки в диалоге и монтаже",""),
+                ("!","Восклицание","!"),("?","Вопрос","?"),("…","Замешательство","…"),
+                ("—","Тире в месте ввода"," — ")]:
+            insert=QPushButton(label)
+            insert.setAutoDefault(False)
+            insert.setToolTip(tip)
+            insert.setAccessibleName(tip)
+            insert.clicked.connect(lambda checked=False,m=mark:self.insert_cue(m))
+            inserts.addWidget(insert)
+        work.addLayout(inserts)
         tip = QLabel(
             "Без имени в скобках используется выбранный голос. Ударение ставится перед гласной, например «зам+ок»."
         )
@@ -307,9 +327,8 @@ class VoiceStudio(QDialog):
         work.addLayout(actions)
         self.clip = None
         self.trash = self.root / "take-trash"
-        bar = QHBoxLayout()
+        bar = CommandRow()
         bar.addWidget(heading("Дубли"))
-        bar.addStretch()
         self.assemble = button(
             "message", "Собрать", lambda: self.open_dialogue(selected=True)
         )
@@ -824,6 +843,30 @@ class VoiceStudio(QDialog):
             transcript=self.transcript.toPlainText().strip() if clone else "",
         )
 
+    def insert_cue(self,mark):
+        cursor=self.script.textCursor()
+        line=cursor.block().text()
+        if mark==" — ":
+            cursor.insertText(mark)
+        else:
+            cue=re.search(r"\s*\{пауза\s+[^}]*\}\s*$",line,re.I)
+            spoken=(line[:cue.start()] if cue else line).rstrip()
+            tail=cue[0] if cue else ""
+            if mark:
+                spoken=spoken.rstrip(".!?…")+mark
+            else:
+                if not re.sub(r"^\s*(?:\[[^]]+\]\s*)?(?:\{[^}]+\})?\s*","",spoken):
+                    self.status.setText("Сначала введите реплику.")
+                    return
+                seconds=f"{self.pause_seconds.value():g}".replace(".",",")
+                tail=" {пауза "+seconds+"}"
+            cursor.movePosition(QTextCursor.StartOfBlock)
+            cursor.movePosition(QTextCursor.EndOfBlock,QTextCursor.KeepAnchor)
+            cursor.insertText(spoken+tail)
+            cursor.movePosition(QTextCursor.Left,QTextCursor.MoveAnchor,len(tail))
+        self.script.setTextCursor(cursor)
+        self.script.setFocus()
+
     def set_line_emotion(self, label):
         cursor = self.script.textCursor()
         line = cursor.block().text()
@@ -1307,7 +1350,8 @@ class VoiceStudio(QDialog):
     def reuse_text(self):
         if self.takes.currentItem():
             _, data = self.takes.currentItem().data(KEY)
-            self.script.appendPlainText(data.get("original", data["text"]))
+            tail=" {пауза "+f"{data['pause_ms']/1000:g}"+"}" if "pause_ms" in data else ""
+            self.script.appendPlainText(data.get("original", data["text"])+tail)
 
     def play_pause(self):
         self.sample_player.stop()

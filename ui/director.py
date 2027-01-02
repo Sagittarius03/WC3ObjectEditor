@@ -38,12 +38,14 @@ from core.director import (
     dump_project,
     load_project,
     order_body,
+    project_version,
     transition,
     wave_error,
 )
 from core.ai_script import StepError, plan_steps
 from ui.ai_script import OrderLog, ScriptPanel
 from ui.trigger_icons import icon
+from ui.screen_fit import CommandRow
 from ui.editor_tools import (
     History,
     RowFilter,
@@ -57,7 +59,7 @@ from ui.editor_tools import (
 
 
 def toolbar(layout, *actions):
-    row = QHBoxLayout()
+    row = CommandRow()
     buttons = {}
     for name, slot in actions:
         symbol = {
@@ -91,7 +93,6 @@ def toolbar(layout, *actions):
         button.clicked.connect(slot)
         row.addWidget(button)
         buttons[name] = button
-    row.addStretch()
     layout.addLayout(row)
     return buttons
 
@@ -150,6 +151,17 @@ class Cast(QDialog):
         except ValueError:
             self.sets = {}
             self.bad_sets = True
+        for label in self.findChildren(QLabel):
+            label.setWordWrap(True)
+        self.packaged = {}
+        self.package_error = ""
+        root = getattr(studio.session, "extracted_dir", None)
+        if root and (root / "Voice/Scenes.json").is_file():
+            try:
+                from core.scene_map import read_montages
+                self.packaged = read_montages(root / "Voice")
+            except (ValueError, OSError) as exc:
+                self.package_error = str(exc)
         self.names = QComboBox()
         self.names.setAccessibleName("Набор реплик этой карты")
         self.names.addItem("Все дубли студии")
@@ -167,11 +179,19 @@ class Cast(QDialog):
         self.length.setSuffix(" с")
         header.addWidget(self.length)
         box.addLayout(header)
-        box.addWidget(
-            QLabel(
-                "Для постановки без WAV нажмите «Открыть монтаж». Для немых персонажей добавьте роли."
-            )
-        )
+        if self.packaged:
+            row = QHBoxLayout()
+            row.addWidget(QLabel("Сцены из карты"))
+            self.episodes = QComboBox()
+            self.episodes.addItems(list(self.packaged))
+            row.addWidget(self.episodes, 1)
+            row.addWidget(action(self, "Открыть сцену", "scene", self.open_packaged))
+            box.addLayout(row)
+        if self.package_error:
+            box.addWidget(QLabel("Не удалось прочитать сцены карты · "+self.package_error))
+        hint = QLabel("Для постановки без WAV нажмите «Открыть монтаж». Для немых персонажей добавьте роли.")
+        hint.setWordWrap(True)
+        box.addWidget(hint)
         self.actions = toolbar(
             box,
             ("Новый набор", self.new_set),
@@ -502,13 +522,19 @@ class Cast(QDialog):
             self.search.reveal(self.grid.rowCount() - 1)
             self.changed()
 
-    def edit(self):
+    def open_packaged(self):
+        name = self.episodes.currentText()
+        self.edit(package=self.packaged[name])
+
+    def edit(self, checked=False, *, package=None):
         from ui.voice_binding import SceneDialog
         from ui.voice_dialogue import DialogueDialog
 
         tasks, paths = [], []
         extras = []
-        for i in range(self.grid.rowCount()):
+        if package:
+            tasks, paths, initial = package
+        for i in range(0 if package else self.grid.rowCount()):
             role = self.grid.item(i, 0)
             if role.checkState() != Qt.Checked:
                 continue
@@ -556,7 +582,10 @@ class Cast(QDialog):
                 self.key + "/dialogue/" + hashlib.sha256(signature.encode()).hexdigest()
             )
             dialogue = DialogueDialog(self.studio, tasks, paths, draft_key=draft)
-            if self.active:
+            if package:
+                dialogue.scope_scene("map/" + self.episodes.currentText())
+                dialogue.initial_montage = initial
+            elif self.active:
                 dialogue.scope_scene(self.names.currentText())
             dialogue.roles = list(dict.fromkeys([*dialogue.roles, *extras]))
             scene = SceneDialog(dialogue)
@@ -587,16 +616,15 @@ class Director(QDialog):
         self.chapters = [Chapter("Отдельная карта")]
         self.campaign = Campaign()
         box = QVBoxLayout(self)
-        top = QHBoxLayout()
+        top = CommandRow()
         box.addLayout(top)
         for name, symbol, slot, key in [
             ("Новый", "add", self.new_project, "Ctrl+N"),
-            ("Открыть проект…", "open", self.load, "Ctrl+O"),
+            ("Проект / W3N…", "open", self.load, "Ctrl+O"),
             ("Сохранить", "save", self.save, "Ctrl+S"),
             ("Сохранить как…", "save", lambda: self.save(True), "Ctrl+Shift+S"),
         ]:
             top.addWidget(action(self, name, symbol, slot, key))
-        top.addStretch()
         self.history = History(self, self.restore_project)
         top.addWidget(self.history)
         self.tabs = QTabWidget()
@@ -627,15 +655,24 @@ class Director(QDialog):
             value.editingFinished.connect(self.record)
         self.title_note = QLabel()
         layout.addWidget(self.title_note)
-        options = QHBoxLayout()
+        options = CommandRow()
         layout.addLayout(options)
         self.automatic = QCheckBox("Автопереход при победе")
         self.automatic.setChecked(True)
         self.locked = QCheckBox("Открывать главы по порядку")
-        for attr, box_ in (("automatic", self.automatic), ("locked", self.locked)):
+        self.compact = QCheckBox("Убрать дубли при сборке")
+        self.compact.setToolTip("Перенести одинаковые модели, текстуры и звуки из копий глав в кампанию. Оригиналы не изменяются.")
+        for attr, box_ in (("automatic", self.automatic), ("locked", self.locked), ("compact", self.compact)):
             options.addWidget(box_)
             box_.clicked.connect(lambda state, a=attr: self.set_option(a, state))
-        options.addStretch()
+        script=QPushButton("Диалоги ИИ…")
+        script.setToolTip("Сценарий по главам, контекст и предложения Qwen. Скопируйте готовую сцену в студию озвучки.")
+        script.clicked.connect(self.dialogue_book)
+        options.addWidget(script)
+        self.assets_button=QPushButton("Ресурсы…")
+        self.assets_button.setToolTip("Общие модели, текстуры и звуки кампании · экспорт в SLK")
+        self.assets_button.clicked.connect(self.library)
+        options.addWidget(self.assets_button)
         self.campaign_actions = []
         for title, slot in [
             ("Сюжет…", self.story),
@@ -667,7 +704,9 @@ class Director(QDialog):
             ("Открыть карту", self.open_map),
             ("К ИИ", self.ai),
         )
-        self.grid = table(layout, ["Глава", "Карта", "Герои"])
+        self.grid = table(layout, ["Глава", "Карта", "Герои", "Запуск ИИ"])
+        self.grid.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.grid.cellDoubleClicked.connect(lambda row,col:self.open_map() if col==1 else None)
         self.grid.setTextElideMode(Qt.ElideMiddle)
         self.chapter_filter = RowFilter(
             self.grid, "Поиск по главам, картам и героям", "Добавьте карту W3X или W3M"
@@ -678,17 +717,31 @@ class Director(QDialog):
         self.chapter_filter.filtered.connect(self.chapter_state)
         self.grid.currentCellChanged.connect(self.chapter_state)
         self.grid.cellChanged.connect(self.rename)
-        layout.addWidget(
-            QLabel(
-                "Для автоперехода нужен вызов CustomVictoryBJ. Сборка меняет только копии сохранённых карт."
-            )
-        )
+        self.project_help=QLabel()
+        self.project_help.setWordWrap(True)
+        layout.addWidget(self.project_help)
         ai = QWidget()
         self.tabs.addTab(ai, icon("action"), "ИИ · волны и отряды")
         layout = QVBoxLayout(ai)
         self.target = QComboBox()
+        self.target.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.target.setMinimumContentsLength(12)
         self.target.setAccessibleName("Карта для волн и отрядов ИИ")
-        layout.addWidget(self.target)
+        heading = QHBoxLayout()
+        heading.addWidget(self.target, 1)
+        self.auto_ai = QCheckBox("Запуск ИИ в W3N через")
+        self.delay = QSpinBox()
+        self.delay.setRange(0, 86400000)
+        self.delay.setSuffix(" мс")
+        self.delay.setSingleStep(500)
+        self.delay.setKeyboardTracking(False)
+        self.delay.setAccessibleName("Задержка запуска ИИ от начала главы")
+        self.auto_ai.setToolTip("Один запуск при старте главы. Отключите, если эти приказы уже запускает катсцена или триггер.")
+        heading.addWidget(self.auto_ai)
+        heading.addWidget(self.delay)
+        self.auto_ai.clicked.connect(self.launch_changed)
+        self.delay.valueChanged.connect(self.launch_changed)
+        layout.addLayout(heading)
         self.target.currentIndexChanged.connect(self.waves)
         self.ai_tabs = QTabWidget()
         layout.addWidget(self.ai_tabs, 1)
@@ -740,16 +793,26 @@ class Director(QDialog):
         )
         self.code = QPlainTextEdit(readOnly=True)
         self.code.setMaximumHeight(150)
+        self.toggle_code = QCheckBox("Показывать JASS")
+        self.toggle_code.setChecked(self.screen().availableGeometry().height() >= 900)
+        self.toggle_code.toggled.connect(self.code.setVisible)
+        self.code.setVisible(self.toggle_code.isChecked())
         box.addWidget(self.code)
         self.copy = QPushButton("Скопировать действия JASS для триггера")
         self.copy.setIcon(icon("copy"))
         self.copy.clicked.connect(self.copy_code)
-        box.addWidget(self.copy)
+        code_tools = QHBoxLayout()
+        code_tools.addWidget(self.toggle_code)
+        code_tools.addWidget(self.copy, 1)
+        box.addLayout(code_tools)
         self.copy.setAutoDefault(False)
         self.status = QLabel()
         box.addWidget(self.status)
         self.grid.currentCellChanged.connect(self.preview)
         self.tabs.currentChanged.connect(self.preview)
+        for label in self.findChildren(QLabel):
+            if label.text().startswith(("Для автоперехода", "Время от начала")):
+                label.setWordWrap(True)
         self.start_project(self.chapters, self.campaign, None)
 
     def snapshot(self):
@@ -763,8 +826,17 @@ class Director(QDialog):
         self.chapters, self.campaign = deepcopy(state)
         for attr, edit in self.details.items():
             edit.setText(getattr(self.campaign, attr))
+        self.assets_button.setVisible(bool(self.campaign.shared or self.campaign.container))
+        self.project_help.setText(
+            "Открыта копия W3N. Дважды нажмите путь карты для редактирования. Порядок глав и игровые переходы сохраняются."
+            if self.campaign.container else "Дважды нажмите путь карты для редактирования. Для автоперехода нужен вызов CustomVictoryBJ.")
+        for field in self.details.values():
+            if isinstance(field,QLineEdit):field.setCursorPosition(0)
+        self.automatic.setEnabled(not self.campaign.container)
+        self.locked.setEnabled(not self.campaign.container)
         self.automatic.setChecked(self.campaign.automatic)
         self.locked.setChecked(self.campaign.locked)
+        self.compact.setChecked(self.campaign.compact)
         self.dirty = state != self.saved
         self.rebuild(row)
         message(
@@ -811,7 +883,7 @@ class Director(QDialog):
         return not invalid
 
     def chapter_state(self):
-        self.route_preview.setEnabled(len(self.chapters) >= 2)
+        self.route_preview.setEnabled(len(self.chapters) >= 2 and not self.campaign.container)
         r = self.grid.currentRow()
         selected = r >= 0 and not self.grid.isRowHidden(r)
         for key, button in self.chapter_actions.items():
@@ -821,7 +893,9 @@ class Director(QDialog):
         self.chapter_actions["↑"].setEnabled(moving and r > 0)
         self.chapter_actions["↓"].setEnabled(moving and r + 1 < self.grid.rowCount())
         for i, button in enumerate(self.campaign_actions):
-            button.setEnabled(len(self.chapters) >= (2 if i == 2 else 3))
+            button.setEnabled(len(self.chapters) >= (2 if i == 2 else 3) and (i==2 or not self.campaign.container))
+        for label in ("Добавить карты…","Копия…","↑","↓","Убрать главу"):
+            self.chapter_actions[label].setVisible(not self.campaign.container)
 
     def set_option(self, name, value):
         setattr(self.campaign, name, value)
@@ -837,6 +911,91 @@ class Director(QDialog):
         if dialog.exec() and dialog.grid.currentRow() >= 0:
             self.chapter_filter.reveal(dialog.grid.currentRow())
         dialog.deleteLater()
+
+    def library(self):
+        from core.campaign_assets import catalogue,slk_index
+        from PySide6.QtWidgets import QTreeWidget,QTreeWidgetItem
+        try:
+            rows=catalogue(self.campaign.shared or self.campaign.container)
+        except (ValueError,OSError,KeyError) as exc:
+            message(self.status,str(exc),error=True)
+            return
+        if not rows:
+            message(self.status,"Общих моделей, звуков и текстур в списке архива нет.")
+            return
+        dlg=QDialog(self)
+        dlg.setWindowTitle("Общие ресурсы кампании")
+        dlg.resize(770,520)
+        box=QVBoxLayout(dlg)
+        query=QLineEdit()
+        query.setPlaceholderText("Имя, путь или формат файла…")
+        query.setClearButtonEnabled(True)
+        box.addWidget(query)
+        tree=QTreeWidget()
+        tree.setHeaderLabels(["Путь в кампании","Тип","КиБ"])
+        tree.setRootIsDecorated(False)
+        tree.setUniformRowHeights(True)
+        tree.header().setStretchLastSection(False)
+        tree.header().setSectionResizeMode(0,QHeaderView.Stretch)
+        for name,kind,size in rows:
+            item=QTreeWidgetItem(tree,[name,kind,f"{size/1024:.1f}"])
+            item.setToolTip(0,name)
+        box.addWidget(tree,1)
+        label=QLabel()
+        box.addWidget(label)
+        def filter_rows(text):
+            visible=total=0
+            term=text.casefold()
+            for i,(name,kind,size) in enumerate(rows):
+                hide=term not in name.casefold()
+                tree.topLevelItem(i).setHidden(hide)
+                if not hide:
+                    visible+=1
+                    total+=size
+            label.setText(f"Показано {visible} из {len(rows)} · без сжатия {total/1048576:.1f} МБ · двойной щелчок копирует путь")
+        def export():
+            dest,_=QFileDialog.getSaveFileName(dlg,"Каталог общих ресурсов","Resources.slk","Таблица (*.slk)")
+            if not dest:return
+            target=QSaveFile(dest)
+            data=slk_index([row for i,row in enumerate(rows) if not tree.topLevelItem(i).isHidden()])
+            if not target.open(QIODevice.WriteOnly) or target.write(data)!=len(data) or not target.commit():
+                label.setText(target.errorString())
+            else:label.setText("Сохранено · "+dest)
+        query.textChanged.connect(filter_rows)
+        tree.itemDoubleClicked.connect(lambda item,col:QApplication.clipboard().setText(item.text(0)))
+        save=QPushButton("Сохранить показанные строки в SLK…")
+        save.clicked.connect(export)
+        save.setAutoDefault(False)
+        box.addWidget(save)
+        filter_rows("")
+        dlg.exec()
+        dlg.deleteLater()
+
+    def dialogue_book(self):
+        import json
+        from ui.story_editor import StoryDesk
+        from workshop.screenplay import draft
+        if len(self.chapters)<2:
+            message(self.status,"Откройте кампанию или добавьте карты.")
+            return
+        if not self.file:
+            self.save()
+            if not self.file:return
+        path=self.file.with_suffix(".story.json")
+        try:
+            entries=self.chapters[1:]
+            if path.is_file():
+                book=json.loads(path.read_text(encoding="utf-8-sig"))
+                if len(book)!=len(entries) or [row["title"] for row in book]!=[ch.title for ch in entries]:
+                    raise ValueError("Порядок глав изменился. Сохраните проект под новым именем, чтобы создать новый сценарий.")
+            else:
+                book=draft(entries)
+            desk=StoryDesk(self,path,book)
+            desk.chapter.setCurrentIndex(max(0,self.grid.currentRow()))
+            desk.exec()
+            desk.deleteLater()
+        except (ValueError,KeyError,IndexError,TypeError,OSError) as exc:
+            message(self.status,str(exc),error=True)
 
     def story(self):
         from ui.campaign import StoryDialog
@@ -896,6 +1055,12 @@ class Director(QDialog):
                 error=True,
             )
             return
+        for i, chapter in enumerate(self.chapters[1:], 1):
+            if chapter.ai_start_ms is not None and not (chapter.steps or chapter.waves):
+                self.target.setCurrentIndex(i)
+                self.tabs.setCurrentIndex(1)
+                message(self.status, "Добавьте команды или волны, либо отключите запуск ИИ.", error=True)
+                return
         if (self.dirty or not self.file) and not self.save():
             return
         name, _ = QFileDialog.getSaveFileName(
@@ -948,6 +1113,8 @@ class Director(QDialog):
         self.title()
 
     def title(self):
+        refresh=getattr(self.main,"_sync_campaign",None)
+        if refresh:refresh()
         self.setWindowTitle(
             "Кампания и ИИ · "
             + (self.file.name if self.file else "Новый проект")
@@ -965,8 +1132,11 @@ class Director(QDialog):
             self.target.addItem(f"{i} · {c.title}" if i else c.title, str(c.path))
             if i:
                 r = add_row(
-                    self.grid, [c.title, str(c.path), ", ".join(c.heroes) or "—"]
+                    self.grid, [c.title, c.member or str(c.path), ", ".join(c.heroes) or "—", "В карте" if c.member else self.launch_label(c)]
                 )
+                launch = self.grid.item(r, 3)
+                launch.setFlags(launch.flags() & ~Qt.ItemIsEditable)
+                launch.setToolTip("Сохраняется исходный скрипт карты." if c.member else "Выберите «К ИИ», чтобы настроить запуск при сборке кампании.")
                 item = self.grid.item(r, 2)
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 cell = self.grid.item(r, 1)
@@ -1117,9 +1287,7 @@ class Director(QDialog):
                 self.status, "Файл карты не найден. Выберите «Заменить…».", error=True
             )
             return
-        m = self.main
-        if m._close_tool_windows() and m._maybe_save(lambda: m._open_path(path)):
-            m._open_path(path)
+        self.main._switch_chapter(i-1)
 
     def ai(self):
         self.target.setCurrentIndex(self.grid.currentRow() + 1)
@@ -1133,8 +1301,30 @@ class Director(QDialog):
             self.ai_tabs.setCurrentIndex(0)
             self.wave_filter.reveal(row)
 
+    @staticmethod
+    def launch_label(chapter):
+        return "Вручную" if chapter.ai_start_ms is None else f"{chapter.ai_start_ms/1000:g} с"
+
+    def launch_changed(self):
+        i = self.target.currentIndex()
+        if i <= 0:
+            return
+        chapter = self.chapters[i]
+        self.delay.setEnabled(self.auto_ai.isChecked())
+        chapter.ai_start_ms = self.delay.value() if self.auto_ai.isChecked() else None
+        with QSignalBlocker(self.grid):
+            self.grid.item(i-1, 3).setText(self.launch_label(chapter))
+        self.mark()
+        self.preview()
+
     def waves(self):
-        self.script_panel.bind(self.chapters[self.target.currentIndex()])
+        chapter = self.chapters[self.target.currentIndex()]
+        self.auto_ai.setEnabled(chapter.path is not None and not self.campaign.container)
+        self.auto_ai.setChecked(chapter.ai_start_ms is not None)
+        self.delay.setEnabled(self.auto_ai.isChecked())
+        with QSignalBlocker(self.delay):
+            self.delay.setValue(chapter.ai_start_ms if chapter.ai_start_ms is not None else 1000)
+        self.script_panel.bind(chapter)
         self.units.blockSignals(True)
         self.units.setRowCount(0)
         for values in self.chapters[self.target.currentIndex()].waves:
@@ -1323,6 +1513,14 @@ class Director(QDialog):
         )
 
     def preview(self):
+        imported=bool(self.campaign.container and not self.tabs.currentIndex())
+        self.code.setVisible(not imported and self.toggle_code.isChecked())
+        self.toggle_code.setVisible(not imported)
+        self.copy.setVisible(not imported)
+        if imported:
+            self.code.clear()
+            self.copy.setEnabled(False)
+            return
         try:
             if self.tabs.currentIndex():
                 chapter = self.chapters[self.target.currentIndex()]
@@ -1372,11 +1570,12 @@ class Director(QDialog):
                     )
                     return False
         path = self.file
-        upgrade = path and any(c.steps for c in self.chapters) and not any(c.steps for c in self.saved[0])
+        version = project_version(self.chapters)
+        upgrade = path and version > project_version(self.saved[0])
         if choose or not path or upgrade:
             name, _ = QFileDialog.getSaveFileName(
-                self, "Сохранить проект с отрядами · JSON v2" if upgrade else "Сохранить проект",
-                str(path.with_stem(path.stem + "-v2")) if upgrade else "campaign.json", "Проект (*.json)"
+                self, f"Сохранить проект · JSON v{version}" if upgrade else "Сохранить проект",
+                str(path.with_stem(path.stem + f"-v{version}")) if upgrade else "campaign.json", "Проект (*.json)"
             )
             if not name:
                 return False
@@ -1429,9 +1628,12 @@ class Director(QDialog):
 
     def load(self):
         name, _ = QFileDialog.getOpenFileName(
-            self, "Открыть проект", "", "Проект (*.json)"
+            self, "Открыть проект или кампанию", "", "Кампания или проект (*.w3n *.json)"
         )
         if not name:
+            return
+        if Path(name).suffix.lower()==".w3n":
+            self.import_w3n(Path(name))
             return
         try:
             chapters, campaign = load_project(Path(name), with_campaign=True)
@@ -1447,3 +1649,22 @@ class Director(QDialog):
                     message(self.status, str(exc), error=True)
                     return
             self.start_project(chapters, campaign, Path(name))
+
+    def import_w3n(self, source):
+        from core.campaign_archive import import_campaign
+        from PySide6.QtWidgets import QApplication
+        if not self.confirm():
+            return
+        folder=QFileDialog.getExistingDirectory(self,"Где создать рабочую копию кампании?",str(source.parent))
+        if not folder:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            project=import_campaign(source,folder)
+            chapters,campaign=load_project(project,with_campaign=True)
+            self.start_project(chapters,campaign,project)
+            message(self.status, f"Открыто глав · {len(chapters)-1}. Сохранены исходные переходы и ресурсы. Меняйте карты и названия без перестановки глав.")
+        except Exception as exc:
+            message(self.status,str(exc),error=True)
+        finally:
+            QApplication.restoreOverrideCursor()

@@ -12,3 +12,5 @@ __pycache__/
 /wc3_metadata.db.pre-*
 Work/
 **.work
+/workshop/*.zip
+!/workshop/runerot.blp.zip
